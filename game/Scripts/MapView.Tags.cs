@@ -76,7 +76,7 @@ public partial class MapView
             var notes = new List<string>();
             if (b.Shipyard) notes.Add("shipyard");
             if (b.Shipyard && b.LastBombardedHour is double hit && w.Hour - hit <= 24) notes.Add("under attack");
-            if (w.Loop && w.Fleets.FirstOrDefault(f => f.Side == Side.Player && f.PeopleRun is { OneTrip: true } run && run.ToBodyId == b.Id) is { Flight: { } settling })
+            if (w.Loop && w.Fleets.FirstOrDefault(f => f.Side == Side.Player && f.PeopleRun is { OneTrip: true, Back: false } run && run.ToBodyId == b.Id) is { Flight: { } settling })
                 notes.Add($"settlers land in {Format.Hours(Math.Max(0, settling.ArriveHour - w.Hour))}");
             var ring = r + 3;
             if (b.ClaimSide is Side claimer)

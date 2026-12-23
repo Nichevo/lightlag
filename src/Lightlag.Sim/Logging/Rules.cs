@@ -487,8 +487,17 @@ public sealed class RuleBook
                 if (r.FromBodyId == r.ToBodyId || r.ViaBodyId is int v && (v == r.FromBodyId || v == r.ToBodyId) || r.EscortFleetId == null && r.ViaBodyId == null)
                     yield return $"{side.Side} route {r.FromBodyId}->{r.ToBodyId} via {r.ViaBodyId} escort {r.EscortFleetId} makes no sense";
         foreach (var s in w.Shipments)
+        {
             if (s.ViaBodyId is int v && (v == s.FromBodyId || v == s.ToBodyId))
                 yield return $"shipment {s.Id} goes by its own end {v}";
+            if (s.FromBodyId == s.ToBodyId || s.Cargo.Values.Any(a => !(a >= 0) || double.IsInfinity(a)))
+                yield return $"shipment {s.Id} from {s.FromBodyId} to {s.ToBodyId} carries {string.Join(", ", s.Cargo.Select(c => $"{c.Value} {c.Key}"))}";
+            // One job at a time: a freighter sent to fetch goods and to follow a fleet at once did neither, while a planet waited for its food.
+            if (!s.Loaded && w.FindFleet(s.FleetId)?.SupplyRunFor is int to)
+                yield return $"fleet {s.FleetId} is to fetch goods (shipment {s.Id}) and to keep fleet {to} supplied";
+        }
+        foreach (var g in w.Shipments.GroupBy(s => s.FleetId).Where(g => g.Count() > 1))
+            yield return $"fleet {g.Key} has {g.Count()} loads to carry at once";
     }
 
     private static IEnumerable<string> PlanetsSane(World w)

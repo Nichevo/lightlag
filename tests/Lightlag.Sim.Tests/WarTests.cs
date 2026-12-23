@@ -513,7 +513,7 @@ public class WarTests
         f.Retreating = false;
         f.Flight = null;
         var needs = new List<string>();
-        AfterBattle.Needs(sim.World, Side.Player, (_, key, text, _, _, act, _) => { needs.Add(key + " " + text); Assert.IsType<SendForRefitCommand>(act); });
+        AfterBattle.Needs(sim.World, Side.Player, (_, key, text, _, _, act, _) => { needs.Add(key + " " + text); Assert.IsType<SendForRepairCommand>(act); });
         Assert.Contains(needs, n => n.StartsWith($"hurt:{f.Id}") && n.Contains("crippled"));
     }
 }

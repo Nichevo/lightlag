@@ -763,8 +763,10 @@ public static class Economy
             var colony = Planets.IsColonyShip(ship);
             // The player's new ships only join the "New ships at <yard>" fleet waiting there, never a fleet with a job
             // (a role, a lock, a mission): they were turning up in fleets nobody gave them to. AI sides keep the old way.
+            // A new supply ship keeps out of it too, and starts on the Supply role by itself: in with new warships it did
+            // nothing, while planets waited for goods and fleets for fuel.
             var pool = Mind.Of(w, side) == null;
-            waiting = order?.SettleBodyId != null ? null : w.Fleets.FirstOrDefault(f => f.Side == side && f.Flight == null && f.JoinFleetId == null && !f.Retreating
+            waiting = order?.SettleBodyId != null || pool && Colonies.IsHauler(ship) ? null : w.Fleets.FirstOrDefault(f => f.Side == side && f.Flight == null && f.JoinFleetId == null && !f.Retreating
                                                    && f.PeopleRun == null && InOrbitAt(f, yard) && w.ShipsOf(f).All(Planets.IsColonyShip) == colony
                                                    && (!pool || f.YardPoolBodyId == yard.Id && !f.Locked && f.Role == FleetRole.None));
         }

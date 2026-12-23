@@ -1097,6 +1097,22 @@ public static class Fleets
         foreach (var t in f.Transfers) yield return ("the fleet its ships wait for", t.ToFleetId);
     }
 
+    /// <summary>Speeds tried for a trip a ship makes on its own (a load, settlers going back): the usual one first, then what its fuel still pays for.</summary>
+    private static readonly double[] TripSpeeds = { Economy.ReinforceSpeed, 0.5, 0.3, FlightPlanner.MinSpeedFraction };
+
+    /// <summary>Sets a fleet flying to hold orbit at a body, as fast as its fuel allows. False: it can't get there now, and its course stays as it was.</summary>
+    public static bool FlyTo(World w, Fleet f, Body goal)
+    {
+        foreach (var speed in TripSpeeds)
+            if (FlightPlanner.Plan(w, f, new FlightRequest(goal.Id, goal.Position, speed, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick)) is { Ok: true, Flight: Flight flight })
+            {
+                f.Flight = flight;
+                f.Chase = null;
+                return true;
+            }
+        return false;
+    }
+
     /// <summary>
     /// Moves a just-split fleet a little away from where it split off: ahead along its orbit, or
     /// sideways to its course. Only a short way when enemies are near.
@@ -1171,4 +1187,7 @@ public sealed class PeopleRun
 
     /// <summary>The fleet the settler ship waits for at its start, to fly with it (null: none, or already together).</summary>
     public int? EscortFleetId { get; set; }
+
+    /// <summary>Taking its people back (ToBodyId is where to): the planet they were bound for was lost or full.</summary>
+    public bool Back { get; set; }
 }

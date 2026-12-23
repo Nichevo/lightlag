@@ -26,6 +26,11 @@ public static class Scouting
     /// <summary>Supplies below this share: home to restock first.</summary>
     public const double RestockShare = 1.0 / 3;
 
+    /// <summary>Days of food it means to have left when it gets home from a trip.</summary>
+    public const double SpareFoodDays = 15;
+
+    private const double FlySpeed = 0.6;
+
     /// <summary>A fleet that can only scout: no weapons, no cargo (the start scout).</summary>
     public static bool ScoutOnly(World w, Fleet f) =>
         f.ShipIds.Count > 0 && w.ShipsOf(f).All(s => GameData.ShipClasses.TryGetValue(s.ClassId, out var c) && c.Id == ScoutClass);
@@ -97,27 +102,27 @@ public static class Scouting
             if (here.Owner is Side o && o != f.Side) f.ScoutLooked[here.Id] = w.Hour;
         }
 
-        // Low on supplies: home first.
-        if (hub != null && Combat.SupplyShare(w, f) < RestockShare && !Economy.InOrbitAt(f, hub))
+        // Low on supplies, or on food for the next trip and the way home from it: home first.
+        var next = NextStop(w, f);
+        if (hub != null && !Economy.InOrbitAt(f, hub) && (Combat.SupplyShare(w, f) < RestockShare || !FoodLasts(w, f, next, hub)))
         {
             f.MissionBodyId = hub.Id;
             f.MissionUntil = w.Hour + 24;
-            Fly(sim, f, hub, 0.6);
+            Fly(sim, f, hub, FlySpeed);
             return;
         }
 
-        var next = NextStop(w, f);
         if (next == null)
         {
             // Nothing safe to do: wait at home and look again tomorrow.
-            if (hub != null && !Economy.InOrbitAt(f, hub)) Fly(sim, f, hub, 0.6);
+            if (hub != null && !Economy.InOrbitAt(f, hub)) Fly(sim, f, hub, FlySpeed);
             f.MissionBodyId = hub?.Id;
             f.MissionUntil = w.Hour + 24;
             return;
         }
         f.MissionBodyId = next.Id;
         f.MissionUntil = 0; // the look starts when it arrives
-        if (!Economy.InOrbitAt(f, next) && !Fly(sim, f, next, 0.6)) f.ScoutLooked[next.Id] = w.Hour; // can't get there: try others first
+        if (!Economy.InOrbitAt(f, next) && !Fly(sim, f, next, FlySpeed)) f.ScoutLooked[next.Id] = w.Hour; // can't get there: try others first
     }
 
     /// <summary>What the scout is doing, for its fleet panel: "Surveying Kesh" / "Looking at Rust (last seen 14 days ago)".</summary>
@@ -125,14 +130,32 @@ public static class Scouting
     {
         if (f.MissionBodyId is not int id || w.FindBody(id) is not Body b) return "Scouting: choosing where to go";
         var arrived = Economy.InOrbitAt(f, b);
-        if (b.Owner == f.Side && w.Hour < f.MissionUntil && arrived) return "Scouting: lying low at " + b.Name;
+        if (b.Owner == f.Side && w.Hour < f.MissionUntil && arrived) return $"Scouting: {(SupplyLines.Needs(w, f) ? "restocking" : "lying low")} at {b.Name}";
         if (WantsSurvey(b, f.Side))
             return arrived ? FormattableString.Invariant($"Surveying {b.Name}: {Math.Max(0, Research.T.SurveyHours - b.SurveyHours[(int)f.Side]):0} h left") : $"Scouting: on the way to survey {b.Name}";
         if (b.Owner is Side o && o != f.Side)
             return (arrived ? "Looking at " : "On the way to look at ") + b.Name
                    + (f.ScoutLooked.TryGetValue(b.Id, out var at) ? FormattableString.Invariant($" (last looked {(w.Hour - at) / 24:0} days ago)") : " (never looked at)");
-        return arrived ? $"Scouting: at {b.Name}" : $"Scouting: on the way to {b.Name}";
+        return arrived ? $"Scouting: at {b.Name}" : $"Scouting: on the way to {b.Name}{(b.Owner == f.Side && SupplyLines.Short(w, f) ? " to restock" : "")}";
     }
+
+    /// <summary>Does the crew's food last to that stop, for the look there, and home again with some to spare?</summary>
+    private static bool FoodLasts(World w, Fleet f, Body? next, Body hub)
+    {
+        if (SupplyChain.FoodDays(w, f) is not double food) return true;
+        var perDay = Math.Max(1, FleetPerformance.Of(w, f).MaxSpeed * FlySpeed * 24);
+        double Days(Vec2 a, Vec2 b) => Vec2.Distance(a, b) / perDay;
+        var trip = next == null ? Days(f.Position, hub.Position)
+            : Days(f.Position, next.Position) + (WantsSurvey(next, f.Side) ? Research.T.SurveyHours : LookHours) / 24 + Days(next.Position, hub.Position);
+        return food >= trip + SpareFoodDays;
+    }
+
+    /// <summary>
+    /// Can't get home by itself: out of fuel and drifting. Supply ships go out to a scout only then; one that is just
+    /// running low flies home and restocks (a tanker used to follow it round the system for months).
+    /// </summary>
+    public static bool Stranded(World w, Fleet f) =>
+        f.Flight == null && f.Resupplying && !(f.Hold == HoldStyle.Orbit && f.OrbitBodyId is int b && w.FindBody(b)?.Owner == f.Side);
 
     /// <summary>The nearest of the side's hubs (home, shipyard or starbase world), else its home.</summary>
     private static Body? Hub(World w, Fleet f) =>

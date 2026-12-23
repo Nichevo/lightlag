@@ -329,11 +329,15 @@ public static class HelpCalls
             }
             if (!home || !Free(w, f) || SupplyLines.CargoShare(w, f) < 0.95) continue;
             var range = RangeAu(f.RoleRules.Range) * Au;
+            // A scout restocks at home by itself, unless it is stranded or the player put it on the list.
             var want = w.Fleets.Where(t => t.Side == side && t.Id != f.Id && !SupplyOnly(w, t) && t.ShipIds.Count > 0
                                             && !w.Fleets.Any(x => x.SupplyRunFor == t.Id) && SupplyLines.Short(w, t)
+                                            && (t.Role != FleetRole.Scout || Scouting.Stranded(w, t) || f.SupplyFirst.Contains(t.Id))
                                             && Vec2.Distance(t.Position, f.Position) <= range)
                 .OrderBy(t => Priority(f, t)).ThenBy(t => Vec2.Distance(t.Position, f.Position)).ThenBy(t => t.Id).FirstOrDefault();
             if (want == null) continue;
+            // People come first: while a world is about to run out of food, the last free supply ships are kept for its load.
+            if (!f.SupplyFirst.Contains(want.Id) && ShortRuns.FoodWaits(w, side) is var hungry && hungry > 0 && Colonies.FreeHaulers(w, side).Count() <= hungry) continue;
             f.SupplyRunFor = want.Id;
             f.SupplyRunByRole = true;
             f.SupplyRunProblem = null;
@@ -446,6 +450,7 @@ public static class HelpCalls
         if (f.ShipIds.Count == 0 || f.AnsweringCallId != null || f.Retreating || f.Maneuvering || f.Chase != null || f.JoinFleetId != null) return false;
         if (f.Refit != null || f.Resupplying || f.SupplyRunFor != null || f.PeopleRun != null || f.ZoneId != null || f.RejoinFleetId != null) return false;
         if (f.Mission is not (Mission.None or Mission.Hold or Mission.Patrol)) return false;
+        if (w.Shipments.Any(s => s.FleetId == f.Id)) return false; // it has goods to deliver
         if (f.Role == FleetRole.ForwardGuard && f.GuardPosting) return true; // on its way to its post: free to answer
         // A patrol between stops is still free; any other flight is an order being carried out.
         return f.Flight == null || f.Mission == Mission.Patrol;

@@ -953,8 +953,8 @@ public partial class ColonyScreen : PanelContainer
             var busy = w2.Shipments.Count(s => s.Side == Side.Player);
             return $"Freighters: {free} free, {busy} carrying · lost with cargo: {Economy.Of(w2, Side.Player).CargoLost}";
         }, 13));
-        col.AddChild(LiveWrap(w2 => string.Join("\n", w2.Shipments.Where(s => s.Side == Side.Player && (s.FromBodyId == b.Id || s.ToBodyId == b.Id))
-            .Select(s => $"{(s.ToBodyId == b.Id ? "Coming from" : "Going to")} {w2.FindBody(s.ToBodyId == b.Id ? s.FromBodyId : s.ToBodyId)?.Name}: "
+        col.AddChild(LiveWrap(w2 => string.Join("\n", w2.Shipments.Where(s => s.Side == Side.Player && (s.FromBodyId == b.Id && !s.Back || s.ToBodyId == b.Id))
+            .Select(s => $"{(s.Back ? "Brought back, not delivered to" : s.ToBodyId == b.Id ? "Coming from" : "Going to")} {w2.FindBody(s.ToBodyId == b.Id ? s.FromBodyId : s.ToBodyId)?.Name}: "
                          + string.Join(", ", s.Cargo.Select(c => $"{c.Value:0} {GoodShort(c.Key)}")) + (s.Loaded ? "" : " (loading)"))) is { Length: > 0 } t ? t : "Nothing on the way", 13));
 
         col.AddChild(Ideas(b));

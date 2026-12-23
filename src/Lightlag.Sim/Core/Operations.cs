@@ -143,7 +143,7 @@ public static class Coverage
         var runs = new List<(int A, int B, string What)>();
         foreach (var r in w.FixedRuns.Where(r => r.Side == side).OrderBy(r => r.Id))
             runs.Add((r.FromBodyId, r.ToBodyId, $"{Colonies.GoodName(r.Good).ToLowerInvariant()} every {r.EveryDays:0} d"));
-        foreach (var s in w.Shipments.Where(s => s.Side == side).OrderBy(s => s.Id))
+        foreach (var s in w.Shipments.Where(s => s.Side == side && !s.Back).OrderBy(s => s.Id))
             runs.Add((s.FromBodyId, s.ToBodyId, "cargo under way"));
         foreach (var g in runs.GroupBy(r => (Math.Min(r.A, r.B), Math.Max(r.A, r.B))).OrderBy(g => g.Key.Item1).ThenBy(g => g.Key.Item2))
         {

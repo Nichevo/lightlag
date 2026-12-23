@@ -814,7 +814,7 @@ public static class Stewards
         /// <summary>Settling: one empty world at a time, nearest and richest first, away from seen enemies.</summary>
         private void Settling()
         {
-            var bound = _w.Orders.Count(o => o.Side == _side && o.SettleBodyId != null) + _w.Fleets.Count(f => f.Side == _side && f.PeopleRun != null);
+            var bound = _w.Orders.Count(o => o.Side == _side && o.SettleBodyId != null) + _w.Fleets.Count(f => f.Side == _side && f.PeopleRun is { Back: false });
             if (bound >= 1) return;
             var to = _w.Bodies.Where(b => b.Owner == null && b.PopK <= 0 && Planets.Settleable(b) && b.Industry > 0 && !Planets.SettlersBound(_w, _side, b.Id)
                                           && !_w.Sightings.Any(s => s.SeenBy == _side && !s.Own && _w.Hour - s.Hour < 240 && Vec2.Distance(s.Position, b.Position) < 0.1 * Physics.MmPerAu)
@@ -845,7 +845,7 @@ public static class Stewards
         /// </summary>
         private void Supply()
         {
-            var free = _w.Fleets.Where(f => f.Side == _side && Planner.SupplyFleet(_w, f) && !f.Retreating
+            var free = _w.Fleets.Where(f => f.Side == _side && Planner.SupplyFleet(_w, f) && !f.Retreating && !_w.Shipments.Any(s => s.FleetId == f.Id)
                                             && (f.SupplyRunFor == null || f.AutoRun && _w.FindFleet(f.SupplyRunFor.Value) is not { ShipIds.Count: > 0 }))
                 .OrderBy(f => f.Id).ToList();
             foreach (var f in _w.Fleets.Where(f => f.Side == _side && Planner.Warfleet(_w, f)).OrderBy(f => f.Id).ToList())
@@ -876,12 +876,14 @@ public static class Stewards
             if (_unserved.Count > 0 && !queued.Any(o => o.Key == "tanker") && Economy.CanQueue(_w, _side, OrderKind.Ship, "tanker") == null)
                 Offer(AutoArea.Shipyard, "yard:tanker", $"Build a tanker: {_unserved[0].Name} waits for supplies", new QueueOrderCommand(_side, OrderKind.Ship, "tanker"), "Build it");
             // Goods wait for a freighter: a planet asks, or a run is due, and none is free.
-            var waiting = (Colonies.TransportWanted(_w, _side).Any() || _w.FixedRuns.Any(r => r.Side == _side && _w.Hour >= r.NextHour + 24 && !_w.Shipments.Any(s => s.RunId == r.Id)))
+            var waiting = (Colonies.TransportWanted(_w, _side).Any() || _w.FixedRuns.Any(r => r.Side == _side && ShortRuns.Overdue(_w, r)))
                           && !Colonies.FreeHaulers(_w, _side).Any();
-            var haulers = _w.Fleets.Where(f => f.Side == _side).Sum(f => _w.ShipsOf(f).Count(SupplyLines.IsFreighter));
             var planets = _w.Bodies.Count(b => b.Owner == _side && b.Board != null);
-            var cls = SupplyLines.HaulerClass(_w, _side);
-            if (waiting && haulers < planets && !queued.Any(o => o.Key is "freighter" or "bulk-freighter" or "sail-freighter") && Economy.CanQueue(_w, _side, OrderKind.Ship, cls) == null)
+            if (!waiting || SupplyLines.GoodsShip(_w, _side) is not string cls) return;
+            // Tenders stand in for freighters until the freighter's hull is researched: count what there is of either.
+            bool Counts(string id) => id is "freighter" or "bulk-freighter" or "sail-freighter" || cls == SupplyLines.TenderClass && id == cls;
+            var haulers = _w.Fleets.Where(f => f.Side == _side).Sum(f => _w.ShipsOf(f).Count(s => Counts(s.ClassId)));
+            if (haulers < planets && !queued.Any(o => Counts(o.Key)))
                 Offer(AutoArea.Shipyard, "yard:freighter", $"Build a {GameData.ShipClass(cls).Name.ToLowerInvariant()}: planets wait for goods and no freighter is free",
                     new QueueOrderCommand(_side, OrderKind.Ship, cls), "Build it");
         }

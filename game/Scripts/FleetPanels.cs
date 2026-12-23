@@ -930,6 +930,8 @@ public partial class FleetPanel : PanelContainer
                 lines.Add($"Settlers aboard: {Planets.PeopleAboard(w, f):0.#}k"
                           + (f.PeopleRun is { } pr && w.FindBody(pr.ToBodyId) is Body pt
                               ? pr.EscortFleetId is int e && w.FindFleet(e) is Fleet escort ? $" · waiting for {escort.Name} to escort them to {pt.Name}"
+                              : pr.Back ? $" · going back to {pt.Name}: the planet they were bound for was lost or full"
+                                + (f.Flight is { } bf ? $", there in {Format.Hours(Math.Max(0, bf.ArriveHour - w.Hour))}" : f.Hold == HoldStyle.Orbit ? "" : ", waiting for fuel")
                               : $" · bound for {pt.Name}, where the ship lands for good{(pr.Auto ? " (Auto top-up)" : "")}"
                                 + (f.Flight is { } sf ? $", landing in {Format.Hours(Math.Max(0, sf.ArriveHour - w.Hour))}" : "") : ""));
             if (ships.Any(Planets.IsTroopShip))
@@ -1285,6 +1287,7 @@ public partial class FleetPanel : PanelContainer
         if (HelpCalls.WatchStatus(w, f) is string watch) list.Add(watch);
         if (Prizes.FleetStatus(w, f) is string prize) list.Add(prize);
         if (Sails.Status(w, f) is string sails) list.Add(sails);
+        if (Colonies.LoadStatus(w, f) is string load) list.Add(load);
         if (f.SupplyRunFor == null && SupplyLines.RunStatus(w, f) is string supply) list.Add(supply);
         if (f.SupplyRunFor is int servedId && w.FindFleet(servedId) is Fleet served && SupplyLines.RunStatus(w, served) is string run)
             list.Add($"Supply run for {served.Name}: " + run.Replace($"Tanker {f.Name}", "").TrimStart(':', ' '));

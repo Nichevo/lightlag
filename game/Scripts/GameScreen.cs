@@ -1386,17 +1386,18 @@ public partial class GameScreen : Node2D
         .Where(f => f.Side == Side.Player && b.Has(f))
         .Select(f => $"{f.Name}: {f.Stance}, autonomy {f.Autonomy}"));
 
-    private int _lastNoteId;
+    private HashSet<int>? _heardNotes;
 
     /// <summary>Decisions our fleets made for themselves: a News line once the news reaches the flagship.</summary>
     private void WatchNotes()
     {
         var w = Sim.World;
+        // Notes are heard one by one, not up to the newest: a far fleet's news arrives after later news from a near one.
+        _heardNotes ??= w.Light.Notes.Where(n => n.ArriveHour < w.Hour - 1).Select(n => n.Id).ToHashSet(); // heard before the game was loaded
+        if (_heardNotes.Count > 500) _heardNotes.IntersectWith(w.Light.Notes.Select(n => n.Id));
         foreach (var n in w.Light.Notes)
         {
-            if (n.Id <= _lastNoteId || n.Side != Side.Player || n.ArriveHour > w.Hour + 1e-9) continue;
-            _lastNoteId = Math.Max(_lastNoteId, n.Id);
-            if (n.ArriveHour < w.Hour - 1) continue; // already heard before the game was loaded
+            if (n.Side != Side.Player || n.ArriveHour > w.Hour + 1e-9 || !_heardNotes.Add(n.Id)) continue;
             var ago = w.Hour - n.Hour > 0.02 ? $" ({Format.Hours(w.Hour - n.Hour)} ago)" : "";
             var fleet = w.FindFleet(n.FleetId);
             // Say plainly who decided: the fleet on its own, a standing order you gave, or its supplies.

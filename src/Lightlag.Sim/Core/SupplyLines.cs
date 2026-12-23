@@ -83,6 +83,19 @@ public static class SupplyLines
         return sails < others ? "sail-freighter" : normal;
     }
 
+    public const string TenderClass = "supply-tender";
+
+    /// <summary>
+    /// The ship to offer when goods wait and none is free to carry them: the next freighter, or a supply tender (a small
+    /// hold, but it hauls goods too) while the freighter's hull is not researched yet. Null: neither can be ordered now.
+    /// </summary>
+    public static string? GoodsShip(World w, Side side)
+    {
+        var cls = HaulerClass(w, side);
+        if (GameData.ShipClass(cls).Needs is string hull && !Tech.Has(w, side, hull)) cls = TenderClass;
+        return Economy.CanQueue(w, side, OrderKind.Ship, cls) == null ? cls : null;
+    }
+
     public static bool IsSupplyShip(Ship s) => Fitting.Spec(s) is { Cargo: > 0, CargoKind: "fuel" or "food" or "mixed" };
 
     /// <summary>
@@ -443,6 +456,8 @@ public static class SupplyLines
                 Autonomy.Report(sim, f, $"{f.Name} ends its supply run: the fleet it supplied is gone", NoteKind.Supply);
                 continue;
             }
+            // Goods aboard for a planet: that load is delivered first (both at once sent it back and forth).
+            if (w.Shipments.Any(s => s.FleetId == f.Id)) continue;
             var cargo = CargoShare(w, f);
             var filling = cargo > f.SupplyRunLastCargo + 1e-6;
             f.SupplyRunLastCargo = cargo;
@@ -554,6 +569,7 @@ public static class SupplyLines
             return Economy.Of(w, target.Side).Needs.Any(n => n.FleetId == target.Id && n.Act is SetSupplyRunCommand)
                 ? "No tanker yet: Send is waiting in Needs you" : null;
         var name = $"Tanker {f.Name}";
+        if (w.Shipments.Find(s => s.FleetId == f.Id) is Shipment load) return $"{name}: takes its load to {w.FindBody(load.ToBodyId)?.Name ?? "a planet"} first";
         if (Together(w, f, target)) return $"{name}: alongside, topping up";
         if (f.SupplyRunProblem != null && f.Flight == null) return $"{name} can't reach it: {f.SupplyRunProblem}";
         if (f.Flight is { } fl && (fl.TargetFleetId == target.Id || f.Chase != null))
@@ -625,6 +641,8 @@ public sealed record SetSupplyRunCommand(Side Side, int FleetId, int? TargetFlee
             }
             return;
         }
+        // A load it has not fetched yet is left for another freighter; one it has aboard is delivered first.
+        if (TargetFleetId != null) world.Shipments.RemoveAll(s => s.FleetId == f.Id && !s.Loaded);
         f.SupplyRunFor = TargetFleetId;
         f.SupplyRunByRole = false;
         f.AutoRun = TargetFleetId != null && Source == "auto";
