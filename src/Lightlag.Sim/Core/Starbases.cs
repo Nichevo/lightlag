@@ -615,7 +615,7 @@ public static class Starbases
                 var want = SupplyLines.MaxAmmo(s) - s.Ammo;
                 var goods = Math.Min(st.Ammo, Math.Min(want, SupplyLines.MaxAmmo(s) * SupplyLines.RestockPerHour * hours) / SupplyLines.AmmoPerGood);
                 if (goods > 1e-9) { s.Ammo += goods * SupplyLines.AmmoPerGood; st.Ammo -= goods; }
-                if (s.Missiles < Tech.Racks(w, s) && st.Ammo >= 1 && w.Hour % 6 < hours)
+                if (s.Missiles < Tech.Racks(w, s) && st.Ammo >= 1 && GameTime.Passes(w.Hour, 6, hours))
                 {
                     s.Missiles++;
                     st.Ammo -= 1;

@@ -53,7 +53,7 @@ public static class BattleRecords
         var near = GameData.Combat.ContactRangeMm * 1.5;
         foreach (var f in w.Fleets)
         {
-            var inBattle = battle.For(f.Side).Fleets.Contains(f.Name) || Vec2.Distance(f.Position, battle.Where) <= near && battle.Roster.Any(r => r.Fleet == f.Name);
+            var inBattle = battle.Has(f) || Vec2.Distance(f.Position, battle.Where) <= near && battle.Roster.Any(r => r.Fleet == f.Name);
             if (!inBattle) continue;
             foreach (var s in w.Ships.Where(s => s.FleetId == f.Id))
             {
@@ -70,8 +70,7 @@ public static class BattleRecords
         foreach (var side in Sides.InPlay(w))
         {
             if (battle.For(side).Fleets.Count > 0 || battle.SeenBy.Contains(side)) continue;
-            var names = battle.Sides.SelectMany(x => x.Fleets).ToHashSet();
-            if (w.Fleets.Any(f => names.Contains(f.Name) && Sensors.Find(w, side, f.Id, seat: side == Side.Player)?.Visible == true)) battle.SeenBy.Add(side);
+            if (w.Fleets.Any(f => battle.Has(f) && Sensors.Find(w, side, f.Id, seat: side == Side.Player)?.Visible == true)) battle.SeenBy.Add(side);
         }
         foreach (var m in w.Missiles) frame.Missiles.Add(new FrameMissile(m.Side, Round(m.Position.X), Round(m.Position.Y)));
         battle.Frames.Add(frame);
@@ -102,7 +101,7 @@ public static class BattleRecords
     /// <summary>Marks a moment on the timeline of the battle a fleet is fighting in, if it is in one.</summary>
     public static void Mark(World w, Fleet f, MarkKind kind, string text)
     {
-        if (w.ActiveBattle is not Battle b || !b.For(f.Side).Fleets.Contains(f.Name)) return;
+        if (w.ActiveBattle is not Battle b || !b.Has(f)) return;
         Mark(w, b, f.Side, kind, text);
     }
 

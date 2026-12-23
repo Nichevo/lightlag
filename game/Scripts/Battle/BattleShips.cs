@@ -426,7 +426,7 @@ public partial class EnemyColumn : VBoxContainer
     {
         var classes = s.Classes.Select(c => GameData.ShipClasses.TryGetValue(c, out var k) ? k : null).OfType<ShipClass>().ToList();
         if (classes.Count == 0) return "Missiles and heat sinks left: unknown until you make out their ships";
-        var foes = w.ActiveBattle is Battle b && b.Foes(Side.Player).Fleets.Contains(s.Name) ? b.Foes(Side.Player) : null;
+        var foes = w.ActiveBattle is Battle b && b.Has(s.FleetId) ? b.Foes(Side.Player) : null;
         var fired = foes?.MissilesFired ?? 0;
         var thrown = foes?.SinksThrown ?? 0;
         var racks = classes.Sum(k => k.Missiles);

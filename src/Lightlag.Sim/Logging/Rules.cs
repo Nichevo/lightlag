@@ -231,6 +231,11 @@ public sealed class RuleBook
                 .Select(p => $"{b.Name} piece {p.Id} has missile grade {p.MissileGrade}, slug grade {p.RailGrade}"))))
         .Add("battle-not-endless", w => w.ActiveBattle is { } b && w.Hour - b.FightingSinceHour > 30 * 24 && !Combat.Standoff(w)
             ? new[] { $"battle {b.Id} has been fighting without a pause since {GameTime.Format(b.FightingSinceHour)}" } : Array.Empty<string>())
+        // Unarmed fleets passing each other are no battle: a tanker and a colony ship once kept one open for 51 days, and
+        // no fleet anywhere was refuelled or mended while it lasted.
+        .Add("battle-has-weapons", w => w.ActiveBattle is { } b && w.Missiles.Count == 0 && w.Hour - b.LastActionHour > 1
+                && !w.Fleets.Any(f => b.Has(f) && Combat.Armed(w, f))
+            ? new[] { $"battle {b.Id} is open since {GameTime.Format(b.StartHour)} though no fleet in it has a weapon" } : Array.Empty<string>())
         .Add("ship-speed-sane", w => w.Ships.Where(s => !(s.MaxSpeed > 0 && double.IsFinite(s.MaxSpeed)))
             .Select(s => $"ship {s.Id} {s.Name} has max speed {s.MaxSpeed}"))
         .Add("industry-sane", w => w.Sides.Where(s => !(double.IsFinite(s.Industry) && s.Industry >= -1e-6))

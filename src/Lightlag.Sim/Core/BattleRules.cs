@@ -126,7 +126,7 @@ public static class BattleRules
         }
         if (f.HoldOn)
         {
-            if (w.ActiveBattle is Battle held && held.For(f.Side).Fleets.Contains(f.Name)) held.For(f.Side).HeldOn = true;
+            if (w.ActiveBattle is Battle held && held.Has(f)) held.For(f.Side).HeldOn = true;
             return;
         }
         // Already in orbit where it would pull back to (its yard): there is nowhere further to go, so it stays.
@@ -409,7 +409,7 @@ public static class BattleRules
         if (w.ActiveBattle is Battle b && b.EndHour == null)
         {
             var side = b.For(f.Side);
-            if (!alone || side.Fleets.Contains(f.Name)) side.Withdrew = true;
+            if (!alone || b.Has(f)) side.Withdrew = true;
             if (!alone && side.RailShots + side.MissilesFired == 0 && !side.WithdrewBeforeShots)
             {
                 side.WithdrewBeforeShots = true;

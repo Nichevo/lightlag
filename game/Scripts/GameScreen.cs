@@ -960,8 +960,7 @@ public partial class GameScreen : Node2D
         var w = Sim.World;
         if (w.ActiveBattle is Battle b && !Combat.Standoff(w))
         {
-            var names = b.For(Side.Player).Fleets.Concat(b.Foes(Side.Player).Fleets).ToHashSet();
-            var inIt = w.Fleets.Where(f => names.Contains(f.Name)).ToList();
+            var inIt = w.Fleets.Where(b.Has).ToList();
             if (inIt.Count > 0) return inIt;
         }
         if (Combat.PossibleMeeting(w) is var (mine, theirs)) return new List<Fleet> { mine, theirs };
@@ -1252,16 +1251,15 @@ public partial class GameScreen : Node2D
     private (double Gap, double Closing)? OwnThreat()
     {
         var w = Sim.World;
-        var heardBattle = w.ActiveBattle is Battle b && b.For(Side.Player).Fleets.Count > 0 && Heard(b.StartHour, b.Where)
-            ? b.For(Side.Player).Fleets.ToHashSet() : null;
-        bool Known(Fleet f) => !w.Light.On || heardBattle?.Contains(f.Name) == true || Light.DelayHours(w, Side.Player, f.Position) <= 0;
+        var heardBattle = w.ActiveBattle is Battle b && b.For(Side.Player).Fleets.Count > 0 && Heard(b.StartHour, b.Where) ? b : null;
+        bool Known(Fleet f) => !w.Light.On || heardBattle?.Has(f) == true || Light.DelayHours(w, Side.Player, f.Position) <= 0;
         bool KnownAt(Vec2 at) => !w.Light.On || Light.DelayHours(w, Side.Player, at) <= 0;
         foreach (var m in w.Missiles)
             if ((m.Side == Side.Player || w.FindShip(m.TargetShipId)?.Side == Side.Player) && (heardBattle != null || KnownAt(m.Position)))
                 return (0, 0);
         var zone = ThreatZoneMm;
         var reach = ApproachReachMm;
-        var standoff = Combat.Standoff(w) && w.ActiveBattle is Battle sb ? sb.Foes(Side.Player).Fleets.Concat(sb.For(Side.Player).Fleets).ToHashSet() : null;
+        var standoff = Combat.Standoff(w) ? w.ActiveBattle : null;
         (double Gap, double Closing)? best = null;
         var bestHours = double.PositiveInfinity;
         void Consider(Vec2 at, Vec2 motion, Fleet enemy, bool closingOnly)
@@ -1284,7 +1282,7 @@ public partial class GameScreen : Node2D
             foreach (var e in enemies)
             {
                 // Fleets already in contact that can't reach each other (a standoff) don't hold the clock back.
-                if (standoff != null && standoff.Contains(mine.Name) && standoff.Contains(e.Name)) continue;
+                if (standoff != null && standoff.Has(mine) && standoff.Has(e)) continue;
                 Consider(mine.Position, motion, e, false);
             }
         }
@@ -1318,7 +1316,7 @@ public partial class GameScreen : Node2D
                                            && o.For(Side.Player).Fleets.Intersect(b.For(Side.Player).Fleets).Any()
                                            && o.Foes(Side.Player).Fleets.Intersect(b.Foes(Side.Player).Fleets).Any());
             // Every enemy fleet in it is one you said not to pause for: a news line instead.
-            var rivals = w.Fleets.Where(f => f.Side is Side.Rival or Side.Third && b.Foes(Side.Player).Fleets.Contains(f.Name)).Select(f => f.Id).ToList();
+            var rivals = w.Fleets.Where(f => f.Side is Side.Rival or Side.Third && b.Has(f)).Select(f => f.Id).ToList();
             var quiet = rivals.Count > 0 && rivals.All(QuietEnemies.Contains);
             // Our role fleets are handling every enemy in it within their rules: no pause either.
             var handled = !quiet && QuietWhenHandled && HelpCalls.BattleInHand(w, b, Side.Player);
@@ -1377,8 +1375,7 @@ public partial class GameScreen : Node2D
     private bool SeenFight(Battle b)
     {
         var w = Sim.World;
-        var names = b.Sides.SelectMany(x => x.Fleets).ToHashSet();
-        return w.Fleets.Any(f => names.Contains(f.Name) && Sensors.Find(w, Side.Player, f.Id, seat: true)?.Visible == true);
+        return w.Fleets.Any(f => b.Has(f) && Sensors.Find(w, Side.Player, f.Id, seat: true)?.Visible == true);
     }
 
     private string NearestBodyName(Vec2 at) =>
@@ -1386,7 +1383,7 @@ public partial class GameScreen : Node2D
 
     /// <summary>The standing orders and autonomy of our fleets in a battle, for news of a far fight.</summary>
     private string FarOrders(Battle b) => string.Join("; ", Sim.World.Fleets
-        .Where(f => f.Side == Side.Player && b.For(Side.Player).Fleets.Contains(f.Name))
+        .Where(f => f.Side == Side.Player && b.Has(f))
         .Select(f => $"{f.Name}: {f.Stance}, autonomy {f.Autonomy}"));
 
     private int _lastNoteId;

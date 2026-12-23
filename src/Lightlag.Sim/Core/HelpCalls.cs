@@ -686,8 +686,8 @@ public static class HelpCalls
     /// </summary>
     public static bool BattleInHand(World w, Battle b, Side side)
     {
-        var ours = w.Fleets.Where(f => f.Side == side && b.For(side).Fleets.Contains(f.Name)).ToList();
-        var theirs = w.Fleets.Where(f => f.Side != side && b.For(f.Side).Fleets.Contains(f.Name)).ToList();
+        var ours = w.Fleets.Where(f => f.Side == side && b.Has(f)).ToList();
+        var theirs = w.Fleets.Where(f => f.Side != side && b.Has(f)).ToList();
         if (ours.Count == 0 || theirs.Count == 0) return false;
         if (ours.Any(f => f.AnsweringCallId == null && f.Role == FleetRole.None)) return false;
         return theirs.All(e => HandledBy(w, side, e.Id) != null);

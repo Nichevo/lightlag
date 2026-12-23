@@ -62,6 +62,13 @@ public sealed class BattleSide
     public bool WithdrewBeforeShots { get; set; }
     public List<string> Fleets { get; set; } = new();
 
+    /// <summary>
+    /// The same fleets by id, to tell who is in the battle (two fleets can share a name, and a fleet can be renamed in the
+    /// middle of a fight), and the ships counted so far (a fleet that splits brings no new ones).
+    /// </summary>
+    public List<int> FleetIds { get; set; } = new();
+    public List<int> ShipIds { get; set; } = new();
+
     /// <summary>Why missiles missed beyond point defence and dodges: jammed, spoofed, or hijacked and turned on their own side.</summary>
     public int Jammed { get; set; }
     public int Spoofed { get; set; }
@@ -136,6 +143,37 @@ public sealed class Battle
 
     public BattleSide For(Side s) => Sides[(int)s];
 
+    /// <summary>Is this fleet in the battle? (By name only for a battle from an older save, which kept no ids.)</summary>
+    public bool Has(Fleet f) => For(f.Side) is var s && (s.FleetIds.Count > 0 ? s.FleetIds.Contains(f.Id) : s.Fleets.Contains(f.Name));
+
+    /// <summary>Is the fleet with this id in the battle, whichever side it is on?</summary>
+    public bool Has(int fleetId) => Sides.Any(s => s.FleetIds.Contains(fleetId));
+
+    /// <summary>
+    /// Counts a fleet in contact into the battle: its name, orders and strength when it comes in. Every ship counts once,
+    /// so a fleet that splits in the fight isn't counted twice, and ships that join a fleet already in it are added.
+    /// </summary>
+    public void Count(World w, Fleet f)
+    {
+        var side = For(f.Side);
+        if (!side.FleetIds.Contains(f.Id))
+        {
+            side.FleetIds.Add(f.Id);
+            if (!side.Fleets.Contains(f.Name)) side.Fleets.Add(f.Name);
+            side.Rules.Add(f.Rule.Preset.ToString());
+            side.Formations.Add(Formations.Shape(w, f).ToString());
+            side.Missions.Add(f.Mission != Mission.None ? f.Mission.ToString() : Mind.Of(w, f.Side)?.JobOf(f.Id)?.Kind.ToString() ?? "None");
+        }
+        foreach (var s in w.ShipsOf(f))
+        {
+            if (side.ShipIds.Contains(s.Id)) continue;
+            side.ShipIds.Add(s.Id);
+            side.ShipsIn++;
+            side.PowerIn += Stats.ShipPower(w, s);
+            side.Makeup.Add(s.ClassId);
+        }
+    }
+
     /// <summary>
     /// Everyone this side fought in the battle: the other side's record, or with two rivals both of theirs
     /// added together (counts summed, lists joined, reaches the longest), so "us against them" reads the same.
@@ -154,6 +192,7 @@ public sealed class Battle
                 else if (v is double d) p.SetValue(m, p.Name.EndsWith("Reach") || p.Name == "LagHours" ? Math.Max((double)cur!, d) : (double)cur! + d);
                 else if (v is bool f) p.SetValue(m, (bool)cur! || f);
                 else if (v is List<string> l) ((List<string>)cur!).AddRange(l);
+                else if (v is List<int> ids) ((List<int>)cur!).AddRange(ids);
                 else if (v is Dictionary<string, List<string>> dict)
                     foreach (var kv in dict) ((Dictionary<string, List<string>>)cur!)[kv.Key] = kv.Value.ToList();
             }
@@ -223,7 +262,7 @@ public static class Combat
                 var dv = (a1 - a0) - (b1 - b0);
                 var s = dv.Length > 1e-12 ? Math.Clamp(-(r0.X * dv.X + r0.Y * dv.Y) / (dv.X * dv.X + dv.Y * dv.Y), 0, 1) : 0;
                 var closest = (r0 + dv * s).Length;
-                if (!(closest <= C.ContactRangeMm + 50 + ma + mb)) continue;
+                if (!(closest <= C.ContactRangeMm + 50 + ma + mb) || !CouldFight(w, a, b)) continue;
                 // Fleets already close together only need battle time if something can change: one is
                 // flying closer, manoeuvring, or would close in to fight. Parked or drifting neighbours that
                 // can't (or won't) fight are checked once an hour instead.
@@ -1288,6 +1327,18 @@ public static class Combat
         return -(rel.X * gap.X + rel.Y * gap.Y) / len;
     }
 
+    /// <summary>
+    /// Is this fleet in a fight now: in the battle, and something happened in it within the last hour? A fleet in a
+    /// standoff isn't, so at its own planet it can take on fuel and ammunition and be mended.
+    /// </summary>
+    public static bool InFight(World w, Fleet f) => Heat.InBattle(w, f) && !Standoff(w);
+
+    /// <summary>
+    /// Could these two fight at all? At least one of them needs a working weapon: two unarmed fleets passing each
+    /// other (a colony ship and a tanker, say) are no battle.
+    /// </summary>
+    public static bool CouldFight(World w, Fleet a, Fleet b) => Armed(w, a) || Armed(w, b);
+
     /// <summary>Starts, updates or ends the battle from who is in contact with whom.</summary>
     public static void UpdateContacts(Simulation sim, double t1)
     {
@@ -1296,7 +1347,7 @@ public static class Combat
         // Contact needs someone to see someone: a fleet that slips in cold is not in the battle until spotted.
         foreach (var a in w.Fleets)
             foreach (var b in w.Fleets.Where(f => f.Side > a.Side))
-                if (InContactRange(w, a, b) && !Boarders.Grappled(w, a) && !Boarders.Grappled(w, b)
+                if (InContactRange(w, a, b) && CouldFight(w, a, b) && !Boarders.Grappled(w, a) && !Boarders.Grappled(w, b)
                     && (Sensors.Sees(w, a.Side, b) || Sensors.Sees(w, b.Side, a)))
                     inContact.Add((a, b));
 
@@ -1317,17 +1368,7 @@ public static class Combat
         if (w.Missiles.Count > 0 || inContact.Any(p => p.A.Maneuvering || p.B.Maneuvering || p.A.OrbitSlide != 0 || p.B.OrbitSlide != 0)) battle.Action(t1);
         foreach (var (a, b) in inContact)
         {
-            foreach (var f in new[] { a, b })
-                if (!battle.For(f.Side).Fleets.Contains(f.Name))
-                {
-                    battle.For(f.Side).Fleets.Add(f.Name);
-                    battle.For(f.Side).ShipsIn += f.ShipIds.Count;
-                    battle.For(f.Side).PowerIn += Stats.Power(w, f);
-                    battle.For(f.Side).Makeup.AddRange(w.ShipsOf(f).Select(s => s.ClassId));
-                    battle.For(f.Side).Rules.Add(f.Rule.Preset.ToString());
-                    battle.For(f.Side).Formations.Add(Formations.Shape(w, f).ToString());
-                    battle.For(f.Side).Missions.Add(f.Mission != Mission.None ? f.Mission.ToString() : Mind.Of(w, f.Side)?.JobOf(f.Id)?.Kind.ToString() ?? "None");
-                }
+            foreach (var f in new[] { a, b }) battle.Count(w, f);
             foreach (var f in new[] { a, b })
                 if (!battle.For(f.Side).Flagship && Light.Flagship(w, f.Side) is Ship flag && flag.FleetId == f.Id)
                 {
@@ -1382,9 +1423,9 @@ public static class Combat
     // ---- Helpers ------------------------------------------------------------------------------
 
 
-    /// <summary>Has the fleet a working weapon (railguns or loaded missile racks)?</summary>
+    /// <summary>Has the fleet a working weapon (railguns, pulse lances or loaded missile racks)?</summary>
     public static bool Armed(World w, Fleet f) =>
-        w.ShipsOf(f).Any(s => Fitting.Spec(s) is var c && (c.Railguns > 0 && !s.Out(Module.Railguns) || s.Missiles > 0));
+        w.ShipsOf(f).Any(s => Fitting.Spec(s) is var c && (c.Railguns + c.Lances > 0 && !s.Out(Module.Railguns) || s.Missiles > 0));
 
     /// <summary>The nearest enemy fleet this fleet's side can see, within range.</summary>
     public static Fleet? NearestEnemyFleet(World w, Fleet f, double range)
@@ -1519,14 +1560,14 @@ public static class Combat
             Heat.Restock(s);
             // At a yard the racks are reloaded with what the side's plants make (older missiles go back to store).
             if (w.Loop && at != null && at.Owner == s.Side && Colonies.Held(at, "ammunition") >= 1) s.MissileGrade = Munitions.Made(w, s.Side).Missile;
-            if (s.Missiles >= Tech.Racks(w, s) || w.Hour % 6 >= hours) continue;
+            if (s.Missiles >= Tech.Racks(w, s) || !GameTime.Passes(w.Hour, 6, hours)) continue;
             if (at != null && Colonies.Held(at, "ammunition") >= 1)
             {
                 at.Stock["ammunition"] = Colonies.Held(at, "ammunition") - 1;
                 Ledger.Out(w, at.Owner, "ammunition", 1, "missiles");
                 s.Missiles++;
             }
-            else if (s.Supplies >= 1 && w.Hour % 12 < hours)
+            else if (s.Supplies >= 1 && GameTime.Passes(w.Hour, 12, hours))
             {
                 s.Missiles++;
                 s.Supplies -= 1;

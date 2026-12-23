@@ -103,9 +103,9 @@ public static class AfterBattle
         var w = sim.World;
         if (!w.Loop) return;
         foreach (var side in Sides.InPlay(w))
-            foreach (var name in b.For(side).Fleets)
+            foreach (var f in w.Fleets.Where(f => f.Side == side && f.ShipIds.Count > 0 && b.Has(f)).ToList())
             {
-                if (w.Fleets.Find(f => f.Side == side && f.Name == name && f.ShipIds.Count > 0) is not Fleet f || f.Retreating || Busy(w, f)) continue;
+                if (f.Retreating || Busy(w, f)) continue;
                 Start(sim, f, b);
             }
         w.Aftermaths.RemoveAll(a => a.Done && w.Hour - (a.EndHour ?? a.StartHour) > 10 * 24);

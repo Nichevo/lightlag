@@ -416,7 +416,7 @@ public static class Lanes
         var t = Economy.Of(w, raider.Side).Totals;
         t.AmbushCatches++;
         Choices.Note(w, raider.Side, "raid", $"caught a {what}", "", $"ships {raider.ShipIds.Count}");
-        if (w.ActiveBattle is Battle fight && fight.For(raider.Side).Fleets.Contains(raider.Name)) fight.For(raider.Side).CargoCaught++;
+        if (w.ActiveBattle is Battle fight && fight.Has(raider)) fight.For(raider.Side).CargoCaught++;
         if (raider.ZoneId is int zid && w.Zones.Find(z => z.Id == zid) is Zone zone) zone.Catches++;
         if (cargo != null && w.Bodies.Where(b => b.Owner == raider.Side && b.Board != null).OrderBy(b => Vec2.Distance(b.Position, at)).ThenBy(b => b.Id).FirstOrDefault() is Body store)
         {

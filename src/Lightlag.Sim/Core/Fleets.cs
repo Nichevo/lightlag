@@ -316,6 +316,9 @@ public sealed class Fleet
     /// <summary>A supply run's cargo share an hour ago, to tell a hold still filling from one the planet can't fill further.</summary>
     public double SupplyRunLastCargo { get; set; }
 
+    /// <summary>Since when a loaded supply run has waited at a planet only for its own tanks to fill (null: it isn't).</summary>
+    public double? SupplyRunFuelSince { get; set; }
+
     /// <summary>Fired on by an enemy it had not seen: caught unawares until this hour (Combat.SurpriseHours).</summary>
     public double? SurprisedUntilHour { get; set; }
 
