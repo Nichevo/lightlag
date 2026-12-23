@@ -203,8 +203,8 @@ public partial class ApproachGrid : GridContainer
             var id = int.Parse(key[9..]);
             var t = _together.FirstOrDefault(x => x.Fleet.Id == id);
             if (t.Plan is not { First: FlightRequest a, Second: FlightRequest b2 } || _c.Info == null) return;
-            sim.Issue(new PlanFlightCommand(_c.Lead.Id, a with { DepartTick = sim.World.Tick }));
-            sim.Issue(new PlanFlightCommand(id, b2 with { DepartTick = sim.World.Tick }));
+            _c.Screen.IssueNow(new PlanFlightCommand(_c.Lead.Id, a with { DepartTick = sim.World.Tick }), "closing in together");
+            _c.Screen.IssueNow(new PlanFlightCommand(id, b2 with { DepartTick = sim.World.Tick }), "closing in together");
             Main.Instance.Toast($"{_c.Lead.Name} and {t.Fleet.Name} close in together");
             return;
         }

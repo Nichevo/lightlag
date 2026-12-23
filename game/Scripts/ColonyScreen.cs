@@ -362,12 +362,12 @@ public partial class ColonyScreen : PanelContainer
         cells.Add(Ui.Label($"{b.Name}\n{Format.Title(b.Kind.ToString().ToLowerInvariant())} · {b.Type}{(b.Home ? " · home" : "")}", 14, colour));
         cells.Add(Ui.Label(mine ? "Yours" : rival ? "Rival" : "Nobody's", 14, colour));
         var cap = Planets.Cap(b);
-        // The rival's numbers are rough: what the map shows of its worlds.
-        cells.Add(Live(_ => cap <= 0 ? "Nobody can live here"
+        // The rival's numbers are rough (what the map shows of its worlds) until one of yours is near enough to look.
+        cells.Add(Live(w2 => cap <= 0 ? "Nobody can live here"
             : b.PopK <= 0 ? $"Empty, {cap:0}k room"
-            : rival ? $"About {Math.Round(b.PopK / 5) * 5:0}k" : $"{b.PopK:0.#}k of {cap:0}k"));
-        cells.Add(Live(_ => b.PopK <= 0 || b.Owner == null ? "—" : rival ? (b.Happiness >= 50 ? "Content" : "Unhappy") : $"{b.Happiness:0}"));
-        cells.Add(Live(w2 => mine ? Makes(w2, b) : rival ? "Not seen" : b.Industry > 0 ? $"Worth {b.Industry:0} Industry" : "—", 13));
+            : rival ? Cap(Intel.PeopleText(w2, Side.Player, b)) : $"{b.PopK:0.#}k of {cap:0}k"));
+        cells.Add(Live(w2 => b.PopK <= 0 || b.Owner == null ? "—" : rival ? Cap(Intel.MoodText(w2, Side.Player, b)) : $"{b.Happiness:0}"));
+        cells.Add(Live(w2 => mine ? Makes(w2, b) : rival ? SeenMakes(w2, b) : b.Industry > 0 ? $"Worth {b.Industry:0} Industry" : "—", 13));
         var minerals = b.Board?.Deposits.GroupBy(d => d.Mineral).Select(g => $"{GoodShort(g.Key)}{(g.Any(d => d.Rich) ? "+" : "")}") ?? Enumerable.Empty<string>();
         cells.Add(Ui.Label(string.Join(" ", minerals) is { Length: > 0 } m ? m : "—", 13));
         cells.Add(Ui.Label(Climate(b), 13));
@@ -394,6 +394,14 @@ public partial class ColonyScreen : PanelContainer
             grid.AddChild(cell);
         }
     }
+
+    /// <summary>What a rival's world makes, as far as you have looked.</summary>
+    private static string SeenMakes(World w, Body b) => Intel.Know(w, Side.Player, b) switch
+    {
+        (PlanetView.Full, _) => Makes(w, b),
+        (PlanetView.Looked, { } look) => $"Ind {look.Industry:0.#}, seen {Format.Hours(w.Hour - look.Hour)} ago",
+        _ => "Not seen",
+    };
 
     private static string Makes(World w, Body b)
     {

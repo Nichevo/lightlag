@@ -267,14 +267,6 @@ public partial class ResearchScreen : PanelContainer
         };
     }
 
-    /// <summary>What a team's first idea shows: days left, or why it is held up.</summary>
-    private static (string Text, bool Stuck) Progress(World w, WorkOrder? first)
-    {
-        if (first == null) return ("idle", false);
-        var stuck = !first.Paid && first.Waiting != null;
-        return (first.Paid ? $"{Research.DaysUntilDone(w, first):0.#} d" : stuck ? $"WAITING: {first.Waiting}" : "starts next hour", stuck);
-    }
-
     /// <summary>"Training +4 in 3.2 d · 2 more queued": empty when nothing is training or queued.</summary>
     public static string TrainingText(World w, ResearchTeam team)
     {
@@ -344,8 +336,9 @@ public partial class ResearchScreen : PanelContainer
         head.AddChild(size);
         v.AddChild(head);
 
+        // The idea it works on is on top: the first in its queue that doesn't wait for another idea (else the first that does).
         var queue = Research.QueueOf(w, Side.Player, team.Id).ToList();
-        var first = queue.FirstOrDefault();
+        var first = Research.Current(w, Side.Player, team.Id) ?? queue.FirstOrDefault();
         if (first != null)
         {
             var data = GameData.Research(first.Key);
@@ -366,7 +359,7 @@ public partial class ResearchScreen : PanelContainer
         left.SizeFlagsStretchRatio = 0.9f;
         _live.Add(w2 =>
         {
-            var (text, stuck) = Progress(w2, first);
+            var (text, stuck) = first == null ? ("idle", false) : Research.Status(w2, first);
             left.Text = text;
             left.TooltipText = text;
             left.AddThemeColorOverride("font_color", stuck ? Ui.Danger : Ui.Dim);
@@ -374,7 +367,7 @@ public partial class ResearchScreen : PanelContainer
         now.AddChild(left);
         if (first != null) v.AddChild(now);
 
-        foreach (var o in queue.Skip(1).Take(3)) v.AddChild(Clip(Ui.Label("then " + GameData.Research(o.Key).Name, 12, Ui.Text)));
+        foreach (var o in queue.Where(o => o != first).Take(3)) v.AddChild(Clip(Ui.Label("then " + GameData.Research(o.Key).Name, 12, Ui.Text)));
         if (queue.Count > 4) v.AddChild(Ui.Label($"+{queue.Count - 4} more", 11, Ui.Dim));
 
         var training = Wrap(Ui.Label("", 11, Ui.Dim));
@@ -457,10 +450,11 @@ public partial class ResearchScreen : PanelContainer
         var queue = Research.QueueOf(w, Side.Player, team.Id).ToList();
         if (queue.Count == 0) v.AddChild(Wrap(Ui.Label("Nothing queued: pick an idea and Queue it", 12, Ui.Dim)));
         var others = Economy.Of(w, Side.Player).Teams.Where(t => t.Id != team.Id).ToList();
+        var current = Research.Current(w, Side.Player, team.Id) ?? queue.FirstOrDefault();
         for (var q = 0; q < queue.Count; q++)
         {
             var order = queue[q];
-            var first = q == 0;
+            var first = order == current;
             var data = GameData.Research(order.Key);
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 4);
@@ -470,8 +464,7 @@ public partial class ResearchScreen : PanelContainer
             days.SizeFlagsStretchRatio = 0.5f;
             _live.Add(w2 =>
             {
-                var stuck = !order.Paid && first && order.Waiting != null;
-                days.Text = order.Paid || !first ? $"{Research.DaysUntilDone(w2, order):0.#} d" : stuck ? $"WAITING: {order.Waiting}" : "starts next hour";
+                (days.Text, var stuck) = Research.Status(w2, order);
                 days.TooltipText = days.Text;
                 days.AddThemeColorOverride("font_color", stuck ? Ui.Danger : Ui.Dim);
             });
@@ -613,7 +606,7 @@ public partial class ResearchScreen : PanelContainer
         if (Tech.Has(w, Side.Player, id)) return IdeaState.Done;
         var order = w.Orders.Find(o => o.Side == Side.Player && o.Kind == OrderKind.Research && o.Key == id);
         if (order != null)
-            return order.TeamId is int t && Research.QueueOf(w, Side.Player, t).FirstOrDefault() == order && order.Paid ? IdeaState.Researching : IdeaState.Queued;
+            return order.Paid && Research.Next(w, order) ? IdeaState.Researching : IdeaState.Queued;
         return Research.Missing(w, Side.Player, id) != null || GameData.Research(id).Later ? IdeaState.Locked : IdeaState.Available;
     }
 
@@ -621,12 +614,18 @@ public partial class ResearchScreen : PanelContainer
     public static bool Discovered(World w, ResearchData r) =>
         !r.Later && (StateOf(w, r.Id) != IdeaState.Locked || Research.Seen(w, Side.Player, r.Id));
 
+    // Every card asks each frame: worked out again only when time passes or an order is given.
+    private static (World? W, long Tick, int Commands) _quickAt;
+    private static readonly Dictionary<string, (ResearchTeam? Team, double Days)> _quick = new();
+
     /// <summary>Days the idea would take the team that would finish it first (counting its queue).</summary>
     private static (ResearchTeam? Team, double Days) Quickest(World w, string id)
     {
+        var at = (w, w.Tick, Main.Instance.Sim?.Replay.Commands.Count ?? 0);
+        if (_quickAt != at) { _quick.Clear(); _quickAt = at; }
+        if (_quick.TryGetValue(id, out var known)) return known;
         var team = Research.BestTeamFor(w, Side.Player, id);
-        if (team == null) return (null, double.PositiveInfinity);
-        return (team, Research.BaseHours(w, Side.Player, id) / 24 / Math.Max(1e-6, Research.Speed(team, GameData.Research(id).Field)));
+        return _quick[id] = (team, team == null ? double.PositiveInfinity : Research.WorkDays(w, Side.Player, team, id));
     }
 
     private static int Order(World w, ResearchData r) =>
@@ -900,8 +899,8 @@ public partial class ResearchScreen : PanelContainer
             (status.Text, var color) = state switch
             {
                 IdeaState.Done => ("Done", Ui.Dim),
-                IdeaState.Researching => ($"Researching · {team?.Name} · {Research.DaysUntilDone(w2, order!):0.#} d", Ui.Player),
-                IdeaState.Queued => ($"Queued · {team?.Name} · {Research.DaysUntilDone(w2, order!):0.#} d", Ui.Text),
+                IdeaState.Researching => ($"Researching · {team?.Name} · {Research.Status(w2, order!).Text}", Ui.Player),
+                IdeaState.Queued => ($"Queued · {team?.Name} · {Research.Status(w2, order!).Text}", Ui.Text),
                 IdeaState.Locked => ("Locked", Ui.Dim),
                 _ => ($"Available · {Quickest(w2, r.Id).Days:0.#} d", new Color("6fdc8c")),
             };
@@ -973,11 +972,11 @@ public partial class ResearchScreen : PanelContainer
     /// <summary>"Queue → Vega · 9 d": one click queues with the team that finishes it first; ▾ picks another team.</summary>
     private Control? QueueButtons(World w, ResearchData r)
     {
-        var best = Research.BestTeamFor(w, Side.Player, r.Id);
+        var (best, bestDays) = Quickest(w, r.Id);
         if (best == null) return null;
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 4);
-        var quick = Ui.SmallButton($"Queue → {best.Name} · {Quickest(w, r.Id).Days:0.#} d",
+        var quick = Ui.SmallButton($"Queue → {best.Name} · {bestDays:0.#} d",
             () => _screen.IssueNow(new QueueOrderCommand(Side.Player, OrderKind.Research, r.Id, TeamId: best.Id), "queueing research"),
             $"Queue with {best.Name}, the team that would finish it first (double-clicking the card does the same)");
         quick.AddThemeColorOverride("font_color", Ui.Player);
@@ -992,7 +991,7 @@ public partial class ResearchScreen : PanelContainer
             var pick = new MenuButton { Text = "▾", FocusMode = FocusModeEnum.None, Flat = false, TooltipText = "Queue with another team" };
             foreach (var team in others)
             {
-                var days = Research.BaseHours(w, Side.Player, r.Id) / 24 / Math.Max(1e-6, Research.Speed(team, r.Field));
+                var days = Research.WorkDays(w, Side.Player, team, r.Id);
                 pick.GetPopup().AddItem($"{team.Name} · {days:0.#} d of work", team.Id);
             }
             pick.GetPopup().IdPressed += id => _screen.IssueNow(new QueueOrderCommand(Side.Player, OrderKind.Research, r.Id, TeamId: (int)id), "queueing research");
@@ -1062,7 +1061,7 @@ public partial class ResearchScreen : PanelContainer
             var best = Research.BestTeamFor(w, Side.Player, r.Id);
             foreach (var team in me.Teams)
             {
-                var days = Research.BaseHours(w, Side.Player, r.Id) / 24 / Math.Max(1e-6, Research.Speed(team, r.Field));
+                var days = Research.WorkDays(w, Side.Player, team, r.Id);
                 var row = new HBoxContainer();
                 row.AddChild(Ui.Label(team.Name, 13, team == best ? Ui.Player : Ui.Text));
                 row.AddChild(Fit(Ui.Label($"{days:0.#} d of work{(team == best ? " · finishes first" : "")}", 12, team == best ? Ui.Player : Ui.Dim)));

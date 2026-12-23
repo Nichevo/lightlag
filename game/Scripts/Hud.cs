@@ -223,9 +223,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The top bar's research button: what the first busy team is on, and days left.</summary>
     private static string ResearchLine(World w)
     {
-        var orders = w.Orders.Where(o => o.Side == Side.Player && o.Kind == OrderKind.Research && o.Paid).ToList();
+        var orders = w.Orders.Where(o => o.Side == Side.Player && o.Kind == OrderKind.Research && o.Paid && Research.Next(w, o)).ToList();
         // A team held up because its next idea can't be paid for yet: say so, so it doesn't look like research stopped.
-        var held = w.Orders.FirstOrDefault(o => o.Side == Side.Player && o.Kind == OrderKind.Research && !o.Paid && o.Waiting != null && Research.Next(w, o));
+        var held = w.Orders.FirstOrDefault(o => o.Side == Side.Player && o.Kind == OrderKind.Research && o.Waiting != null && Research.Status(w, o).Stuck);
         if (orders.Count == 0) return held != null ? $"Research WAITING: {held.Waiting} ▸" : "Research: idle ▸";
         var first = orders.OrderBy(o => Research.DaysUntilDone(w, o)).First();
         return $"Research: {GameData.Research(first.Key).Name} {Research.DaysUntilDone(w, first):0.#} d"

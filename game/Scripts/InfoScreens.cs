@@ -292,7 +292,7 @@ public partial class ProgressScreen
         var c = Planets.Control(w, Side.Player);
         var mine = Economy.Claimable(w).Count(b => b.Owner == Side.Player);
         var rivals = string.Join(", ", Sides.Enemies(w, Side.Player).Select(r =>
-            $"{(Sides.Three(w) ? Races.Of(w, r).Name : "rival")} {Economy.Claimable(w).Count(b => b.Owner == r)} planets, {Planets.PopulationOf(w, r):0}k people"));
+            $"{(Sides.Three(w) ? Races.Of(w, r).Name : "rival")} {Economy.Claimable(w).Count(b => b.Owner == r)} planets, {Intel.RoughPeople(Planets.PopulationOf(w, r))} people"));
         var line = $"Control: you {c.Share:P0} (people {c.People:P0}, Industry {c.Industry:P0}, planets {c.Bodies:P0}, fleets {c.Fleets:P0}). "
                    + $"Held: you {mine} planets of {Economy.Claimable(w).Count()}, {Planets.PopulationOf(w, Side.Player):0}k people; {rivals}.\n"
                    + $"At {d.TipShare:P0} control a side has tipped the game: planets it blockades give up sooner (below happiness {d.SurrenderBelowTipped:0}, not {d.SurrenderBelow:0}). "

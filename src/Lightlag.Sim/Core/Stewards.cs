@@ -693,7 +693,9 @@ public static class Stewards
                         Need(NeedLevel.Soon, $"piece-waiting:{p.Id}", $"{Planets.BuildingKind(p.Kind)?.Name ?? p.Kind} at {b.Name} waits: {why}", b.Id);
             if (LevelFor(_w, _side, AutoArea.Research) == AutoLevel.Manual)
                 foreach (var t in IdleTeams())
-                    Need(NeedLevel.Soon, $"idle-team:{t.Id}", $"{t.Name} has nothing to research", area: AutoArea.Research);
+                    Need(NeedLevel.Soon, $"idle-team:{t.Id}", Research.QueueOf(_w, _side, t.Id).FirstOrDefault() is WorkOrder waits && Research.WaitsFor(_w, waits) is string first
+                        ? $"{t.Name} has nothing to research until {GameData.Research(first).Name} is done"
+                        : $"{t.Name} has nothing to research", area: AutoArea.Research);
             foreach (var n in _state.SparkNotes.Where(n => _w.Hour - n.Hour < 48))
                 Need(NeedLevel.Info, $"spark:{n.Idea}",
                     $"{n.Why}: {GameData.Research(n.Idea).Name} {(n.SpedUp ? "sped up" : "comes into view")}");
@@ -736,8 +738,8 @@ public static class Stewards
             }
         }
 
-        private IEnumerable<ResearchTeam> IdleTeams() => _state.Teams.Where(t => Research.Ready(_w, t)
-            && !_w.Orders.Any(o => o.Side == _side && o.Kind == OrderKind.Research && o.TeamId == t.Id)).OrderBy(t => t.Id);
+        /// <summary>Teams with nothing they can work on now (an idea waiting for another team's doesn't keep them busy).</summary>
+        private IEnumerable<ResearchTeam> IdleTeams() => _state.Teams.Where(t => Research.Ready(_w, t) && Research.Current(_w, _side, t.Id) == null).OrderBy(t => t.Id);
 
         // ---- Areas ----------------------------------------------------------------------------
 
@@ -831,7 +833,7 @@ public static class Stewards
             {
                 if (Planner.NextIdea(_w, _side, t) is not string idea) continue;
                 var r = GameData.Research(idea);
-                Offer(AutoArea.Research, $"research:{t.Id}", $"{t.Name}: research {r.Name} ({r.Days * Research.Pace(r.Tier):0} days of scientist time)",
+                Offer(AutoArea.Research, $"research:{t.Id}", $"{t.Name}: research {r.Name} ({Research.WorkDays(_w, _side, t, idea):0} days)",
                     new QueueOrderCommand(_side, OrderKind.Research, idea, TeamId: t.Id), "Queue it");
             }
         }

@@ -81,10 +81,12 @@ public sealed class RuleBook
                 i.HeardHour < i.SentHour || i.EtaLow > i.EtaHigh || i.Sure is < 0 or > 1 || i.Times < 1
                 || i.False && i.BodyId is int b && w.FindBody(b) is Body fb && fb.Owner != s && i.Outcome == PlanOutcome.Pending && i.SentHour >= w.Hour - 1)
             .Select(i => $"{s} heard plan {i.Id} ({i.Kind}) is not sane: sent {i.SentHour:0.#}, heard {i.HeardHour:0.#}, eta {i.EtaLow:0.#}-{i.EtaHigh:0.#}, sure {i.Sure}"))).ToArray())
-        // Under decapitation the rival must not send the fleet holding its flagship AND every other destroyer to break a
-        // siege (it once lost the game that way: one blow took the flagship and its only successor).
+        // Under decapitation the rival must not send the fleet holding its flagship AND every other destroyer out on any job
+        // (it once lost the game that way: one blow took the flagship and its only successor). Judged as the job is given:
+        // a successor lost later, at home, is no fault of the order.
         .Add("rival-keeps-a-successor", w => !w.Light.On || !w.Light.Decapitation ? Array.Empty<string>() : w.Minds.SelectMany(m =>
-            m.Jobs.Where(j => j.Kind is JobKind.Break or JobKind.Strafe && w.FindFleet(j.FleetId) is Fleet f
+            m.Jobs.Where(j => j.Kind != JobKind.Refit && w.Hour - j.Since <= 1 && w.FindFleet(j.FleetId) is Fleet f
+                              && !(j.Kind == JobKind.Guard && j.BodyId == Economy.ShipyardOf(w, m.Side)?.Id)
                               && Economy.Of(w, m.Side).FlagshipId is int flag && w.FindShip(flag)?.FleetId == f.Id
                               && w.Ships.Where(s => s.Side == m.Side && Light.CommandCapable(s)).All(s => s.FleetId == f.Id))
                 .Select(j => $"{m.Side}'s flagship fleet {w.FindFleet(j.FleetId)!.Name} is on a {j.Kind} job with every destroyer of its side")).ToArray())
