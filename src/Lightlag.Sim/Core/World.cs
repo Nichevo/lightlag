@@ -136,6 +136,9 @@ public sealed class World
     /// <summary>How many fleets each side has numbered so far, so new fleets get fresh numbers.</summary>
     public int[] FleetNumbers { get; set; } = new int[Core.Sides.Max];
 
+    /// <summary>Fleets that joined another lately, and which (see Fleets.Absorb): nothing may still name the one that is gone.</summary>
+    public List<MergedFleet> MergedFleets { get; set; } = new();
+
     public int Day => GameTime.DayOf(Tick);
 
     /// <summary>The game time in hours, including battle-time steps within the hour.</summary>

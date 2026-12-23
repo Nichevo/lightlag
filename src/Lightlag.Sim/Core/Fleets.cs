@@ -186,6 +186,9 @@ public sealed class Fleet
     /// <summary>When it flies back to RejoinFleetId: once mended (pulled out hurt), once its task is done, or only by order.</summary>
     public RejoinWhen RejoinWhen { get; set; }
 
+    /// <summary>It is mended but could not set out to its fleet yet: when it tries again (0: it hasn't had to).</summary>
+    public double RejoinTryHour { get; set; }
+
     /// <summary>Who its point defence shoots for (see PdGuard).</summary>
     public PdGuard PdGuard { get; set; }
 
@@ -203,7 +206,12 @@ public sealed class Fleet
 
     /// <summary>The zone this fleet holds (Ambush or Hunt mission), if any.</summary>
     public int? ZoneId { get; set; }
+
+    /// <summary>Pulling back out of a fight (see BattleRules), and at a yard until it is mended. It ends by itself anywhere else once no enemy is near.</summary>
     public bool Retreating { get; set; }
+
+    /// <summary>Given another place to go while it was pulling back with enemies close by: an ordinary fleet again once it is clear of them.</summary>
+    public bool PullUntilClear { get; set; }
 
     /// <summary>Closing in on an enemy, or braking after a fight (moved by velocity, outside any flight plan).</summary>
     public bool Maneuvering { get; set; }
@@ -361,6 +369,9 @@ public sealed class Fleet
     public double OrbitSlideSince { get; set; }
     public double OrbitSlideStartGap { get; set; }
     public double OrbitSlideRestUntil { get; set; } = -1e9;
+
+    /// <summary>When its last slide ended: the next one waits a little, and for a day starts only for a clear gap (see Combat.OrbitSlideWanted).</summary>
+    public double OrbitSlideEndHour { get; set; } = -1e9;
 
     /// <summary>How much it decides for itself when cut off from command.</summary>
     public AutonomyLevel Autonomy { get; set; } = AutonomyLevel.Sensible;
@@ -622,6 +633,9 @@ public readonly record struct FleetPerformance(double MaxSpeed, double Accel, do
     }
 }
 
+/// <summary>A fleet that joined another (its ships fly in that one now), and when.</summary>
+public sealed record MergedFleet(int Id, string Name, int IntoId, double Hour);
+
 /// <summary>Fleet bookkeeping shared by commands and the scenario builder.</summary>
 public static class Fleets
 {
@@ -758,9 +772,130 @@ public static class Fleets
     }
 
     /// <summary>
-    /// Before the fleet goes in to fight: its unarmed ships split off, stop where they are and wait, then fly
-    /// to rejoin once the fight is over (BattleRules.Hourly). Does nothing unless some armed ships stay.
-    /// Returns the support fleet, if one split off.
+    /// A fleet made from another's ships takes over its standing orders: everything that can be set on a fleet. What the
+    /// fleet is busy with (its flight, chase, mission, errand, the fight in hand) is not an order and stays where it was.
+    /// A new setting on Fleet has to be copied here, or named as state in the test that walks them all (ReviewFleetTests).
+    /// </summary>
+    public static void CopyOrders(World w, Fleet from, Fleet to)
+    {
+        // How it meets the enemy, and when it leaves.
+        to.Stance = from.Stance;
+        to.RetreatWhenDamaged = from.RetreatWhenDamaged;
+        to.Rule = from.Rule.Copy();
+        to.RuleByHand = from.RuleByHand;
+        to.HoldOn = from.HoldOn;
+        to.LetRetreatGo = from.LetRetreatGo;
+        to.LeaveSupportBehind = from.LeaveSupportBehind;
+        to.NoCombatBurn = from.NoCombatBurn;
+        // How it fires, dodges and cools.
+        to.Dodge = from.Dodge;
+        to.Fire = from.Fire;
+        to.LongShots = from.LongShots;
+        to.MissileLaunch = from.MissileLaunch;
+        to.DumbSalvos = from.DumbSalvos;
+        to.MissilesPerTarget = from.MissilesPerTarget;
+        to.FireAt = from.FireAt;
+        to.Shown = from.Shown;
+        to.Secrecy = from.Secrecy.Copy();
+        to.AdvancedOut = from.AdvancedOut;
+        to.Radiators = from.Radiators;
+        to.AutoSinks = from.AutoSinks;
+        // Its shape and who it protects.
+        to.Formation = from.Formation;
+        to.Cover = from.Cover;
+        to.PdGuard = from.PdGuard;
+        to.ProtectWorst = from.ProtectWorst;
+        // Orbit, fuel and supply.
+        to.OrbitHeight = from.OrbitHeight;
+        to.Fuel = from.Fuel;
+        to.TenderStays = from.TenderStays;
+        to.SupplyFirst = from.SupplyFirst.Where(id => id != to.Id).ToList();
+        // What it decides and answers by itself.
+        to.Autonomy = from.Autonomy;
+        to.LastOrderHour = from.LastOrderHour;
+        to.Role = HelpCalls.FitRole(w, to, from.Role);
+        to.RoleRules = from.RoleRules.Copy();
+        to.GuardBodyIds = from.GuardBodyIds.ToList();
+        to.ScoutLooked = new Dictionary<int, double>(from.ScoutLooked);
+    }
+
+    /// <summary>
+    /// A fleet made from another's ships starts where those ships are: moving or circling as they did, engines as warm,
+    /// crews as ready, and as far from a planet to refill at.
+    /// </summary>
+    public static void CopyMotion(Fleet from, Fleet to)
+    {
+        to.Velocity = from.Velocity;
+        to.Hold = from.Hold;
+        to.OrbitBodyId = from.OrbitBodyId;
+        to.OrbitRadius = from.OrbitRadius;
+        to.OrbitAngle = from.OrbitAngle;
+        to.LeftOrbitBodyId = from.LeftOrbitBodyId;
+        to.Maneuvering = from.Maneuvering;
+        to.Docked = from.Docked;
+        to.Facing = from.Facing;
+        to.Thrusting = from.Thrusting;
+        to.LastBurnHour = from.LastBurnHour;
+        to.Warm = from.Warm;
+        to.SurprisedUntilHour = from.SurprisedUntilHour;
+        to.ReserveDeltaV = from.ReserveDeltaV;
+    }
+
+    /// <summary>How much sooner (hours) a trip has to get there before a fleet that lost its slow ships plans it again.</summary>
+    public const double OwnPaceSavesHours = 1;
+
+    /// <summary>
+    /// Ships have left a fleet on its way somewhere, and the rest can fly faster than before: fly the same trip at their
+    /// own pace, when that gets them there sooner and leaves the fuel to get back. (The trip was planned at the pace of
+    /// the slowest ship, and used to stay that slow long after that ship had gone.)
+    /// </summary>
+    public static void FlyAtOwnPace(World w, Simulation sim, Fleet f, FleetPerformance before)
+    {
+        var perf = FleetPerformance.Of(w, f);
+        if (perf.MaxSpeed <= before.MaxSpeed * 1.001 && perf.Accel <= before.Accel * 1.001) return;
+        if (f.Chase is ChaseOrder chase)
+        {
+            chase.PlannedHour = -1; // aimed again within the hour (Chases.Update)
+            return;
+        }
+        // A strike keeps the hour it was timed for; a slingshot is planned round the planet it swings past.
+        if (f.Flight is not Flight old || old.TargetFleetId != null || old.Route == RouteKind.Slingshot || f.Strike is { ArrivedHour: null }) return;
+        var hour = w.Hour;
+        // Waiting at a stop on the way: it goes on when the wait is over.
+        for (var i = 0; i < old.WaypointPlan.Count && i < old.WaypointHours.Count; i++)
+            if (old.WaypointPlan[i].Stop && old.WaypointHours[i] <= hour && hour < old.WaypointHours[i] + old.WaypointPlan[i].WaitHours) return;
+        var stops = old.ChosenWaypointsAhead(hour).ToList();
+        var request = new FlightRequest(old.TargetBodyId, old.Target, old.SpeedFraction, old.Arrival, old.HoldAfter,
+            old.Started ? w.Tick : Math.Max(w.Tick, (long)Math.Floor(old.DepartHour)), old.Started ? RouteKind.Direct : old.Route,
+            Waypoints: stops.Count > 0 ? stops : null);
+        // At one of its own planets it fills up again; anywhere else it has to be able to get home afterwards.
+        var reserve = old.TargetBodyId is int to && w.FindBody(to)?.Owner == f.Side ? 0 : f.ReserveDeltaV * Supply.Margin;
+        var planned = perf.DeltaVLeft - FlightPlanner.DeltaVBetween(old, hour, old.EndHour); // what the trip as it is leaves
+        foreach (var share in OwnPaceSpeeds)
+        {
+            var speed = Math.Max(FlightPlanner.MinSpeedFraction, old.SpeedFraction * share);
+            var plan = FlightPlanner.Plan(w, f, request with { SpeedFraction = speed });
+            if (plan is not { Ok: true, Flight: Flight flight } || flight.ArriveHour > old.ArriveHour - OwnPaceSavesHours) continue;
+            if (perf.DeltaVLeft - plan.DeltaV < Math.Min(reserve, planned)) continue;
+            // Still climbing away from the planet it left: it keeps the launch allowance for its first hours.
+            if (old.Started && old.FromBodyId is int from && flight.FromBodyId == null && hour < old.DepartHour + Flight.LaunchHours) flight.FromBodyId = from;
+            flight.Started = old.Started;
+            f.Flight = flight;
+            sim.Log.Info("fleet", "Flies on at its own pace: its slowest ships have left", new
+            {
+                fleetId = f.Id, fleet = f.Name, was = Math.Round(old.ArriveHour, 1), arrive = Math.Round(flight.ArriveHour, 1), speed,
+            });
+            return;
+        }
+    }
+
+    /// <summary>Shares of the trip's own speed tried when its slow ships have left: all of it, or less when that takes too much fuel.</summary>
+    private static readonly double[] OwnPaceSpeeds = { 1, 0.75, 0.5 };
+
+    /// <summary>
+    /// Before the fleet goes in to fight: its unarmed ships split off, stop where they are (or stay in the orbit they are
+    /// in) and wait, then fly to rejoin once the fight is over (BattleRules.Hourly). Does nothing unless some armed ships
+    /// stay. Returns the support fleet, if one split off.
     /// </summary>
     public static Fleet? HoldBackSupport(World world, Simulation sim, Fleet fleet)
     {
@@ -769,12 +904,12 @@ public static class Fleets
         if (support.Count == 0 || support.Count == ships.Count) return null;
         fleet.ShipIds.RemoveAll(id => support.Any(s => s.Id == id));
         var held = Create(world, fleet.Side, support, fleet.Position);
-        held.Velocity = fleet.Velocity;
-        held.Hold = HoldStyle.Drift;
+        CopyMotion(fleet, held);
+        CopyOrders(world, fleet, held);
         held.Stance = Stance.Hold;
-        held.Dodge = fleet.Dodge;
-        held.Rule = fleet.Rule.Copy();
-        held.Autonomy = fleet.Autonomy;
+        held.LeaveSupportBehind = false;
+        // Under way: it brakes to a stop (Combat.Steer). In orbit it stays there, not adrift while the planet moves on.
+        if (held.Velocity.Length > 1e-6) held.Maneuvering = true;
         held.RejoinFleetId = fleet.Id;
         held.HeldBack = true;
         Arrange(world, fleet);
@@ -843,7 +978,10 @@ public static class Fleets
 
     private static bool Moving(Fleet f) => (f.InFlight && f.Flight!.Started) || f.Velocity.Length > 1e-9;
 
-    /// <summary>Moves all of the other fleet's ships into this one and removes the other fleet.</summary>
+    /// <summary>
+    /// Moves all of the other fleet's ships into this one and removes the other fleet. Whatever named the fleet that is
+    /// gone (ships on their way to it, its tanker, an escort, a new ship building for it) means this one from now on.
+    /// </summary>
     public static void Absorb(World w, Fleet into, Fleet other)
     {
         foreach (var s in w.ShipsOf(other).ToList())
@@ -853,9 +991,110 @@ public static class Fleets
         }
         other.ShipIds.Clear();
         w.Fleets.Remove(other);
-        foreach (var f in w.Fleets)
-            if (f.JoinFleetId == other.Id) f.JoinFleetId = f.Id == into.Id ? null : into.Id;
+        w.MergedFleets.RemoveAll(m => w.Hour - m.Hour > KeepMergedHours);
+        w.MergedFleets.Add(new MergedFleet(other.Id, other.Name, into.Id, w.Hour));
+        PassOn(w, other, into);
         Arrange(w, into);
+    }
+
+    /// <summary>How long it is remembered which fleet joined which (hours): long enough for orders on their way to it.</summary>
+    public const double KeepMergedHours = 30 * 24;
+
+    /// <summary>Everything of its own side that named a fleet now merged into another names that other fleet from here on.</summary>
+    private static void PassOn(World w, Fleet gone, Fleet into)
+    {
+        int? Now(int? id, Fleet f) => id != gone.Id ? id : f.Id == into.Id ? null : into.Id; // never itself
+        foreach (var f in w.Fleets.Where(f => f.Side == into.Side))
+        {
+            f.JoinFleetId = Now(f.JoinFleetId, f);
+            f.TransferTo = Now(f.TransferTo, f);
+            f.TenderOf = Now(f.TenderOf, f);
+            if (f.RejoinFleetId == gone.Id)
+            {
+                f.RejoinFleetId = Now(f.RejoinFleetId, f);
+                if (f.RejoinFleetId == null) f.HeldBack = false;
+            }
+            if (f.SupplyRunFor == gone.Id)
+            {
+                f.SupplyRunFor = Now(f.SupplyRunFor, f);
+                if (f.SupplyRunFor == null) f.SupplyRunByRole = f.AutoRun = false;
+            }
+            if (f.MissionFleetId == gone.Id)
+            {
+                f.MissionFleetId = Now(f.MissionFleetId, f);
+                if (f.MissionFleetId == null && f.Mission == Mission.Escort) f.Mission = Mission.None;
+            }
+            if (f.Chase is ChaseOrder c && c.TargetFleetId == gone.Id)
+            {
+                if (f.Id == into.Id) f.Chase = null;
+                else c.TargetFleetId = into.Id;
+            }
+            if (f.Flight?.TargetFleetId == gone.Id) f.Flight.TargetFleetId = Now(gone.Id, f);
+            if (f.PeopleRun is PeopleRun run) run.EscortFleetId = Now(run.EscortFleetId, f);
+            if (f.SupplyFirst.Contains(gone.Id))
+                f.SupplyFirst = f.SupplyFirst.Select(id => id == gone.Id ? into.Id : id).Where(id => id != f.Id).Distinct().ToList();
+            foreach (var t in f.Transfers.Where(t => t.ToFleetId == gone.Id)) t.ToFleetId = into.Id;
+            f.Transfers.RemoveAll(t => t.ToFleetId == f.Id);
+        }
+        // Its own ships still waiting to fly on to a third fleet, settlers aboard and where they are bound (this fleet takes
+        // them along), and what it was clearing up, boarding or holding on the ground.
+        into.Transfers.AddRange(gone.Transfers.Where(t => t.ToFleetId != into.Id));
+        gone.Transfers.Clear();
+        if (into.PeopleRun == null && gone.PeopleRun is PeopleRun settlers)
+        {
+            if (settlers.EscortFleetId == into.Id) settlers.EscortFleetId = null;
+            into.PeopleRun = settlers;
+            gone.PeopleRun = null;
+        }
+        foreach (var b in w.Boardings.Where(b => b.FleetId == gone.Id)) b.FleetId = into.Id;
+        foreach (var b in w.Bodies.Where(b => b.Front?.FleetId == gone.Id)) b.Front!.FleetId = into.Id;
+        if (!AfterBattle.Busy(w, into))
+            foreach (var a in w.Aftermaths.Where(a => !a.Done && a.FleetId == gone.Id)) a.FleetId = into.Id;
+        foreach (var c in w.HelpCalls.Where(c => c.FleetId == gone.Id)) c.FleetId = into.Id;
+        // Ships being built for it, and settlers waiting for it as their escort.
+        foreach (var o in w.Orders)
+        {
+            if (o.JoinFleetId == gone.Id) o.JoinFleetId = into.Id;
+            if (o.EscortFleetId == gone.Id) o.EscortFleetId = into.Id;
+        }
+        var state = Economy.Of(w, into.Side);
+        for (var i = 0; i < state.Lost.Count; i++)
+            if (state.Lost[i].FleetId == gone.Id) state.Lost[i] = state.Lost[i] with { FleetId = into.Id };
+        // Plans the player sends again by hand.
+        foreach (var plan in w.StrikePlans.Where(p => p.FleetIds.Contains(gone.Id)))
+            plan.FleetIds = plan.FleetIds.Select(id => id == gone.Id ? into.Id : id).Distinct().ToList();
+        Colonies.HaulersMerged(w, gone, into);
+    }
+
+    /// <summary>
+    /// Anything of its own side that still names a fleet that joined another (for the rule check; there should be nothing):
+    /// a ship flying to rejoin a fleet that is gone waits for ever, and its tanker goes home.
+    /// </summary>
+    public static IEnumerable<string> StillNamed(World w)
+    {
+        if (w.MergedFleets.Count == 0) yield break;
+        var gone = w.MergedFleets.Select(m => m.Id).ToHashSet();
+        foreach (var f in w.Fleets)
+            foreach (var (what, id) in FleetsNamed(f))
+                if (id is int n && gone.Contains(n)) yield return $"{f.Name} (fleet {f.Id}) names fleet {n} as {what}, but it joined another fleet";
+        foreach (var o in w.Orders)
+            if (o.JoinFleetId is int j && gone.Contains(j) || o.EscortFleetId is int e && gone.Contains(e))
+                yield return $"order {o.Id} ({o.Key}) names a fleet that joined another fleet";
+        foreach (var s in w.Shipments)
+            if (gone.Contains(s.FleetId)) yield return $"shipment {s.Id} is on a fleet that joined another fleet";
+    }
+
+    private static IEnumerable<(string What, int? Id)> FleetsNamed(Fleet f)
+    {
+        yield return ("the fleet to join", f.JoinFleetId);
+        yield return ("the fleet to rejoin", f.RejoinFleetId);
+        yield return ("the fleet its ships are moved to", f.TransferTo);
+        yield return ("the fleet it is a tender of", f.TenderOf);
+        yield return ("the fleet it supplies", f.SupplyRunFor);
+        if (f.Mission == Mission.Escort) yield return ("the fleet it escorts", f.MissionFleetId);
+        yield return ("the settlers' escort", f.PeopleRun?.EscortFleetId);
+        foreach (var id in f.SupplyFirst) yield return ("one to supply first", id);
+        foreach (var t in f.Transfers) yield return ("the fleet its ships wait for", t.ToFleetId);
     }
 
     /// <summary>

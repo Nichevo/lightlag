@@ -466,8 +466,15 @@ public static class Combat
         return q;
     }
 
-    /// <summary>A fleet sliding in stops once the enemy is this share of railgun reach away.</summary>
+    /// <summary>A fleet sliding in stops once the enemy is this share of railgun reach away...</summary>
     public const double SlideInReach = 0.75;
+
+    /// <summary>...and slides again only when the enemy is nearly out of reach. Each start and stop costs a burn: with one
+    /// line for both, a fleet on that line started and stopped every ten seconds and burned a quarter of its fuel in minutes.</summary>
+    public const double SlideAgainAt = 0.9;
+
+    /// <summary>After a slide ends, no other one starts for this long (hours).</summary>
+    public const double SlideSettleHours = 1;
 
     /// <summary>Slide speed round the orbit, as hours of the fleet's acceleration (agile fleets slide faster).</summary>
     public const double SlideAccelHours = 3;
@@ -495,15 +502,20 @@ public static class Combat
         if (f.Stance == Stance.HoldPosition) return 0;
         var gap = Vec2.Distance(f.Position, enemy.Position);
         // Even when missiles come in from beyond railgun reach, sliding round beats leaving orbit and coming back.
+        if (w.Hour < f.OrbitSlideRestUntil || w.Hour < f.OrbitSlideEndHour + SlideSettleHours) return 0;
+        var lately = w.Hour < f.OrbitSlideEndHour + SlideRestHours; // it slid here not long ago
         if (WouldEngage(w, f, enemy, 1.0))
-            return gap > C.Railgun.RangeMm * SlideInReach && w.Hour >= f.OrbitSlideRestUntil ? 1 : 0;
-        if (f.Stance != Stance.Engage && !WouldEngage(w, f, enemy, 1.0) && WouldEngage(w, enemy, f, 1.0)
-            && SlideLeft(f, body, enemy.Position, -1) > SlideDoneMm) return -1;
+            return gap > C.Railgun.RangeMm * (f.OrbitSlide != 1 && lately ? SlideAgainAt : SlideInReach) ? 1 : 0;
+        if (f.Stance != Stance.Engage && WouldEngage(w, enemy, f, 1.0)
+            && SlideLeft(f, body, enemy.Position, -1) > (f.OrbitSlide != -1 && lately ? f.OrbitRadius * SlideAwayAgain : SlideDoneMm)) return -1;
         return 0;
     }
 
     /// <summary>Close enough to where a slide is going (Mm).</summary>
     public const double SlideDoneMm = 1;
+
+    /// <summary>A fleet that slid to the far side of the planet slides on once it is this far (radians) off it again.</summary>
+    public const double SlideAwayAgain = 0.5;
 
     /// <summary>A slide in that hasn't closed the gap by a fifth in this many hours is given up for SlideRestHours.</summary>
     public const double SlideGiveUpHours = 6;
@@ -540,9 +552,13 @@ public static class Combat
             var seen = w.Sightings.FirstOrDefault(s => s.SeenBy == f.Side && s.FleetId == lost && w.Hour - s.Hour <= SlideOnSightingHours);
             if (seen != null && Vec2.Distance(seen.Guess(w.Hour), f.Position) > C.Railgun.RangeMm * SlideInReach) { dir = 1; from = seen.Guess(w.Hour); }
         }
-        if (dir == 0 || from is not Vec2 there || f.OrbitBodyId is not int id || w.FindBody(id) is not Body body)
+        if (dir == 0 || f.OrbitSlide == -dir || from is not Vec2 there || f.OrbitBodyId is not int id || w.FindBody(id) is not Body body)
         {
-            if (f.OrbitSlide != 0) sim.Log.Info("combat", $"{f.Name} stops sliding round its orbit", new { fleetId = f.Id });
+            if (f.OrbitSlide != 0)
+            {
+                sim.Log.Info("combat", $"{f.Name} stops sliding round its orbit", new { fleetId = f.Id });
+                f.OrbitSlideEndHour = w.Hour;
+            }
             f.OrbitSlide = 0;
             f.OrbitSlideFromId = null;
             return;
@@ -565,6 +581,7 @@ public static class Combat
         if (dir > 0 && w.Hour - f.OrbitSlideSince >= SlideGiveUpHours && gapNow > f.OrbitSlideStartGap * 0.8)
         {
             f.OrbitSlideRestUntil = w.Hour + SlideRestHours;
+            f.OrbitSlideEndHour = w.Hour;
             sim.Log.Info("combat", $"{f.Name} gives up sliding after {enemy?.Name ?? "the enemy"}: it keeps away", new { fleetId = f.Id, gap = gapNow });
             f.OrbitSlide = 0;
             f.OrbitSlideFromId = null;
@@ -635,7 +652,13 @@ public static class Combat
         Mind.Of(w, f.Side) != null && (f.Retreating || f.Stance is Stance.Avoid or Stance.ReturnHome);
 
     /// <summary>Is this fleet dodging railgun fire now? (Set to dodge, and supplies not yet low.)</summary>
-    public static bool Dodging(World w, Fleet f) => f.Dodge != DodgeMode.Off && !f.Resupplying && C.DodgeFactor < 1 && SupplyShare(w, f) >= C.DodgeStopsBelow;
+    public static bool Dodging(World w, Fleet f) => f.Dodge != DodgeMode.Off && !CoastingToRefill(f) && C.DodgeFactor < 1 && SupplyShare(w, f) >= C.DodgeStopsBelow;
+
+    /// <summary>Pulling back and not there yet: it holds its fire and is let go. Once it has stopped somewhere it defends itself.</summary>
+    public static bool RunningAway(Fleet f) => f.Retreating && f.Flight != null;
+
+    /// <summary>On its way to refill and not there yet: it saves its fuel and slugs. In orbit at the planet it defends itself.</summary>
+    public static bool CoastingToRefill(Fleet f) => f.Resupplying && f.Flight != null;
 
     /// <summary>How long a slug takes to reach its target (seconds): slug speed plus the closing speed.</summary>
     public static double SlugSeconds(double distanceMm, Fleet shooter, Fleet target)
@@ -836,6 +859,7 @@ public static class Combat
     {
         var w = sim.World;
         f.Retreating = true;
+        f.PullUntilClear = false;
         f.Maneuvering = false;
         f.Chase = null;
         if (point is Vec2 at && to == null)
@@ -915,7 +939,7 @@ public static class Combat
             if (w.FleetOf(ship) is not Fleet fleet) continue;
             if (Surprised(w, fleet)) continue; // caught unawares: the crews are still scrambling
             var cls = Fitting.Spec(ship);
-            if (cls.Railguns > 0 && !ship.Out(Module.Railguns) && !ship.Overheated && !fleet.Resupplying && t1 >= ship.RailsReadyHour)
+            if (cls.Railguns > 0 && !ship.Out(Module.Railguns) && !ship.Overheated && !CoastingToRefill(fleet) && t1 >= ship.RailsReadyHour)
                 FireRailguns(sim, battle, ship, fleet, cls, t1);
             if (cls.Lances > 0 && !ship.Out(Module.Railguns) && !ship.Overheated && t1 >= ship.LanceReadyHour && w.FindShip(ship.Id) != null)
                 Beams.Fire(sim, battle, ship, fleet, cls, t1);
@@ -1511,21 +1535,22 @@ public static class Combat
     public const int SmallGroup = 2;
 
     /// <summary>
-    /// Whether a fleet's guns may go for this ship. A fleet pulling back holds its own fire, unless chased. Its
-    /// enemies keep shooting at it while it is in reach, unless they are set to let a retreating fleet go
+    /// Whether a fleet's guns may go for this ship. A fleet pulling back holds its own fire on the way, unless chased.
+    /// Its enemies keep shooting at it while it is in reach, unless they are set to let a retreating fleet go
     /// (Fleet.LetRetreatGo): then it is let go unless chased or finished off (one or two ships slip away even then).
+    /// Where it has come to a stop (its yard, a safe planet, or adrift without the fuel to leave) it shoots back.
     /// </summary>
     public static bool MayFireAt(World w, Fleet shooter, Ship target)
     {
         if (w.FleetOf(target) is not Fleet them) return true;
         if (LetsGo(shooter, them)) return false;
-        if (shooter.Retreating && them.Chase?.TargetFleetId != shooter.Id) return false;
+        if (RunningAway(shooter) && them.Chase?.TargetFleetId != shooter.Id) return false;
         return true;
     }
 
     /// <summary>The shooter holds fire at this fleet because it is pulling back and the shooter is set to let it go.</summary>
     public static bool LetsGo(Fleet shooter, Fleet them) =>
-        them.Retreating && shooter.LetRetreatGo && shooter.Chase?.TargetFleetId != them.Id
+        RunningAway(them) && shooter.LetRetreatGo && shooter.Chase?.TargetFleetId != them.Id
         && (shooter.FireAt != FireAt.Weakest || them.ShipIds.Count <= SmallGroup);
 
     public static bool HasWorking(World w, Fleet f, Module m) => w.ShipsOf(f).Any(s => !s.Out(m) && m switch

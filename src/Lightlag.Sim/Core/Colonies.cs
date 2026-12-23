@@ -1158,6 +1158,42 @@ public static class Colonies
         w.Fleets.Where(f => f.Side == side && f.ShipIds.Count > 0 && f.SupplyRunFor == null && f.PeopleRun == null && f.Flight == null && !f.Retreating
                             && w.ShipsOf(f).All(IsHauler) && !w.Shipments.Any(s => s.FleetId == f.Id));
 
+    /// <summary>
+    /// A fleet has joined another (see Fleets.Absorb). Freighters joining freighters carry their load on. Joining any other
+    /// fleet, the run is over: what they had on board goes ashore if they hold orbit at a planet of theirs. A fleet named
+    /// as the escort of a run has other company now, so that run is without one until another is picked.
+    /// </summary>
+    public static void HaulersMerged(World w, Fleet gone, Fleet into)
+    {
+        void Tell(string text) => w.Light.Notes.Add(new FleetNote(w.Light.NextNoteId++, into.Side, into.Id, w.Hour,
+            w.Hour + Light.DelayHours(w, into.Side, into.Position), text, NoteKind.Supply));
+        string Named(int id) => w.FindBody(id)?.Name ?? "a planet";
+        foreach (var s in w.Shipments.Where(s => s.FleetId == gone.Id).ToList())
+        {
+            if (into.SupplyRunFor == null && w.ShipsOf(into).All(IsHauler) && !w.Shipments.Any(o => o.FleetId == into.Id))
+            {
+                s.FleetId = into.Id;
+                continue;
+            }
+            w.Shipments.Remove(s);
+            var ashore = s.Loaded && into.Hold == HoldStyle.Orbit && into.OrbitBodyId is int id && w.FindBody(id) is Body at && at.Owner == s.Side ? at : null;
+            if (ashore != null)
+                foreach (var (good, amount) in s.Cargo) ashore.Stock[good] = Held(ashore, good) + amount;
+            Tell($"{gone.Name} joined {into.Name}: its run from {Named(s.FromBodyId)} to {Named(s.ToBodyId)} is off"
+                 + (ashore != null ? $", and its load goes ashore at {ashore.Name}" : s.Loaded ? ", and its load is given up" : ""));
+        }
+        foreach (var run in w.FixedRuns.Where(r => r.EscortFleetId == gone.Id))
+        {
+            run.EscortFleetId = null;
+            Tell($"{gone.Name} joined {into.Name}: the run from {Named(run.FromBodyId)} to {Named(run.ToBodyId)} has no escort now");
+        }
+        foreach (var route in Economy.Of(w, into.Side).Supply.Routes.Where(r => r.EscortFleetId == gone.Id))
+        {
+            route.EscortFleetId = null;
+            Tell($"{gone.Name} joined {into.Name}: the route from {Named(route.FromBodyId)} to {Named(route.ToBodyId)} has no escort now");
+        }
+    }
+
     public static string? ShipmentTo(World w, Side side, int bodyId, string good) =>
         w.Shipments.Any(s => s.Side == side && s.ToBodyId == bodyId && s.Cargo.ContainsKey(good)) ? good : null;
 

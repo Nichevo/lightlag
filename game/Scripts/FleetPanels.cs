@@ -1299,7 +1299,8 @@ public partial class FleetPanel : PanelContainer
     internal static string DoingNow(World w, Fleet f)
     {
         string? Name(int? id) => id is int b ? w.FindBody(b)?.Name : null;
-        if (f.Retreating && f.Flight != null) return $"Retreating home, arrives {GameTime.Format(f.Flight.ArriveHour)}";
+        if (Combat.RunningAway(f))
+            return $"Pulling back to {Name(f.Flight!.TargetBodyId) ?? "a point in open space"}, arrives {GameTime.Format(f.Flight.ArriveHour)}";
         // A scout on its role says where it is going and why (survey, a look at an enemy world, lying low).
         if (f.Role == FleetRole.Scout && !f.Maneuvering && f.Chase == null) return Scouting.Status(w, f);
         if (f.Maneuvering)

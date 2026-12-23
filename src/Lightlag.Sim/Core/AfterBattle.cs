@@ -340,9 +340,14 @@ public static class AfterBattle
             var hurt = ships.Where(s => !s.Crippled && Wounds.Worst(w, s) < 0.4).OrderBy(s => s.Id).FirstOrDefault();
             if (cripple == null && hurt == null) continue;
             var who = cripple ?? hurt!;
-            need(cripple != null ? NeedLevel.Soon : NeedLevel.Advice, $"hurt:{f.Id}",
-                $"{who.Name} {(cripple != null ? "crippled" : "badly damaged")} far from a yard: send {f.Name} for repair?",
-                null, f.Id, new SendForRefitCommand(side, f.Id), "Send for repair");
+            var state = cripple != null ? "crippled" : "badly damaged";
+            var level = cripple != null ? NeedLevel.Soon : NeedLevel.Advice;
+            var going = ships.Count(s => BattleRules.Hurt(w, s));
+            if (BattleRules.RepairProblem(w, f) is string problem)
+                need(level, $"hurt:{f.Id}", $"{who.Name} ({f.Name}) is {state}, and {problem}", null, f.Id, null, null);
+            else
+                need(level, $"hurt:{f.Id}", $"{who.Name} {state} far from a yard: send {(going > 1 ? $"the {going} damaged ships of {f.Name}" : who.Name)} for repair?",
+                    null, f.Id, new SendForRepairCommand(f.Id, null, HurtOnly: true), "Send for repair");
         }
     }
 }

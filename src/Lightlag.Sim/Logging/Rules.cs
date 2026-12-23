@@ -236,6 +236,8 @@ public sealed class RuleBook
         .Add("battle-has-weapons", w => w.ActiveBattle is { } b && w.Missiles.Count == 0 && w.Hour - b.LastActionHour > 1
                 && !w.Fleets.Any(f => b.Has(f) && Combat.Armed(w, f))
             ? new[] { $"battle {b.Id} is open since {GameTime.Format(b.StartHour)} though no fleet in it has a weapon" } : Array.Empty<string>())
+        // Ships that split off for a while (repairs, a tender restocking) used to lose their way when their fleet joined another.
+        .Add("no-link-to-a-merged-fleet", Fleets.StillNamed)
         .Add("ship-speed-sane", w => w.Ships.Where(s => !(s.MaxSpeed > 0 && double.IsFinite(s.MaxSpeed)))
             .Select(s => $"ship {s.Id} {s.Name} has max speed {s.MaxSpeed}"))
         .Add("industry-sane", w => w.Sides.Where(s => !(double.IsFinite(s.Industry) && s.Industry >= -1e-6))

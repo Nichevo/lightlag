@@ -532,6 +532,7 @@ public sealed class Simulation
             }
             Fleets.Absorb(World, into, f);
             Log.Info("fleet", $"{f.Name} joins {into.Name}", new { fleetId = f.Id, intoFleetId = into.Id });
+            if (f.Helper) BattleRules.HelperArrives(this, into);
         }
     }
 

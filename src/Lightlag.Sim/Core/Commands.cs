@@ -179,8 +179,15 @@ public abstract record GameCommand
     protected Fleet? GetFleet(World world, Simulation sim, int fleetId, string what)
     {
         var fleet = world.FindFleet(fleetId);
-        if (fleet == null) sim.Log.Warn("fleet", $"{what} for a fleet that does not exist", new { fleetId, Source });
-        return fleet;
+        if (fleet != null) return fleet;
+        sim.Log.Warn("fleet", $"{what} for a fleet that does not exist", new { fleetId, Source });
+        // An order that took hours to get there can find its fleet gone: it joined another meanwhile, so that one says so.
+        if (Source == "player" && world.MergedFleets.Find(m => m.Id == fleetId) is MergedFleet m && world.FindFleet(m.IntoId) is Fleet now)
+        {
+            now.Refused = $"carry out the {what.ToLowerInvariant()} for {m.Name}: it had joined this fleet by then";
+            now.RefusedHour = world.Hour;
+        }
+        return null;
     }
 
     /// <summary>Turns the order down: logs why and shows the reason against the fleet for a day ("Can't: ...").</summary>
@@ -223,12 +230,13 @@ public sealed record PlanFlightCommand(int FleetId, FlightRequest Request) : Gam
             return;
         }
         // Going in to fight with "leave support ships behind" on: the tenders stay back first, so the burn is planned without them.
-        if (fleet.LeaveSupportBehind && Request.TargetFleetId is int foe && world.FindFleet(foe) is Fleet enemy && enemy.Side != fleet.Side
-            && Request.Chase is ChaseMode.GunRange or ChaseMode.MissileRange or ChaseMode.RailRange or ChaseMode.Overtake)
-            Fleets.HoldBackSupport(world, sim, fleet);
+        var held = fleet.LeaveSupportBehind && Request.TargetFleetId is int foe && world.FindFleet(foe) is Fleet enemy && enemy.Side != fleet.Side
+                   && Request.Chase is ChaseMode.GunRange or ChaseMode.MissileRange or ChaseMode.RailRange or ChaseMode.Overtake
+            ? Fleets.HoldBackSupport(world, sim, fleet) : null;
         var plan = FlightPlanner.Plan(world, fleet, Request);
         if (!plan.Ok || plan.Flight == null)
         {
+            if (held != null) Fleets.Absorb(world, fleet, held); // it isn't going, so nobody stays behind
             sim.Log.Warn("fleet", $"{fleet.Name} cannot fly that: {plan.Problem}", new { fleetId = fleet.Id, Request, Source });
             fleet.Refused = plan.Problem ?? "no way to fly that";
             fleet.RefusedHour = world.Hour;
@@ -238,6 +246,13 @@ public sealed record PlanFlightCommand(int FleetId, FlightRequest Request) : Gam
         fleet.Flight = plan.Flight;
         fleet.JoinFleetId = null;
         fleet.Chase = null;
+        // Sent somewhere else while it pulls back: with enemies close by that is only where it now runs to; clear of them
+        // (or once it is) it is an ordinary fleet on an ordinary trip.
+        if (Source == "player" && fleet.Retreating && Request.TargetFleetId == null)
+        {
+            if (Combat.NearestEnemyFleet(world, fleet, GameData.Combat.ContactRangeMm) != null) fleet.PullUntilClear = true;
+            else BattleRules.CallOff(sim, fleet, "it has new orders");
+        }
         if (plan.Flight.Chase != ChaseMode.None && Request.TargetFleetId is int chased)
         {
             fleet.Chase = Chases.Order(world, fleet, chased, plan.Flight.Chase, Request.SpeedFraction);
@@ -309,7 +324,6 @@ public sealed record SetHoldCommand(int FleetId, HoldStyle Hold) : GameCommand, 
     }
 }
 
-/// <summary>Take some ships out of a fleet into a new fleet that carries on doing the same thing.</summary>
 /// <summary>Whether the fleet's unarmed support ships stay out of fights it goes into, and rejoin after.</summary>
 public sealed record SetLeaveSupportCommand(int FleetId, bool On) : GameCommand, IFleetCommand
 {
@@ -357,6 +371,10 @@ public sealed record SendShipHomeCommand(int FleetId, int ShipId) : GameCommand,
     }
 }
 
+/// <summary>
+/// Take some ships out of a fleet into a new fleet that carries on doing the same thing, with the same orders. On the way
+/// somewhere, whichever of the two can now fly faster does (Fleets.FlyAtOwnPace).
+/// </summary>
 public sealed record SplitFleetCommand(int FleetId, List<int> ShipIds) : GameCommand, IFleetCommand
 {
     public override void Apply(World world, Simulation sim)
@@ -368,29 +386,24 @@ public sealed record SplitFleetCommand(int FleetId, List<int> ShipIds) : GameCom
             Refuse(world, sim, fleet, "a split needs some but not all of its ships", new { fleetId = fleet.Id, ShipIds, Source });
             return;
         }
+        var pace = FleetPerformance.Of(world, fleet);
         fleet.ShipIds.RemoveAll(id => leaving.Any(s => s.Id == id));
         var created = Fleets.Create(world, fleet.Side, leaving, fleet.Position);
-        created.Velocity = fleet.Velocity;
-        created.Hold = fleet.Hold;
-        created.OrbitBodyId = fleet.OrbitBodyId;
-        created.OrbitRadius = fleet.OrbitRadius;
-        created.OrbitAngle = fleet.OrbitAngle;
+        Fleets.CopyMotion(fleet, created);
+        Fleets.CopyOrders(world, fleet, created);
         created.Flight = fleet.Flight?.Copy();
         created.Chase = fleet.Chase?.Copy();
-        created.Stance = fleet.Stance;
-        created.Dodge = fleet.Dodge;
-        created.Fire = fleet.Fire;
-        created.Facing = fleet.Facing;
-        created.RetreatWhenDamaged = fleet.RetreatWhenDamaged;
-        created.Rule = fleet.Rule.Copy();
-        created.RuleByHand = fleet.RuleByHand;
-        created.Autonomy = fleet.Autonomy;
-        created.Cover = fleet.Cover;
-        created.FireAt = fleet.FireAt;
-        created.Role = HelpCalls.FitRole(world, created, fleet.Role);
-        created.RoleRules = fleet.RoleRules.Copy();
+        // Split by an order from command, the new fleet carries on pulling back too. The game's own splits (a tender off to
+        // restock, ships moving to another fleet) give it an errand of its own next.
+        if (fleet.Retreating && Source is "player" or "test-pilot")
+        {
+            created.Retreating = true;
+            created.PullReason = fleet.PullReason;
+        }
         Fleets.Arrange(world, fleet);
         Fleets.SetApart(world, created);
+        Fleets.FlyAtOwnPace(world, sim, fleet, pace);
+        Fleets.FlyAtOwnPace(world, sim, created, pace);
         sim.Log.Info("fleet", $"{created.Name} splits from {fleet.Name}", new { fleetId = fleet.Id, newFleetId = created.Id, ShipIds, Source });
     }
 }
@@ -442,19 +455,8 @@ public sealed record SendAheadCommand(int FleetId, FlightRequest Request) : Game
 
         fleet.ShipIds.RemoveAll(id => fast.Any(s => s.Id == id));
         var ahead = Fleets.Create(world, fleet.Side, fast, fleet.Position);
-        ahead.Velocity = fleet.Velocity;
-        ahead.Hold = fleet.Hold;
-        ahead.OrbitBodyId = fleet.OrbitBodyId;
-        ahead.OrbitRadius = fleet.OrbitRadius;
-        ahead.OrbitAngle = fleet.OrbitAngle;
-        ahead.Stance = fleet.Stance;
-        ahead.Autonomy = fleet.Autonomy;
-        ahead.Dodge = fleet.Dodge;
-        ahead.Fire = fleet.Fire;
-        ahead.Facing = fleet.Facing;
-        ahead.RetreatWhenDamaged = fleet.RetreatWhenDamaged;
-        ahead.Rule = fleet.Rule.Copy();
-        ahead.RuleByHand = fleet.RuleByHand;
+        Fleets.CopyMotion(fleet, ahead);
+        Fleets.CopyOrders(world, fleet, ahead);
         Fleets.Arrange(world, fleet);
 
         var slowPlan = FlightPlanner.Plan(world, fleet, Request);

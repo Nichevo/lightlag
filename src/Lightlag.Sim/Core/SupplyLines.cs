@@ -185,11 +185,17 @@ public static class SupplyLines
                 if (before > 0 && s.Food <= 0)
                     Autonomy.Report(sim, f, $"{s.Name} has run out of food: the crew is hungry (worse aim, slower reloads)", NoteKind.Supply);
             }
-            var suppliers = w.ShipsOf(f).Where(IsSupplyShip).ToList();
-            foreach (var s in suppliers) { RefuelSelf(w, s); FeedSelf(s); }
-            if (suppliers.Count > 0 && f.ShipIds.Count > suppliers.Count) Deliver(w, suppliers, w.ShipsOf(f).Where(s => !IsSupplyShip(s)).ToList());
+            HandOver(w, f);
         }
         if (w.Loop) { TenderRestock(sim); Runs(sim); }
+    }
+
+    /// <summary>A fleet's own supply ships see to themselves, then pass an hour's worth of cargo to its other ships.</summary>
+    public static void HandOver(World w, Fleet f)
+    {
+        var suppliers = w.ShipsOf(f).Where(IsSupplyShip).ToList();
+        foreach (var s in suppliers) { RefuelSelf(w, s); FeedSelf(s); }
+        if (suppliers.Count > 0 && f.ShipIds.Count > suppliers.Count) Deliver(w, suppliers, w.ShipsOf(f).Where(s => !IsSupplyShip(s)).ToList());
     }
 
     // ---- Tenders that restock themselves ---------------------------------------------------------
@@ -213,6 +219,7 @@ public static class SupplyLines
             if (low.Count == 0 || low.Count == ships.Count || DangerAt(w, f.Side, f.Position) != null) continue;
             if (Supply.Nearest(w, f) is not (Body body, _)) continue;
             var before = w.Fleets.Count;
+            var course = f.Flight;
             new SplitFleetCommand(f.Id, low) { Source = "tender" }.Apply(w, sim);
             if (w.Fleets.Count == before) continue;
             var run = w.Fleets[^1];
@@ -221,8 +228,10 @@ public static class SupplyLines
             run.AutoRun = true;
             if (!GoLoad(sim, run, f))
             {
-                // Can't get there: back into the fleet, and a supply run is called the usual way.
+                // Can't get there: back into the fleet, on the course it had, and a supply run is called the usual way.
+                run.SupplyRunFor = run.TenderOf = null;
                 Fleets.Absorb(w, f, run);
+                f.Flight = course;
                 continue;
             }
             var days = run.Flight is Flight fl ? Math.Max(0, fl.ArriveHour - w.Hour) / 24 * 2 + 2 : 2;
