@@ -82,6 +82,7 @@ public partial class Hud : CanvasLayer
         _status.Position += new Vector2(0, 40); // under the top bar, which can reach the right edge
         _status.GrowHorizontal = Control.GrowDirection.Begin;
         _status.HorizontalAlignment = HorizontalAlignment.Right;
+        _status.ZIndex = -1; // behind the panels: a wide one (the shipyard) reaches this corner
         AddChild(_status);
 
         _scaleBar = new ScaleBar { Camera = _screen.Camera };
