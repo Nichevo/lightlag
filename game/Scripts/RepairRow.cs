@@ -34,7 +34,7 @@ public partial class RepairRow : VBoxContainer
             _buttons.AddChild(b);
         }
         AddChild(_buttons);
-        _tow = Wrapped(Ui.Warn);
+        _tow = Wrapped(Ui.Dim);
         AddChild(_tow);
         _sendTow = Ui.SmallButton("Send a tow", SendTow, "");
         _sendTow.AddThemeFontSizeOverride("font_size", 13);
@@ -68,13 +68,15 @@ public partial class RepairRow : VBoxContainer
     {
         var offer = shown ? Tows.For(w, f) : null;
         var coming = shown && w.Loop ? Tows.Status(w, f) : null;
-        _tow.Visible = offer != null || coming != null;
+        _tow.Visible = coming != null;
         _sendTow.Visible = offer != null;
-        _tow.Text = offer != null ? Tows.Text(w, f, offer) : coming ?? "";
-        _tow.AddThemeColorOverride("font_color", offer != null ? Ui.Warn : Ui.Dim);
+        _tow.Text = coming ?? "";
         if (offer != null)
-            _sendTow.TooltipText = $"{offer.Helper.Name} leaves {offer.From.Name}, flies out, takes the crippled ship on the line and brings it to {offer.Yard.Name}";
-        return _tow.Visible;
+        {
+            _sendTow.Text = $"Send a tow: home in {offer.Towed:0} days, not {offer.Alone:0}";
+            _sendTow.TooltipText = $"{Tows.Text(w, f, offer)}. {offer.Helper.Name} leaves {offer.From.Name}, flies out, takes the crippled ship on the line and brings it to {offer.Yard.Name}";
+        }
+        return offer != null || coming != null;
     }
 
     /// <summary>"Repair at Weald: 3 d there, mended about Day 72", for these ships of the fleet.</summary>

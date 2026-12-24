@@ -110,6 +110,6 @@ public static class Tows
     public static string Text(World w, Fleet f, Offer o)
     {
         var lame = w.ShipsOf(f).Where(Needs).OrderBy(s => s.Id).ToList();
-        return $"{(lame.Count == 1 ? $"{lame[0].Name} limps" : $"{lame.Count} ships of {f.Name} limp")}: {o.Yard.Name} is {o.Alone:0} days away at that speed. {o.Helper.Name} could tow {(lame.Count == 1 ? "it" : "one")} there in about {o.Towed:0}";
+        return $"{(lame.Count == 1 ? $"{lame[0].Name} limps" : $"{lame.Count} ships of {f.Name} limp")}: {o.Yard.Name} is {o.Alone:0} days away at that speed. {o.Helper.Name} could tow {(lame.Count == 1 ? "it" : "one")} there in about {o.Towed:0} days";
     }
 }

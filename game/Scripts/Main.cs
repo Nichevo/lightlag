@@ -845,6 +845,9 @@ public partial class Main : Node
         Sim.StepMany(3);
         game.Select(lost.Id);
         await shoot("35-offer-of-a-tow");
+        Sim.Issue(new SendHelpCommand(lost.Id));
+        Sim.StepMany(3);
+        await shoot("36-tow-on-its-way");
         MessagesForShots();
         await shoot("34-messages");
     }
