@@ -115,7 +115,7 @@ public partial class Hud
         _row1Right.AddChild(_viewMenu);
 
         // A dark strip behind row one while a full screen is open below it.
-        _row1Back = new ColorRect { Color = new Color(0.02f, 0.03f, 0.045f, 0.97f), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _row1Back = new ColorRect { Color = Ui.ScreenBg, MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         AddChild(_row1Back);
         AddChild(_timeBox);
         AddChild(_row1Center);

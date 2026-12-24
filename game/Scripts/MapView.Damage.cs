@@ -164,7 +164,7 @@ public partial class MapView
                     DrawRect(new Rect2(p - Vector2.One * r / 2, Vector2.One * r), new Color(0.5f, 0.48f, 0.46f, 0.85f));
                 }
                 if (Camera.Scale > 0.05)
-                    DrawString(_font, at + new Vector2(hullPx * 0.6f, -8), $"Wreck of {wr.Name}", HorizontalAlignment.Left, -1, 12, new Color(color, 0.6f));
+                    Note(at, new Vector2(hullPx * 0.6f, -8), $"Wreck of {wr.Name}", 12, new Color(color, 0.6f));
                 continue;
             }
             // Zoomed out: two dim shards and a few specks.
@@ -176,7 +176,7 @@ public partial class MapView
             for (var i = 0; i < 4; i++)
                 DrawCircle(at + new Vector2((float)(H(wr.Id, i) - 0.5) * 18, (float)(H(wr.Id, i + 9) - 0.5) * 18), 0.9f, c);
             if (Camera.Scale > 0.01)
-                DrawString(_font, at + new Vector2(10, 4), "wreck", HorizontalAlignment.Left, -1, 10, new Color(color, 0.5f));
+                Note(at, new Vector2(10, 4), "wreck", 10, new Color(color, 0.5f));
         }
     }
 
@@ -205,8 +205,7 @@ public partial class MapView
                 var airText = air >= 48 ? $"{air / 24:0} days of air" : $"{air:0} h of air";
                 var label = $"{(lb.Boat ? "Lifeboat" : "Pods")} of {lb.ShipName}: {airText}";
                 if (lb.RescuerFleetId is int rid && w.FindFleet(rid) is Fleet rf && rf.Side == Side.Player) label += $", {rf.Name} coming";
-                DrawString(_font, at + new Vector2(8, 4), label, HorizontalAlignment.Left, -1, 10,
-                    new Color(air < 24 ? Ui.Rival : color, 0.75f));
+                Note(at, new Vector2(8, 4), label, 10, new Color(air < 24 ? Ui.Rival : color, 0.75f));
             }
         }
     }

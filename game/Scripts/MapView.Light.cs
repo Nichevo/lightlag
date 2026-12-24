@@ -97,7 +97,7 @@ public partial class MapView
                 : Economy.StationKind(st.Kind) is { Armour: > 0 } fort ? $"◆ {name} {100 * st.Armour / fort.Armour:0} %"
                 : $"◆ {name}";
             var y = (float)Math.Max(8, b.Radius * Camera.Scale) + 12 * row[b.Id] + 6;
-            DrawString(_font, at + new Vector2(-24, y), text, HorizontalAlignment.Left, -1, 10, new Color(Ui.Player, 0.8f));
+            Note(at, new Vector2(-24, y), text, 10, new Color(Ui.Player, 0.8f));
         }
         // The station line: yours always; an enemy one once a fleet of yours is in orbit there (or in the debug view).
         foreach (var st in w.Starbases)
@@ -112,7 +112,7 @@ public partial class MapView
                 : $"◆ {cls.Short} {100 * st.Armour / Math.Max(1, Starbases.MaxArmour(st)):0} %" + (st.Refit != null ? " refit" : "")
                   + (st.LastHitHour is double hit && w.Hour - hit < 2 ? " under fire" : "");
             var y = (float)Math.Max(8, b.Radius * Camera.Scale) + 12 * row[b.Id] + 6;
-            DrawString(_font, at + new Vector2(-24, y), text, HorizontalAlignment.Left, -1, 10, new Color(Ui.SideColor(st.Side), 0.8f));
+            Note(at, new Vector2(-24, y), text, 10, new Color(Ui.SideColor(st.Side), 0.8f));
         }
     }
 
@@ -139,8 +139,7 @@ public partial class MapView
             if (!s.Arrived && s.LostHour == null && w.FindBody(s.BodyId) is Body b)
                 Dashed(at, Camera.ToScreen(Satellites.SpotAt(w, b, s.Spot, s.Id)), new Color(color, 0.3f), 1, 3);
             if (Camera.Scale * Physics.MmPerAu > 300 || s.LostHour != null)
-                DrawString(_font, at + new Vector2(6, -4), Satellites.KindOf(s.Kind)?.Short + (s.LostHour != null ? " (lost)" : mine && s.Seen ? " (seen)" : ""),
-                    HorizontalAlignment.Left, -1, 10, new Color(color, 0.8f));
+                Note(at, new Vector2(6, -4), Satellites.KindOf(s.Kind)?.Short + (s.LostHour != null ? " (lost)" : mine && s.Seen ? " (seen)" : ""), 10, new Color(color, 0.8f));
         }
     }
 
@@ -165,7 +164,7 @@ public partial class MapView
             DrawCircle(at, 3, Ui.Player);
             if (w.FindFleet(d.TargetFleetId) is Fleet tf && _drawn.TryGetValue(tf.Id, out var tp))
                 Dashed(at, Camera.ToScreen(tp), new Color(Ui.Player, 0.35f), 1, 3);
-            DrawString(_font, at + new Vector2(6, -4), "drone", HorizontalAlignment.Left, -1, 10, new Color(Ui.Player, 0.8f));
+            Note(at, new Vector2(6, -4), "drone", 10, new Color(Ui.Player, 0.8f));
         }
         // Enemy fleets taken to carry the rival flagship: a red flag, with a question mark while it is only a guess.
         foreach (var s in w.Picture)
@@ -176,7 +175,7 @@ public partial class MapView
             if (!Camera.OnScreen(at, 100)) continue;
             DrawFlagMark(at + new Vector2(-14, -18), Ui.Rival);
             if (s.Flag == FlagKnown.Suspected)
-                DrawString(_font, at + new Vector2(-4, -20), "?", HorizontalAlignment.Left, -1, 12, Ui.Rival);
+                Note(at, new Vector2(-4, -20), "?", 12, Ui.Rival);
         }
         if (RevealAll) return;
         foreach (var f in w.Fleets)
@@ -188,8 +187,7 @@ public partial class MapView
             var age = Math.Max(0, w.Hour - s.Hour);
             if (PerStep(f.Id, "onplan", () => OnPlan(f)))
             {
-                DrawString(_font, at + new Vector2(12, 8), $"on plan · {Format.Lag(DelayTo(f))} of light, last report {Format.Lag(age)} ago",
-                    HorizontalAlignment.Left, -1, 11, new Color(color, 0.75f));
+                Note(at, new Vector2(12, 8), $"on plan · {Format.Lag(DelayTo(f))} of light, last report {Format.Lag(age)} ago", 11, new Color(color, 0.75f));
                 continue;
             }
             // Where it should be now if it kept going: a hollow mark at the end of a faint line.
@@ -202,7 +200,7 @@ public partial class MapView
             // The light delay itself, and the age of the picture: the picture is taken once a game hour,
             // so it can be up to an hour older than the light delay alone.
             var light = PerStep(f.Id, "newsdelay", () => Light.DelayHours(w, Side.Player, s.Position));
-            DrawString(_font, at + new Vector2(12, 8), $"{Format.Lag(light)} of light · seen {Format.Lag(age)} ago", HorizontalAlignment.Left, -1, 11, new Color(color, 0.75f));
+            Note(at, new Vector2(12, 8), $"{Format.Lag(light)} of light · seen {Format.Lag(age)} ago", 11, new Color(color, 0.75f));
         }
         var row = new Dictionary<int, int>();
         foreach (var t in w.Light.InTransit)
@@ -212,8 +210,7 @@ public partial class MapView
             var at = Camera.ToScreen(p);
             if (!Camera.OnScreen(at, 300)) continue;
             row[f.Id] = row.GetValueOrDefault(f.Id) + 1;
-            DrawString(_font, at + new Vector2(12, 8 + 13 * row[f.Id]), $"order arrives in {Format.Lag(t.ArriveHour - w.Hour)}",
-                HorizontalAlignment.Left, -1, 11, new Color(Ui.Text, 0.85f));
+            Note(at, new Vector2(12, 8 + 13 * row[f.Id]), $"order arrives in {Format.Lag(t.ArriveHour - w.Hour)}", 11, new Color(Ui.Text, 0.85f));
         }
     }
 

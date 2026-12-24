@@ -191,7 +191,7 @@ public partial class KeyHelp : PanelContainer
 
     public override void _Ready()
     {
-        Ui.StylePanel(this, 20);
+        Ui.StylePanel(this, 20, solid: true);
         SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
         GrowHorizontal = GrowDirection.Both;
         GrowVertical = GrowDirection.Both;
@@ -240,7 +240,7 @@ public partial class ProgressScreen : PanelContainer
 
     public override void _Ready()
     {
-        Ui.StylePanel(this, 18);
+        Ui.StylePanel(this, 18, solid: true);
         SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.KeepSize);
         GrowHorizontal = GrowDirection.Both;
         GrowVertical = GrowDirection.Both;

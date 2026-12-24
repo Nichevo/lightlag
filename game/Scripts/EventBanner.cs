@@ -12,7 +12,8 @@ namespace Lightlag.Game;
 public partial class EventBanner : PanelContainer
 {
     private readonly GameScreen _screen;
-    private HBoxContainer _row = null!;
+    private HFlowContainer _row = null!;
+    private float _room;
     private string _shape = "";
     private readonly List<(Label Label, Events.WideEvent Event)> _times = new();
 
@@ -21,18 +22,20 @@ public partial class EventBanner : PanelContainer
 
     public override void _Ready()
     {
-        var style = new StyleBoxFlat { BgColor = new Color(0.12f, 0.08f, 0.02f, 0.92f), BorderColor = Ui.Warn };
+        var style = new StyleBoxFlat { BgColor = new Color(0.12f, 0.08f, 0.02f), BorderColor = Ui.Warn };
         style.SetBorderWidthAll(1);
         style.SetCornerRadiusAll(5);
         style.SetContentMarginAll(5);
         AddThemeStyleboxOverride("panel", style);
-        _row = new HBoxContainer();
-        _row.AddThemeConstantOverride("separation", 14);
+        _row = new HFlowContainer(); // several events that don't fit side by side go on a second line
+        _row.AddThemeConstantOverride("h_separation", 14);
+        _row.AddThemeConstantOverride("v_separation", 2);
         AddChild(_row);
         MouseFilter = MouseFilterEnum.Pass;
     }
 
-    public void Refresh(World w)
+    /// <param name="room">The width there is for the banner.</param>
+    public void Refresh(World w, float room)
     {
         var list = Events.Wide(w, Side.Player);
         Visible = list.Count > 0;
@@ -41,6 +44,7 @@ public partial class EventBanner : PanelContainer
         if (shape != _shape && !Ui.MouseHeld)
         {
             _shape = shape;
+            _room = 0; // work the width out again
             _times.Clear();
             Ui.ClearChildren(_row);
             foreach (var e in list)
@@ -57,13 +61,21 @@ public partial class EventBanner : PanelContainer
                 _times.Add((time, e));
                 _row.AddChild(item);
             }
-            ResetSize();
         }
         foreach (var (label, e) in _times)
         {
             var left = Math.Max(0, e.UntilHour - w.Hour);
-            label.Text = !e.Clock ? "" : e.Coming ? $"· {e.ComingWord} {Format.Hours(left)}" : $"· {Format.Hours(left)} left";
+            var text = !e.Clock ? "" : e.Coming ? $"· {e.ComingWord} {Format.Hours(left)}" : $"· {Format.Hours(left)} left";
+            if (label.Text == text) continue;
+            label.Text = text;
+            _room = 0;
         }
+        if (Mathf.IsEqualApprox(room, _room)) return;
+        _room = room;
+        // As wide as everything on one line, or as the room there is.
+        var wide = _row.GetChildren().OfType<Control>().Sum(c => c.GetCombinedMinimumSize().X) + 14 * (_row.GetChildCount() - 1) + 12;
+        CustomMinimumSize = new Vector2(Mathf.Min(wide, room), 0);
+        ResetSize();
     }
 
     private void Go(Events.WideEvent e)

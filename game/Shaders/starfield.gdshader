@@ -21,6 +21,13 @@ uniform float ui_scale = 1.0;              // the interface size: screen pixels 
 uniform float brightness = 1.0;             // above 1 on High, so the brightest stars bloom a little
 uniform vec3 base = vec3(0.012, 0.02, 0.04); // the plain background colour underneath
 
+// For whole-number cells: h21 repeats across those, every 50 along and every few down, which stood the stars in columns.
+float cell_hash(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031 + seed * 0.0137);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
 float h21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21) + seed);
 	p += dot(p, p + 45.32);
@@ -28,8 +35,8 @@ float h21(vec2 p) {
 }
 
 vec2 h22(vec2 p) {
-	float a = h21(p);
-	return vec2(a, h21(p + a + 17.0));
+	float a = cell_hash(p);
+	return vec2(a, cell_hash(p + vec2(a * 7.0 + 17.0, 61.0)));
 }
 
 float vnoise(vec2 p) {

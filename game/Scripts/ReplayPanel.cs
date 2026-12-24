@@ -31,7 +31,7 @@ public partial class ReplayPanel : PanelContainer
 
     public override void _Ready()
     {
-        Ui.StylePanel(this, 14);
+        Ui.StylePanel(this, 14, solid: true);
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 6);
         AddChild(box);
@@ -153,19 +153,32 @@ public partial class ReplayView : Control
     public ReplayView() : this(null!) { }
     public ReplayView(ReplayPanel panel) => _panel = panel;
 
+    private ChartScenery? _scenery;
+
+    /// <summary>The way each ship points, kept while it stands still, and the battle it belongs to.</summary>
+    private readonly Dictionary<int, float> _facing = new();
+    private int _facingBattle = -1;
+
+    /// <summary>Nothing to show: the reason on a plain background.</summary>
+    private void Say(string why)
+    {
+        _scenery?.Hide();
+        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.01f, 0.02f, 0.05f));
+        DrawString(ThemeDB.FallbackFont, new Vector2(20, 40), why, fontSize: 14, modulate: Ui.Dim);
+    }
+
     public override void _Draw()
     {
-        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.01f, 0.02f, 0.05f, 1));
         if (_panel.Battle is not Battle b || b.Frames.Count == 0)
         {
-            DrawString(ThemeDB.FallbackFont, new Vector2(20, 40), "No recording of this battle (only the latest battles keep one).", fontSize: 14, modulate: Ui.Dim);
+            Say("No recording of this battle (only the latest battles keep one).");
             return;
         }
         var until = _panel.Until();
         var frames = b.Frames.Where(f => f.Hour <= until + 1e-9).ToList();
         if (frames.Count == 0)
         {
-            DrawString(ThemeDB.FallbackFont, new Vector2(20, 40), "The light from this battle has not reached the flagship yet.", fontSize: 14, modulate: Ui.Dim);
+            Say("The light from this battle has not reached the flagship yet.");
             return;
         }
 
@@ -183,6 +196,14 @@ public partial class ReplayView : Control
         var cy = (minY + maxY) / 2;
         var scale = Math.Min(Size.X, Size.Y) / span;
         Vector2 P(double x, double y) => new((float)((x - cx) * scale + Size.X / 2), (float)((y - cy) * scale + Size.Y / 2));
+
+        // The sky, and the planets the fight was at.
+        _scenery ??= ChartScenery.Behind(this);
+        _scenery.Show();
+        _scenery.Set(Main.Instance.Sim!.World, _panel.At, v => P(v.X, v.Y), scale, orbits: false);
+        foreach (var (body, spot, radius) in _scenery.Shown)
+            DrawString(ThemeDB.FallbackFont, spot + new Vector2(-20, radius + 16), body.Name, fontSize: 12, modulate: Ui.Dim);
+        if (_facingBattle != b.Id) { _facingBattle = b.Id; _facing.Clear(); }
 
         // Scale bar.
         var bar = Math.Pow(10, Math.Floor(Math.Log10(span / 3)));
@@ -205,7 +226,7 @@ public partial class ReplayView : Control
             switch (s.Kind)
             {
                 case EffectKind.Volley:
-                    DrawLine(P(s.X0, s.Y0), P(s.X1, s.Y1), col with { A = 0.35f }, 1);
+                    DrawLine(P(s.X0, s.Y0), P(s.X1, s.Y1), col with { A = 0.55f }, 1.4f, true);
                     break;
                 case EffectKind.MissileHit:
                     DrawCircle(P(s.X1, s.Y1), 7, new Color(1, 0.6f, 0.2f, 0.7f));
@@ -229,9 +250,15 @@ public partial class ReplayView : Control
             var col = Ui.SideColor(r.Side);
             var dead = !next.ContainsKey(s.Id) && c != a;
             var big = r.ClassId.Contains("destroyer");
-            var size = big ? 7f : 5f;
+            const float size = 9;
             if (dead) col = col with { A = 1 - k };
-            this.FillPolygon(new[] { pos + new Vector2(0, -size), pos + new Vector2(size, size * 0.8f), pos + new Vector2(-size, size * 0.8f) }, col);
+            // The map's own ship icon, nose the way it is going.
+            var step = P(to.X, to.Y) - P(s.X, s.Y);
+            if (step.Length() > 0.3f || !_facing.ContainsKey(s.Id)) _facing[s.Id] = step.LengthSquared() > 1e-6f ? step.Angle() : 0;
+            var shape = ShipIcons.For(GameData.ShipClasses.TryGetValue(r.ClassId, out var cls) ? cls.Icon : "frigate");
+            var points = shape.Select(v => pos + (v * (big ? 1.5f : 1.3f)).Rotated(_facing[s.Id])).ToArray();
+            this.FillPolygon(points, col);
+            DrawPolyline(points.Append(points[0]).ToArray(), col.Darkened(0.5f) with { A = col.A }, 1, true);
             var share = r.MaxArmour > 0 ? (float)Math.Clamp(Mathf.Lerp((float)s.Armour, (float)to.Armour, k) / r.MaxArmour, 0, 1) : 1;
             DrawRect(new Rect2(pos + new Vector2(-8, size + 3), new Vector2(16, 2)), new Color(0.2f, 0.2f, 0.2f));
             DrawRect(new Rect2(pos + new Vector2(-8, size + 3), new Vector2(16 * share, 2)), share > 0.5f ? new Color("6bd16b") : Ui.Danger);

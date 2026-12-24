@@ -59,14 +59,20 @@ public partial class BottomBar : PanelContainer
         var shown = 0;
         foreach (var n in needs.Skip(_offset))
         {
-            var text = n.Text.Length > 70 ? n.Text[..67] + "…" : n.Text;
             var need = n;
-            var b = Ui.SmallButton(text, () => _jump(need), $"{n.Level}: {n.Text}\nClick to go there");
+            var b = Ui.SmallButton(n.Text, () => _jump(need), $"{n.Level}: {n.Text}\nClick to go there");
             b.AddThemeColorOverride("font_color", ColorOf(n.Level));
             b.AddThemeFontSizeOverride("font_size", 13);
-            var est = text.Length * 7.5f + 24;
-            if (shown > 0 && est > room) break;
-            room -= est;
+            var wide = b.GetCombinedMinimumSize().X;
+            if (wide > room)
+            {
+                // The first one always shows, cut to the line's length when it is longer still.
+                if (shown > 0) { b.Free(); break; }
+                b.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                b.CustomMinimumSize = new Vector2(room, b.CustomMinimumSize.Y);
+                wide = room;
+            }
+            room -= wide + 6;
             shown++;
             _row.AddChild(b);
         }

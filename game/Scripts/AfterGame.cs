@@ -555,6 +555,7 @@ public partial class ReplayMap : Control
     public bool ShowRivalBeliefs = true;
     public bool ShowYourBeliefs;
 
+    private readonly ChartScenery _scenery;
     private float _zoom = 1;
     private Vector2 _pan;
     private bool _dragging;
@@ -568,6 +569,7 @@ public partial class ReplayMap : Control
         CustomMinimumSize = new Vector2(420, 320);
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
+        _scenery = ChartScenery.Behind(this);
     }
 
     public override void _Process(double delta)
@@ -617,7 +619,6 @@ public partial class ReplayMap : Control
 
     public override void _Draw()
     {
-        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.015f, 0.02f, 0.035f));
         if (World is not World w || w.Chronicle.Frames.Count == 0) return;
         var font = ThemeDB.FallbackFont;
         var frames = w.Chronicle.Frames;
@@ -633,28 +634,18 @@ public partial class ReplayMap : Control
         _centre = centre;
         _scale = Math.Min(Size.X, Size.Y) / (_reach * 2.2) * _zoom;
 
-        // Orbits and the star.
-        var sc = ToScreen(centre);
-        if (star != null)
-        {
-            foreach (var p in w.Bodies.Where(x => x.Kind == BodyKind.Planet && x.ParentId == star.Id))
-                DrawArc(sc, (float)(p.OrbitRadius * _scale), 0, Mathf.Tau, 128, new Color(0.45f, 0.55f, 0.7f, 0.18f), 1);
-            DrawCircle(sc, 6, new Color("ffd27a"));
-        }
+        _scenery.Set(w, Hour, ToScreen, _scale);
 
-        // Bodies, coloured by who held them then.
+        // The planets' names, ringed in the colour of who held them then.
         var owners = Chronicle.OwnersIn(a);
-        foreach (var body in w.Bodies.Where(x => x.Kind is BodyKind.Planet or BodyKind.Moon))
+        foreach (var (body, at, radius) in _scenery.Shown)
         {
-            var at = ToScreen(FlightPlanner.PredictBody(w, body, Hour));
-            if (at.X < -40 || at.Y < -40 || at.X > Size.X + 40 || at.Y > Size.Y + 40) continue;
             var moon = body.Kind == BodyKind.Moon;
             var held = owners.TryGetValue(body.Id, out var s) ? (Side?)s : null;
             var col = held is Side hs ? Ui.SideColor(hs) : new Color(body.Color).Darkened(0.3f);
-            DrawCircle(at, moon ? 2.5f : 5f, col);
-            if (held != null) DrawArc(at, moon ? 5 : 8, 0, Mathf.Tau, 24, new Color(col, 0.7f), 1.5f);
+            if (held != null) DrawArc(at, radius + 3, 0, Mathf.Tau, 32, new Color(col, 0.85f), 1.4f, true);
             if (!moon || _zoom > 3 || held != null)
-                DrawString(font, at + new Vector2(8, moon ? 12 : 4), body.Name, HorizontalAlignment.Left, -1, moon ? 10 : 12, new Color(col, moon ? 0.7f : 0.95f));
+                DrawString(font, at + new Vector2(radius + 6, moon ? 12 : 5), body.Name, HorizontalAlignment.Left, -1, moon ? 10 : 12, new Color(col.Lightened(0.25f), moon ? 0.7f : 0.95f));
         }
 
         // Fleets where they really were, moved smoothly between frames.

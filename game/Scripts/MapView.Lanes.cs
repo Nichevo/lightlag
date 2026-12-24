@@ -28,7 +28,7 @@ public partial class MapView
         {
             var a = Camera.ToScreen(DrawnAt(w, l.FromBodyId));
             var b = Camera.ToScreen(DrawnAt(w, l.ToBodyId));
-            if (!SegmentOnScreen(a, b)) continue;
+            if (!CutToScreen(ref a, ref b)) continue;
             var sure = (float)Lanes.Confidence(w, l);
             var width = Mathf.Clamp((float)(Lanes.WidthMm(w, l) * Camera.Scale), 10, 400);
             var tint = l.SeenBy == side ? Ui.Rival : Ui.Player; // the other side's cargo
@@ -50,7 +50,7 @@ public partial class MapView
         {
             var a = Camera.ToScreen(DrawnAt(w, run.From));
             var b = Camera.ToScreen(DrawnAt(w, run.To));
-            if (!SegmentOnScreen(a, b)) continue;
+            if (!CutToScreen(ref a, ref b)) continue;
             var width = Mathf.Clamp((float)(Lanes.BaseWidthMm * Camera.Scale), 8, 120);
             var risk = LaneLooks.Risk(w, run.From, run.To);
             var c = risk == "high" ? Ui.Danger : OwnLane;
@@ -99,8 +99,8 @@ public partial class MapView
             }
             var holders = w.Fleets.Count(f => f.ZoneId == z.Id);
             var hold = w.Fleets.FirstOrDefault(f => f.ZoneId == z.Id) is Fleet h ? $" · {h.Name} {(z.Hold switch { ZoneHold.Drift => "drifting", ZoneHold.Roam => "roaming", _ => "keeping station" })}" : "";
-            DrawString(_font, at + new Vector2(rx * 0.7f + 4, -ry * 0.7f - 4), $"{z.Name}{hold}{(holders > 1 ? $" (+{holders - 1})" : "")}"
-                + (z.Catches > 0 ? $" · {z.Catches} caught" : ""), HorizontalAlignment.Left, -1, 11, new Color(color, 0.9f));
+            Note(at, new Vector2(rx * 0.7f + 4, -ry * 0.7f - 4), $"{z.Name}{hold}{(holders > 1 ? $" (+{holders - 1})" : "")}"
+                + (z.Catches > 0 ? $" · {z.Catches} caught" : ""), 11, new Color(color, 0.9f));
             if (onLane)
             {
                 // It slides with the lane: small arrows along the run at both ends, and a word.
@@ -113,17 +113,20 @@ public partial class MapView
                     DrawLine(tip, tip + back + side2, new Color(color, 0.6f), 1.2f, true);
                     DrawLine(tip, tip + back - side2, new Color(color, 0.6f), 1.2f, true);
                 }
-                DrawString(_font, at + new Vector2(-40, ry + 16), "slides with the lane", HorizontalAlignment.Left, -1, 10, new Color(color, 0.55f));
+                Note(at, new Vector2(-40, ry + 16), "slides with the lane", 10, new Color(color, 0.55f));
             }
         }
     }
 
     private static string BodyName(World w, int id) => w.FindBody(id)?.Name ?? "?";
 
-    private bool SegmentOnScreen(Vector2 a, Vector2 b)
+    /// <summary>Shortens a lane to the part near the screen (zoomed in, both its ends can be far off it). False when none of it is.</summary>
+    private bool CutToScreen(ref Vector2 a, ref Vector2 b)
     {
-        var box = new Rect2(Vector2.Zero, Camera.ScreenSize).Grow(200);
-        return box.HasPoint(a) || box.HasPoint(b) || box.HasPoint((a + b) / 2);
+        // A band is up to 400 px wide, so one whose middle is off screen can still show.
+        if (!OnScreenPart(a, b, 210, out var t0, out var t1)) return false;
+        (a, b) = (a.Lerp(b, t0), a.Lerp(b, t1));
+        return true;
     }
 
     private static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)
@@ -156,7 +159,7 @@ public partial class MapView
             if (pts.Count == 0) return;
             mid = pts[pts.Count / 2];
         }
-        DrawString(_font, mid + new Vector2(6, -8), text, HorizontalAlignment.Left, -1, 11, new Color(color, 0.8f));
+        Note(mid, new Vector2(6, -8), text, 11, new Color(color, 0.8f));
     }
 
     /// <summary>The last sightings of a lane: dots where along the lane each ship was (as the lane lies now), with dates.</summary>
@@ -169,7 +172,7 @@ public partial class MapView
         if (l.Recent.Count == 0)
         {
             var mid = Camera.ToScreen((a + b) * 0.5);
-            DrawString(_font, mid + new Vector2(6, 10), $"seen {l.Seen} time{(l.Seen == 1 ? "" : "s")}, last {GameTime.Format((long)l.LastHour)}", HorizontalAlignment.Left, -1, 11, color);
+            Note(mid, new Vector2(6, 10), $"seen {l.Seen} time{(l.Seen == 1 ? "" : "s")}, last {GameTime.Format((long)l.LastHour)}", 11, color);
             return;
         }
         foreach (var s in l.Recent)
@@ -187,7 +190,7 @@ public partial class MapView
             var p = Camera.ToScreen(a + now * t + perp * off);
             DrawCircle(p, 3.5f, new Color(color, 0.9f));
             DrawArc(p, 5.5f, 0, Mathf.Tau, 16, new Color(color, 0.5f), 1, true);
-            DrawString(_font, p + new Vector2(7, 4), GameTime.Format((long)s.Hour), HorizontalAlignment.Left, -1, 10, new Color(Ui.Text, 0.8f));
+            Note(p, new Vector2(7, 4), GameTime.Format((long)s.Hour), 10, new Color(Ui.Text, 0.8f));
         }
     }
 

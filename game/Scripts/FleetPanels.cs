@@ -321,8 +321,9 @@ public partial class FleetPanel : PanelContainer
         _fittings = Ui.SmallButton("Ships and fittings", () => _screen.FittingFleetId = _screen.FittingFleetId == null ? _screen.SelectedFleet?.Id : null,
             "Each ship's drawing, slots and modules. Swap modules at your shipyard, or save a design for new ships");
         box.AddChild(_fittings);
-        box.AddChild(Ui.SmallButton("Fleet screen: role and ships", () => _screen.ToggleFleets(),
-            "This fleet on the fleets screen: its role (which calls for help it answers by itself), rules, every ship, supplies and distances (K)"));
+        _fleetScreen = Ui.SmallButton("Fleet screen: role and ships", () => _screen.ToggleFleets(),
+            "This fleet on the fleets screen: its role (which calls for help it answers by itself), rules, every ship, supplies and distances (K)");
+        box.AddChild(_fleetScreen);
         _droneButton = Ui.SmallButton("Send orders by drone", () => _screen.SendDrone(),
             $"A planet blocks the signal to this fleet. A messenger drone flies the orders there instead: slower than light, {Drones.D.Cost:0} Industry, and easy to shoot down");
         box.AddChild(_droneButton);
@@ -740,7 +741,7 @@ public partial class FleetPanel : PanelContainer
             var want = _sectionBox.GetCombinedMinimumSize().Y;
             var rest = GetCombinedMinimumSize().Y - _sectionScroll.CustomMinimumSize.Y;
             var room = GetViewportRect().Size.Y - Hud.ContentTop - 8 - 16 - rest;
-            var height = Mathf.Max(80, Mathf.Min(want, room));
+            var height = Mathf.Min(want, Mathf.Max(80, room));
             if (!Mathf.IsEqualApprox(_sectionScroll.CustomMinimumSize.Y, height)) _sectionScroll.CustomMinimumSize = new Vector2(0, height);
         }
         var min = GetCombinedMinimumSize();
@@ -752,7 +753,7 @@ public partial class FleetPanel : PanelContainer
     /// <summary>A line worth showing above the sections: warnings written in capitals (LOW ON SUPPLIES, LEFT ORBIT...).</summary>
     private static bool Alert(string line) => line.Length > 3 && char.IsUpper(line[0]) && char.IsUpper(line[1]) && char.IsUpper(line[2]);
 
-    private Button _engagementButton = null!;
+    private Button _engagementButton = null!, _fleetScreen = null!;
     private MenuButton _supplyRun = null!;
     private Button _tenderStays = null!;
     private MenuButton _fuel = null!;
@@ -1122,6 +1123,7 @@ public partial class FleetPanel : PanelContainer
         _engagementButton.Visible = mine && open && Lightlag.Sim.Core.Engagement.EnemyFor(sim.World, f) != null;
         _planetRow.Visible &= open;
         _fittings.Visible = mine;
+        _fleetScreen.Visible = mine;
         var sections = open && (PlayerInfo.Detail != DetailLevel.Simple || _simpleShowSections || !mine);
         _sectionBox.Visible = sections;
         _sectionScroll.Visible = sections;
@@ -1919,7 +1921,7 @@ public partial class ReportPanel : PanelContainer
 
     public override void _Ready()
     {
-        Ui.StylePanel(this, 18);
+        Ui.StylePanel(this, 18, solid: true);
         var box = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) };
         box.AddThemeConstantOverride("separation", 8);
         AddChild(box);

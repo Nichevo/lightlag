@@ -33,19 +33,19 @@ public partial class MapView
                 if (Graphics.Fancy)
                 {
                     DrawHaze(at, mid, (outer - inner) / 2, RadiationColor, 0.07f * (float)Math.Min(1.5, belt.Density));
-                    DrawArc(at, outer, 0, Mathf.Tau, 96, new Color(RadiationColor, 0.2f), 1, true);
+                    Circle(at, outer, new Color(RadiationColor, 0.2f), 1);
                 }
                 else
                 {
                     DrawArc(at, mid, 0, Mathf.Tau, 96, new Color(RadiationColor, 0.07f * (float)Math.Min(1.5, belt.Density)), Math.Max(1, outer - inner), true);
-                    DrawArc(at, outer, 0, Mathf.Tau, 96, new Color(RadiationColor, 0.25f), 1, true);
+                    Circle(at, outer, new Color(RadiationColor, 0.25f), 1);
                 }
-                if (outer > 40) DrawString(_font, at + new Vector2(-outer * 0.7f, -outer * 0.7f), "radiation", HorizontalAlignment.Left, -1, 11, new Color(RadiationColor, 0.75f));
+                if (outer > 40) LateNote(at, new Vector2(-outer * 0.7f, -outer * 0.7f), "radiation", 11, new Color(RadiationColor, 0.75f));
             }
             else if (outer - inner > 4 && outer > 40)
             {
                 var label = belt.Kind == BeltKind.Ring ? $"{belt.Name}: rocks" : $"{belt.Name}: rocks (slow down)";
-                DrawString(_font, at + new Vector2(mid * 0.71f, -mid * 0.71f), label, HorizontalAlignment.Left, -1, 11, new Color(new Color(belt.Color), 0.85f));
+                LateNote(at, new Vector2(mid * 0.71f, -mid * 0.71f), label, 11, new Color(new Color(belt.Color), 0.85f));
             }
         }
         if (Hazards.Star(w) is Body star && _drawn.TryGetValue(star.Id, out var sunAt))
@@ -55,8 +55,8 @@ public partial class MapView
             if (r > 8 && Camera.OnScreen(at, r + 10))
             {
                 if (Graphics.Fancy) DrawHaze(at, r - Math.Min(r * 0.1f, 18f), Math.Min(r * 0.1f, 18f), HotColor, 0.035f);
-                DrawArc(at, r, 0, Mathf.Tau, 128, new Color(HotColor, Graphics.Fancy ? 0.2f : 0.3f), 1, true);
-                DrawString(_font, at + new Vector2(r * 0.71f + 4, r * 0.71f), "hot: ships heat up", HorizontalAlignment.Left, -1, 11, new Color(HotColor, 0.7f));
+                Circle(at, r, new Color(HotColor, Graphics.Fancy ? 0.2f : 0.3f), 1);
+                LateNote(at, new Vector2(r * 0.71f + 4, r * 0.71f), "hot: ships heat up", 11, new Color(HotColor, 0.7f));
             }
         }
         foreach (var d in w.Debris)
@@ -66,14 +66,14 @@ public partial class MapView
             if (!Camera.OnScreen(at, r + 10)) continue;
             var thick = (float)Math.Clamp(Hazards.DensityOf(w, d) / Hazards.D.DebrisMaxDensity, 0.1, 1);
             DrawCircle(at, r, new Color(DebrisColor, 0.06f + 0.12f * thick));
-            DrawArc(at, r, 0, Mathf.Tau, 48, new Color(DebrisColor, 0.3f + 0.3f * thick), 1, true);
+            Circle(at, r, new Color(DebrisColor, 0.3f + 0.3f * thick), 1);
             for (var i = 0; i < 14; i++)
             {
                 var a = (float)(Hash(d.Id * 31 + i) * Mathf.Tau);
                 var rr = r * (float)Math.Sqrt(Hash(d.Id * 31 + i + 500));
                 DrawCircle(at + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rr, 1.2f, new Color(DebrisColor, 0.6f * thick + 0.2f));
             }
-            if (r > 12) DrawString(_font, at + new Vector2(r + 4, 4), "debris", HorizontalAlignment.Left, -1, 11, new Color(DebrisColor, 0.8f));
+            if (r > 12) LateNote(at, new Vector2(r + 4, 4), "debris", 11, new Color(DebrisColor, 0.8f));
         }
     }
 
