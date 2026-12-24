@@ -22,6 +22,14 @@ public static class Supply
     /// <summary>Out of fuel away from its side's planets: it drifts until a tanker comes, or until a planet comes within reach.</summary>
     public static bool Stranded(Fleet f) => f.StrandedHour != null && f.Flight == null;
 
+    /// <summary>How a fleet that broke off to refill is getting on (null: it didn't).</summary>
+    public static string? Status(World w, Fleet f) =>
+        Stranded(f) ? "out of fuel, waiting for a tanker"
+        : !f.Resupplying ? null
+        : f.Flight is Flight way ? w.FindBody(way.TargetBodyId ?? -1) is Body b ? $"coasting to {b.Name} to refill" : "coasting to refill"
+        : AtOwnPlanet(w, f) ? "refilling in orbit"
+        : "waiting to refill";
+
     /// <summary>In orbit at a planet its own side holds, where it refills.</summary>
     private static bool AtOwnPlanet(World w, Fleet f) => f.Hold == HoldStyle.Orbit && f.OrbitBodyId is int at && w.FindBody(at)?.Owner == f.Side;
 

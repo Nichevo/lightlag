@@ -686,7 +686,7 @@ public partial class FleetPanel : PanelContainer
 
     private static string SupplySummary(World w, Fleet f)
     {
-        if (f.Resupplying) return "coasting to refill";
+        if (Supply.Status(w, f) is string refill) return refill;
         if (w.Fleets.FirstOrDefault(o => o.TenderOf == f.Id && o.ShipIds.Count > 0) is Fleet away)
             return away.SupplyRunProblem is string why ? $"tender away: {why}"
                 : away.Flight is Flight fl ? $"tender away restocking, back in ~{Math.Max(1, (fl.ArriveHour - w.Hour) * 2 / 24):0} d" : "tender away restocking";
@@ -918,10 +918,9 @@ public partial class FleetPanel : PanelContainer
             if (f.JoinFleetId is int join && w.FindFleet(join) is Fleet into) lines.Add($"Joins {into.Name} when both are stopped together");
             lines.Add($"Top speed {Format.Speed(perf.MaxSpeed)} (slowest ship) · fuel for {Format.Speed(perf.DeltaVLeft)} of speed change"
                       + (f.ReserveDeltaV > 0 && !f.Resupplying ? $" (keeps {Format.Speed(f.ReserveDeltaV * Supply.Margin)} to get back to a planet you hold)" : ""));
-            if (f.Resupplying)
-                lines.Add(f.Flight?.TargetBodyId is int to && w.FindBody(to) is Body refill
-                    ? $"LOW ON SUPPLIES: coasting to {refill.Name} to refill; it won't fight or dodge on the way"
-                    : "OUT OF SUPPLIES: drifting, it can't reach a planet you hold");
+            if (Supply.Status(w, f) is string refill)
+                lines.Add(Supply.Stranded(f) ? "OUT OF FUEL: it drifts until a tanker comes, or until a planet you hold comes within reach"
+                    : Combat.CoastingToRefill(f) ? $"LOW ON SUPPLIES: {refill}; it won't fight or dodge on the way" : Format.Title(refill));
             if (f.LeftOrbitBodyId is int left && f.Hold != HoldStyle.Orbit && w.FindBody(left) is Body leftBody)
                 lines.Add($"LEFT ORBIT at {leftBody.Name} to fight: claiming and bombarding there stop until it orbits again (O)");
             if (f.Hold == HoldStyle.Orbit && f.OrbitBodyId is int orbitId && w.FindBody(orbitId) is Body orbiting && Economy.BombardStatus(w, orbiting, Side.Player) is string attack)

@@ -396,7 +396,7 @@ public partial class Hud : CanvasLayer
         _planetPanel.Visible = planet != null && planet.Kind != BodyKind.Star && !_colonies.Visible && !_fleets.Visible && !_ships.Visible && !_ground.Visible && !_research.Visible;
         if (_planetPanel.Visible) _planetPanel.Refresh(sim, planet!);
         BenchProbe.Lap("planet-panel");
-        var text = fleet == null && group.Count < 2 && engagement == null && !_planetPanel.Visible ? Describe(sim) : null;
+        var text = fleet == null && group.Count < 2 && engagement == null && (planet == null || planet.Kind == BodyKind.Star) ? Describe(sim) : null;
         _infoPanel.Visible = text != null;
         if (text != null) _info.Text = text;
         RefreshBars(w);
@@ -732,41 +732,23 @@ public partial class Hud : CanvasLayer
         _side.ShowPlanets = open;
     }
 
+    /// <summary>The short card: for the star, and for any body in the battle sandbox (in a full game planets and moons have the planet screen).</summary>
     private string? Describe(Simulation sim)
     {
-        if (_screen.SelectedBody is Body b)
+        if (_screen.SelectedBody is not Body b) return null;
+        var w = sim.World;
+        var lines = new List<string> { b.Name, $"{Format.Title(b.Kind.ToString())} · {b.Type}", $"Radius: {Format.Distance(b.Radius)}" };
+        if (b.ParentId is int pid && w.FindBody(pid) is Body parent)
         {
-            var lines = new List<string> { b.Name, $"{Format.Title(b.Kind.ToString())} · {b.Type}", $"Radius: {Format.Distance(b.Radius)}" };
-            if (b.ParentId is int pid && sim.World.FindBody(pid) is Body parent)
-            {
-                lines.Add($"Orbits {parent.Name} at {Format.Distance(b.OrbitRadius)}");
-                lines.Add($"Year: {Format.Hours(b.OrbitPeriodDays * 24)}");
-            }
-            var moons = sim.World.Bodies.Count(m => m.ParentId == b.Id && m.Kind == BodyKind.Moon);
-            if (moons > 0) lines.Add($"Moons: {moons}");
-            var w = sim.World;
-            if (b.Owner is Side owner)
-                lines.Add((owner == Side.Player ? "Yours" : "Held by the rival")
-                          + (b.Shipyard ? $" · shipyard, armour {b.ShipyardArmour / GameData.Economy.Shipyard.Armour * 100:0} %" : "")
-                          + (owner == Side.Player ? (b.Shipyard ? ": fleets here refill, repair and rearm" : ": fleets here refill supplies") : ""));
-            if (w.Loop && b.Industry > 0) lines.Add($"Industry: {b.Industry:0} a day for whoever holds it");
-            else if (w.Loop && b.Kind != BodyKind.Star) lines.Add("No industry: it can't be claimed and doesn't count towards winning");
-            if (b.ClaimSide is Side claimer)
-                lines.Add($"{(claimer == Side.Player ? "You are" : "The rival is")} claiming it: {b.ClaimHours / 24:0.#} of {Economy.ClaimHoursFor(b) / 24:0} days");
-            else if (w.Loop && b.Industry > 0 && b.Owner == null)
-                lines.Add(b.Surveyed[(int)Side.Player] ? "Surveyed: send settlers to take it (or a skimmer, for a gas giant)"
-                    : $"Not surveyed: hold orbit here {Research.T.SurveyHours:0} h to survey it before settling (your scout does this by itself)");
-            else if (w.Loop && b.Industry > 0 && b.Owner != Side.Player && !b.Shipyard)
-                lines.Add($"Hold orbit here {Economy.ClaimHoursFor(b) / 24:0} days with no enemy in orbit to claim it");
-            else if (b.Shipyard && b.Owner is Side.Rival or Side.Third && Economy.BombardStatus(w, b, Side.Player) is string attack)
-                lines.Add("Shipyards can't be claimed, only destroyed. " + attack);
-            if (_screen.SelectedFleet == null && sim.World.Fleets.Any(f => f.Side == Side.Player)) lines.Add("Select a fleet, then right-click here to fly");
-            lines.Add(b.Owner == Side.Player && b.Board != null && w.Loop
-                ? (_screen.IsFollowing(b.Id) ? "Following · double-click to open the planet" : "Double-click to open the planet · F to follow")
-                : _screen.IsFollowing(b.Id) ? "Following" : "Double-click or F to follow");
-            return string.Join("\n", lines);
+            lines.Add($"Orbits {parent.Name} at {Format.Distance(b.OrbitRadius)}");
+            lines.Add($"Year: {Format.Hours(b.OrbitPeriodDays * 24)}");
         }
-        return null;
+        var moons = w.Bodies.Count(m => m.ParentId == b.Id && m.Kind == BodyKind.Moon);
+        if (moons > 0) lines.Add($"Moons: {moons}");
+        if (b.Owner is Side owner) lines.Add(owner == Side.Player ? "Yours: fleets here refill" : "Held by the rival");
+        if (_screen.SelectedFleet == null && w.Fleets.Any(f => f.Side == Side.Player)) lines.Add("Select a fleet, then right-click here to fly");
+        lines.Add(_screen.IsFollowing(b.Id) ? "Following" : "Double-click or F to follow");
+        return string.Join("\n", lines);
     }
 }
 

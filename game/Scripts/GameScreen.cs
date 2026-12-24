@@ -98,6 +98,7 @@ public partial class GameScreen : Node2D
     private double _sinceAutosave;
     private Hud _hud = null!;
     private double _planAge;
+    private (long, int, int) _planStamp;
     private double _lastStepHours = 1;
     private int _lastBattleSeen;
     private int _lastReportShown;
@@ -1307,8 +1308,8 @@ public partial class GameScreen : Node2D
             }
             // The same fleets meeting again soon after a contact ended (drifting in and out of range): no new pause.
             var again = w.Battles.Any(o => o.Id != b.Id && o.EndHour is double end && b.StartHour - end < RecontactQuietHours
-                                           && o.For(Side.Player).Fleets.Intersect(b.For(Side.Player).Fleets).Any()
-                                           && o.Foes(Side.Player).Fleets.Intersect(b.Foes(Side.Player).Fleets).Any());
+                                           && o.For(Side.Player).FleetIds.Intersect(b.For(Side.Player).FleetIds).Any()
+                                           && o.Foes(Side.Player).FleetIds.Intersect(b.Foes(Side.Player).FleetIds).Any());
             // Every enemy fleet in it is one you said not to pause for: a news line instead.
             var rivals = w.Fleets.Where(f => f.Side is Side.Rival or Side.Third && b.Has(f)).Select(f => f.Id).ToList();
             var quiet = rivals.Count > 0 && rivals.All(QuietEnemies.Contains);
@@ -1828,8 +1829,13 @@ public partial class GameScreen : Node2D
             _main.Toast($"Cannot gather into {into.Name}: {stuck[0].f.Name}: {stuck[0].Problem}");
             return;
         }
-        IssueNow(new GatherFleetsCommand(into.Id, group.Skip(1).Where(f => stuck.All(x => x.f != f)).Select(f => f.Id).ToList(), Settings.Speed), "gathering fleets");
-        _main.Toast($"Gathering {group.Count - stuck.Count} fleets into {into.Name}"
+        var going = group.Skip(1).Where(f => stuck.All(x => x.f != f)).ToList();
+        var here = going.Count(f => Fleets.CanJoin(f, into));
+        IssueNow(new GatherFleetsCommand(into.Id, going.Select(f => f.Id).ToList(), Settings.Speed), "gathering fleets");
+        static string Count(int n) => n == 1 ? "1 fleet" : $"{n} fleets";
+        var flying = going.Count - here;
+        _main.Toast((here == 0 ? $"{Count(flying)} {(flying == 1 ? "flies" : "fly")} to {into.Name} to join it"
+                        : $"Merging {Count(here)} into {into.Name}" + (flying == 0 ? "" : $"; {flying} more {(flying == 1 ? "flies" : "fly")} there first"))
                     + string.Concat(stuck.Select(x => $". {x.f.Name} cannot join: {x.Problem}")));
         Select(into.Id);
     }
@@ -1887,6 +1893,7 @@ public partial class GameScreen : Node2D
     public void Replan()
     {
         _planAge = 0;
+        _planStamp = WorldStamp();
         if (Planner is not PlannerState p || Sim.World.FindFleet(p.FleetId) is not Fleet f) { Planner = null; return; }
         _main.RunGuarded("planning a route", () =>
         {
@@ -1988,8 +1995,12 @@ public partial class GameScreen : Node2D
         if (Planner == null) return;
         if (MyFleet?.Id != Planner.FleetId) { Planner = null; return; }
         _planAge += delta;
-        if (_planAge > (Settings.Route == RouteKind.Slingshot ? 2.0 : 0.3)) Replan(); // a slingshot search takes longer
+        // Not while nothing has moved and no order was given since (paused, say): the plan would come out the same.
+        if (_planAge > (Settings.Route == RouteKind.Slingshot ? 2.0 : 0.3) && _planStamp != WorldStamp()) Replan(); // a slingshot search takes longer
     }
+
+    /// <summary>Changes with every step of the simulation and every order.</summary>
+    private (long Tick, int Sub, int Orders) WorldStamp() => (Sim.World.Tick, Sim.World.Sub, Sim.Replay.Commands.Count);
     public bool IsFollowing(int id) => _follow == id || _followAlso.Contains(id);
 
     // ---- Input ----------------------------------------------------------------------------

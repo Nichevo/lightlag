@@ -519,6 +519,7 @@ public class ReviewColonyTests
         Assert.True(Supply.Stranded(stuck));
         NeedItem Need() => Assert.Single(Economy.Of(w, Side.Player).Needs, n => n.FleetId == stuck.Id && n.Area == AutoArea.Supply);
         Assert.Contains("out of fuel and drifts", Need().Text);
+        Assert.Equal("out of fuel, waiting for a tanker", Supply.Status(w, stuck));
         // It doesn't ask for the same trip every hour while it waits.
         var before = sim.Log.Count(LogLevel.Warn);
         Run(sim, 48);
@@ -547,8 +548,16 @@ public class ReviewColonyTests
         Assert.True(Supply.Stranded(fleet));
         foreach (var s in w.ShipsOf(fleet)) s.Supplies = Fitting.MaxSupplies(w, s) * 0.3;
         Run(sim, Supply.LookAgainHours + 2);
-        Assert.Equal(Side.Player, w.FindBody(fleet.Flight!.TargetBodyId!.Value)!.Owner);
+        var refuge = w.FindBody(fleet.Flight!.TargetBodyId!.Value)!;
+        Assert.Equal(Side.Player, refuge.Owner);
         Assert.False(Supply.Stranded(fleet));
+        Assert.Equal($"coasting to {refuge.Name} to refill", Supply.Status(w, fleet));
+        // In orbit there it isn't "coasting" or "drifting" any more, and once it is full there is nothing to say.
+        Orbit(sim, fleet, refuge);
+        foreach (var s in w.ShipsOf(fleet)) s.Supplies = Fitting.MaxSupplies(w, s) * (Supply.RefilledAt - 0.05);
+        Assert.Equal("refilling in orbit", Supply.Status(w, fleet));
+        Run(sim, 2 * 24);
+        Assert.Null(Supply.Status(w, fleet));
     }
 
     [Fact]
