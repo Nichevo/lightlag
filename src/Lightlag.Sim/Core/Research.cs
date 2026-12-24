@@ -109,9 +109,19 @@ public static class Research
     public static IEnumerable<WorkOrder> QueueOf(World w, Side side, int teamId) =>
         w.Orders.Where(o => o.Side == side && o.Kind == OrderKind.Research && o.TeamId == teamId);
 
-    /// <summary>Is this research order the next its team will start (first in its queue)?</summary>
-    public static bool Next(World w, WorkOrder o) =>
-        o.TeamId is int id && QueueOf(w, o.Side, id).FirstOrDefault() == o;
+    /// <summary>
+    /// The first idea this order still needs (null: none, a team can work on it). Chains are queued ahead, and the
+    /// need may be with another team: until it is done the order waits, and its team goes on with the next one it can do.
+    /// </summary>
+    public static string? WaitsFor(World w, WorkOrder o) =>
+        RivalTech.Unlocked(w, o.Side, o.Key) ? null
+        : GameData.Research(o.Key).Needs?.Find(n => !Economy.Of(w, o.Side).Researched.Contains(n));
+
+    /// <summary>The order a team works on now: the first in its queue that doesn't wait for another idea.</summary>
+    public static WorkOrder? Current(World w, Side side, int teamId) => QueueOf(w, side, teamId).FirstOrDefault(o => WaitsFor(w, o) == null);
+
+    /// <summary>Is this research order the one its team works on, or starts next?</summary>
+    public static bool Next(World w, WorkOrder o) => o.TeamId is int id && Current(w, o.Side, id) == o;
 
     /// <summary>How much an idea's listed days are stretched for its tier (1 when no pace is set).</summary>
     public static double Pace(int tier)
@@ -129,30 +139,95 @@ public static class Research
                * ResearchRolls.TimeFactor(w, side, id) * Races.Of(w, side).ResearchFactor(r.Unlocks);
     }
 
-    /// <summary>Days until this order is done, counting the orders ahead of it in its team's queue.</summary>
-    public static double DaysUntilDone(World w, WorkOrder order)
+    /// <summary>Days of work an idea takes this team from start to finish, with the side's research labs.</summary>
+    public static double WorkDays(World w, Side side, ResearchTeam team, string id) =>
+        BaseHours(w, side, id) / 24 / Math.Max(1e-6, Speed(team, GameData.Research(id).Field) * Colonies.ResearchBoost(w, side));
+
+    /// <summary>Days until this order is done: the orders ahead of it, the labs, and any idea it waits for (infinite: that one is in no queue).</summary>
+    public static double DaysUntilDone(World w, WorkOrder order) =>
+        Schedule(w, order.Side, Colonies.ResearchBoost(w, order.Side)).TryGetValue(order.Id, out var hours) ? hours / 24 : double.PositiveInfinity;
+
+    /// <summary>What a queue shows beside an order: days left, the idea it comes after, or why it is held up.</summary>
+    public static (string Text, bool Stuck) Status(World w, WorkOrder o)
     {
-        if (order.TeamId is not int id || Team(w, order.Side, id) is not ResearchTeam team) return double.PositiveInfinity;
-        var hours = Math.Max(0, team.ReadyHour - w.Hour);
-        foreach (var o in QueueOf(w, order.Side, id))
+        var days = DaysUntilDone(w, o);
+        if (WaitsFor(w, o) is string need)
         {
-            hours += o.HoursLeft / Math.Max(1e-6, Speed(team, GameData.Research(o.Key).Field));
-            if (o == order) break;
+            var name = GameData.Research(need).Name;
+            if (InQueue(w, o.Side, need)) return ($"after {name}" + (double.IsFinite(days) ? $", {days:0.#} d" : ""), false);
+            return ($"WAITING: {NotQueued(need)}", true);
         }
-        return hours / 24;
+        if (!o.Paid && Next(w, o)) return o.Waiting != null ? ($"WAITING: {o.Waiting}", true) : ("starts next hour", false);
+        return (double.IsFinite(days) ? $"{days:0.#} d" : "", false);
     }
 
-    /// <summary>The team a new idea goes to when none is named: the ready team that would finish it soonest.</summary>
+    private static bool InQueue(World w, Side side, string id) => w.Orders.Any(o => o.Side == side && o.Kind == OrderKind.Research && o.Key == id);
+
+    private static string NotQueued(string need) => $"needs {GameData.Research(need).Name} first, which no team has in its queue";
+
+    /// <summary>
+    /// Hours from now until each research order of a side is done (by order id; an extra idea for a team has id -1),
+    /// found by running all its teams' queues forward together, as Work does. Orders that wait for an idea in no queue
+    /// are left out.
+    /// </summary>
+    private static Dictionary<int, double> Schedule(World w, Side side, double boost, int? extraTeam = null, string? extra = null)
+    {
+        var state = Economy.Of(w, side);
+        List<string> Needs(string id) => RivalTech.Unlocked(w, side, id) ? new() : GameData.Research(id).Needs?.Where(n => !state.Researched.Contains(n)).ToList() ?? new();
+        var jobs = w.Orders.Where(o => o.Side == side && o.Kind == OrderKind.Research)
+            .Select(o => (o.Id, Team: o.TeamId ?? state.Teams.FirstOrDefault()?.Id ?? 0, o.Key, Left: o.HoursLeft, Needs: Needs(o.Key))).ToList();
+        if (extra != null) jobs.Add((-1, extraTeam ?? 0, extra, BaseHours(w, side, extra), Needs(extra)));
+        var done = new Dictionary<int, double>();
+        var now = 0.0;
+        while (jobs.Count > 0)
+        {
+            // What each team is on, and how long until the first of them is done (or a new team is ready).
+            var next = double.PositiveInfinity;
+            var busy = new List<(int Id, double Speed)>();
+            foreach (var t in state.Teams)
+            {
+                var at = jobs.FindIndex(j => j.Team == t.Id && j.Needs.Count == 0);
+                if (at < 0) continue;
+                var ready = t.ReadyHour - w.Hour - now;
+                if (ready > 1e-9) { next = Math.Min(next, ready); continue; }
+                var speed = Math.Max(1e-6, Speed(t, GameData.Research(jobs[at].Key).Field) * boost);
+                busy.Add((jobs[at].Id, speed));
+                next = Math.Min(next, Math.Max(0, jobs[at].Left) / speed);
+            }
+            if (double.IsPositiveInfinity(next)) break;
+            now += next;
+            foreach (var (id, speed) in busy)
+            {
+                var at = jobs.FindIndex(j => j.Id == id);
+                var job = jobs[at];
+                job.Left -= next * speed;
+                if (job.Left > 1e-6) { jobs[at] = job; continue; }
+                done[id] = now;
+                jobs.RemoveAt(at);
+                foreach (var j in jobs) j.Needs.Remove(job.Key);
+            }
+        }
+        return done;
+    }
+
+    /// <summary>
+    /// The team a new idea goes to when none is named: the one that would finish it soonest, counting the wait for ideas
+    /// it needs that are still in a queue. When that makes no difference, the team already on what it needs.
+    /// </summary>
     public static ResearchTeam? BestTeamFor(World w, Side side, string id)
     {
-        var field = GameData.Research(id).Field;
+        var boost = Colonies.ResearchBoost(w, side);
+        var needs = GameData.Research(id).Needs;
         ResearchTeam? best = null;
         var bestHours = double.PositiveInfinity;
         foreach (var t in Economy.Of(w, side).Teams)
         {
-            var hours = Math.Max(0, t.ReadyHour - w.Hour) + QueueOf(w, side, t.Id).Sum(o => o.HoursLeft / Math.Max(1e-6, Speed(t, GameData.Research(o.Key).Field)))
-                        + BaseHours(w, side, id) / Math.Max(1e-6, Speed(t, field));
-            if (hours < bestHours - 1e-9) { best = t; bestHours = hours; }
+            // An idea that can't be done yet at all is judged on the work alone.
+            var hours = Schedule(w, side, boost, t.Id, id).TryGetValue(-1, out var h) ? h : 24 * WorkDays(w, side, t, id);
+            var hasNeed = needs != null && QueueOf(w, side, t.Id).Any(o => needs.Contains(o.Key));
+            if (best != null && !(hours < bestHours - 1e-6 || hours < bestHours + 1e-6 && hasNeed)) continue;
+            best = t;
+            bestHours = Math.Min(hours, bestHours);
         }
         return best;
     }
@@ -235,6 +310,12 @@ public static class Research
     {
         var w = sim.World;
         var state = Economy.Of(w, side);
+        // An idea learned another way meanwhile (a gift from another race) needs no more work.
+        foreach (var o in w.Orders.Where(o => o.Side == side && o.Kind == OrderKind.Research && state.Researched.Contains(o.Key)).ToList())
+        {
+            w.Orders.Remove(o);
+            sim.Log.Info("research", $"{side} drops {Economy.NameOf(o)}: it is known already", new { side = side.ToString(), o.Id, o.Key });
+        }
         // Orders with no team (or a team that is gone) go to the first team.
         foreach (var o in w.Orders.Where(o => o.Side == side && o.Kind == OrderKind.Research
                                               && (o.TeamId is not int id || Team(w, side, id) == null)))
@@ -256,7 +337,10 @@ public static class Research
             }
             Fade(team);
             if (!Ready(w, team)) continue;
-            var order = QueueOf(w, side, team.Id).FirstOrDefault();
+            // An idea is never worked on before the ideas it needs, also when another team is on those.
+            foreach (var o in QueueOf(w, side, team.Id))
+                if (WaitsFor(w, o) is string need) o.Waiting = InQueue(w, side, need) ? null : NotQueued(need);
+            var order = Current(w, side, team.Id);
             if (order == null) continue;
             if (!order.Paid)
             {

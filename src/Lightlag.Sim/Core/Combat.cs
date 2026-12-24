@@ -62,6 +62,13 @@ public sealed class BattleSide
     public bool WithdrewBeforeShots { get; set; }
     public List<string> Fleets { get; set; } = new();
 
+    /// <summary>
+    /// The same fleets by id, to tell who is in the battle (two fleets can share a name, and a fleet can be renamed in the
+    /// middle of a fight), and the ships counted so far (a fleet that splits brings no new ones).
+    /// </summary>
+    public List<int> FleetIds { get; set; } = new();
+    public List<int> ShipIds { get; set; } = new();
+
     /// <summary>Why missiles missed beyond point defence and dodges: jammed, spoofed, or hijacked and turned on their own side.</summary>
     public int Jammed { get; set; }
     public int Spoofed { get; set; }
@@ -115,6 +122,9 @@ public sealed class Battle
     /// <summary>When the fighting last started: the battle's start, or the end of its last standoff.</summary>
     public double FightingSinceHour { get; set; }
 
+    /// <summary>The last time a fleet with a working weapon was in contact in it (a rule checks that no battle stays open without one).</summary>
+    public double LastArmedHour { get; set; }
+
     /// <summary>
     /// Anyone actually fought: shots or missiles, damage, ships lost or hurt, cargo caught. A contact where the
     /// fleets only came within range and parted again is not a fight (no battle report for it).
@@ -136,6 +146,37 @@ public sealed class Battle
 
     public BattleSide For(Side s) => Sides[(int)s];
 
+    /// <summary>Is this fleet in the battle? (By name only for a battle from an older save, which kept no ids.)</summary>
+    public bool Has(Fleet f) => For(f.Side) is var s && (s.FleetIds.Count > 0 ? s.FleetIds.Contains(f.Id) : s.Fleets.Contains(f.Name));
+
+    /// <summary>Is the fleet with this id in the battle, whichever side it is on?</summary>
+    public bool Has(int fleetId) => Sides.Any(s => s.FleetIds.Contains(fleetId));
+
+    /// <summary>
+    /// Counts a fleet in contact into the battle: its name, orders and strength when it comes in. Every ship counts once,
+    /// so a fleet that splits in the fight isn't counted twice, and ships that join a fleet already in it are added.
+    /// </summary>
+    public void Count(World w, Fleet f)
+    {
+        var side = For(f.Side);
+        if (!side.FleetIds.Contains(f.Id))
+        {
+            side.FleetIds.Add(f.Id);
+            if (!side.Fleets.Contains(f.Name)) side.Fleets.Add(f.Name);
+            side.Rules.Add(f.Rule.Preset.ToString());
+            side.Formations.Add(Formations.Shape(w, f).ToString());
+            side.Missions.Add(f.Mission != Mission.None ? f.Mission.ToString() : Mind.Of(w, f.Side)?.JobOf(f.Id)?.Kind.ToString() ?? "None");
+        }
+        foreach (var s in w.ShipsOf(f))
+        {
+            if (side.ShipIds.Contains(s.Id)) continue;
+            side.ShipIds.Add(s.Id);
+            side.ShipsIn++;
+            side.PowerIn += Stats.ShipPower(w, s);
+            side.Makeup.Add(s.ClassId);
+        }
+    }
+
     /// <summary>
     /// Everyone this side fought in the battle: the other side's record, or with two rivals both of theirs
     /// added together (counts summed, lists joined, reaches the longest), so "us against them" reads the same.
@@ -154,6 +195,7 @@ public sealed class Battle
                 else if (v is double d) p.SetValue(m, p.Name.EndsWith("Reach") || p.Name == "LagHours" ? Math.Max((double)cur!, d) : (double)cur! + d);
                 else if (v is bool f) p.SetValue(m, (bool)cur! || f);
                 else if (v is List<string> l) ((List<string>)cur!).AddRange(l);
+                else if (v is List<int> ids) ((List<int>)cur!).AddRange(ids);
                 else if (v is Dictionary<string, List<string>> dict)
                     foreach (var kv in dict) ((Dictionary<string, List<string>>)cur!)[kv.Key] = kv.Value.ToList();
             }
@@ -223,7 +265,7 @@ public static class Combat
                 var dv = (a1 - a0) - (b1 - b0);
                 var s = dv.Length > 1e-12 ? Math.Clamp(-(r0.X * dv.X + r0.Y * dv.Y) / (dv.X * dv.X + dv.Y * dv.Y), 0, 1) : 0;
                 var closest = (r0 + dv * s).Length;
-                if (!(closest <= C.ContactRangeMm + 50 + ma + mb)) continue;
+                if (!(closest <= C.ContactRangeMm + 50 + ma + mb) || !CouldFight(w, a, b)) continue;
                 // Fleets already close together only need battle time if something can change: one is
                 // flying closer, manoeuvring, or would close in to fight. Parked or drifting neighbours that
                 // can't (or won't) fight are checked once an hour instead.
@@ -264,9 +306,15 @@ public static class Combat
             if (!f.Retreating && !GoingHome(w, f) && !(enemy != null && BattleRules.SentAfter(w, f, enemy)))
             {
                 if (f.Stance == Stance.ReturnHome && enemy != null)
-                { Retreat(sim, f, $"meets {enemy.Name} and breaks off for home"); StandingNote(sim, f, $"{f.Name} met {enemy.Name} and breaks off for home (standing order: Return home)"); }
+                {
+                    if (Retreat(sim, f, $"meets {enemy.Name} and breaks off for home"))
+                        StandingNote(sim, f, $"{f.Name} met {enemy.Name} and breaks off for home (standing order: Return home)");
+                }
                 else if (f.Stance == Stance.Avoid && Threat(w, f) is string threat)
-                { Retreat(sim, f, $"avoids {threat} and heads home"); StandingNote(sim, f, $"{f.Name} avoids {threat} and heads home (standing order: Avoid)"); }
+                {
+                    if (Retreat(sim, f, $"avoids {threat} and heads home"))
+                        StandingNote(sim, f, $"{f.Name} avoids {threat} and heads home (standing order: Avoid)");
+                }
             }
             if (f.Stance == Stance.HoldPosition && enemy != null && !f.Maneuvering && !f.Retreating
                 && (f.Flight != null || f.Velocity.Length > 1e-6))
@@ -427,8 +475,15 @@ public static class Combat
         return q;
     }
 
-    /// <summary>A fleet sliding in stops once the enemy is this share of railgun reach away.</summary>
+    /// <summary>A fleet sliding in stops once the enemy is this share of railgun reach away...</summary>
     public const double SlideInReach = 0.75;
+
+    /// <summary>...and slides again only when the enemy is nearly out of reach. Each start and stop costs a burn: with one
+    /// line for both, a fleet on that line started and stopped every ten seconds and burned a quarter of its fuel in minutes.</summary>
+    public const double SlideAgainAt = 0.9;
+
+    /// <summary>After a slide ends, no other one starts for this long (hours).</summary>
+    public const double SlideSettleHours = 1;
 
     /// <summary>Slide speed round the orbit, as hours of the fleet's acceleration (agile fleets slide faster).</summary>
     public const double SlideAccelHours = 3;
@@ -456,27 +511,37 @@ public static class Combat
         if (f.Stance == Stance.HoldPosition) return 0;
         var gap = Vec2.Distance(f.Position, enemy.Position);
         // Even when missiles come in from beyond railgun reach, sliding round beats leaving orbit and coming back.
+        if (w.Hour < f.OrbitSlideRestUntil || w.Hour < f.OrbitSlideEndHour + SlideSettleHours) return 0;
+        var lately = w.Hour < f.OrbitSlideEndHour + SlideRestHours; // it slid here not long ago
         if (WouldEngage(w, f, enemy, 1.0))
-            return gap > C.Railgun.RangeMm * SlideInReach && w.Hour >= f.OrbitSlideRestUntil ? 1 : 0;
-        if (f.Stance != Stance.Engage && !WouldEngage(w, f, enemy, 1.0) && WouldEngage(w, enemy, f, 1.0)
-            && SlideLeft(f, body, enemy.Position, -1) > SlideDoneMm) return -1;
+            return gap > C.Railgun.RangeMm * (f.OrbitSlide != 1 && lately ? SlideAgainAt : SlideInReach) && SlideLeft(f, body, enemy.Position, 1) > SlideDoneMm ? 1 : 0;
+        if (f.Stance != Stance.Engage && WouldEngage(w, enemy, f, 1.0)
+            && SlideLeft(f, body, enemy.Position, -1) > (f.OrbitSlide != -1 && lately ? f.OrbitRadius * SlideAwayAgain : SlideDoneMm)) return -1;
         return 0;
     }
 
     /// <summary>Close enough to where a slide is going (Mm).</summary>
     public const double SlideDoneMm = 1;
 
+    /// <summary>A fleet that slid to the far side of the planet slides on once it is this far (radians) off it again.</summary>
+    public const double SlideAwayAgain = 0.5;
+
     /// <summary>A slide in that hasn't closed the gap by a fifth in this many hours is given up for SlideRestHours.</summary>
     public const double SlideGiveUpHours = 6;
     public const double SlideRestHours = 24;
 
-    /// <summary>Where a slide goes: the change in angle round the planet (as Mm along the orbit) and in height.</summary>
+    /// <summary>
+    /// Where a slide goes: the change in angle round the planet (as Mm along the orbit) and in height. It climbs to contact
+    /// range above low orbit at most (or stays as high as it is). A fleet once climbed after an enemy that drifted off,
+    /// day after day, until it "orbited" 2.6 million km out without fuel and the battle never ended.
+    /// </summary>
     private static (double Along, double Up) SlideTo(Fleet f, Body body, Vec2 there, int dir)
     {
         var rel = there - body.Position;
         var targetAngle = DetMath.Atan2(rel.Y, rel.X) + (dir > 0 ? 0 : Math.PI);
         var low = Math.Min(f.OrbitRadius, Fleets.OrbitRadiusFor(body));
-        var targetRadius = dir > 0 ? Math.Max(low, rel.Length) : f.OrbitRadius;
+        var top = Math.Max(f.OrbitRadius, Fleets.OrbitRadiusFor(body) + C.ContactRangeMm);
+        var targetRadius = dir > 0 ? Math.Clamp(rel.Length, low, top) : f.OrbitRadius;
         var turn = targetAngle - f.OrbitAngle;
         while (turn > Math.PI) turn -= 2 * Math.PI;
         while (turn < -Math.PI) turn += 2 * Math.PI;
@@ -501,9 +566,13 @@ public static class Combat
             var seen = w.Sightings.FirstOrDefault(s => s.SeenBy == f.Side && s.FleetId == lost && w.Hour - s.Hour <= SlideOnSightingHours);
             if (seen != null && Vec2.Distance(seen.Guess(w.Hour), f.Position) > C.Railgun.RangeMm * SlideInReach) { dir = 1; from = seen.Guess(w.Hour); }
         }
-        if (dir == 0 || from is not Vec2 there || f.OrbitBodyId is not int id || w.FindBody(id) is not Body body)
+        if (dir == 0 || f.OrbitSlide == -dir || from is not Vec2 there || f.OrbitBodyId is not int id || w.FindBody(id) is not Body body)
         {
-            if (f.OrbitSlide != 0) sim.Log.Info("combat", $"{f.Name} stops sliding round its orbit", new { fleetId = f.Id });
+            if (f.OrbitSlide != 0)
+            {
+                sim.Log.Info("combat", $"{f.Name} stops sliding round its orbit", new { fleetId = f.Id });
+                f.OrbitSlideEndHour = w.Hour;
+            }
             f.OrbitSlide = 0;
             f.OrbitSlideFromId = null;
             return;
@@ -526,6 +595,7 @@ public static class Combat
         if (dir > 0 && w.Hour - f.OrbitSlideSince >= SlideGiveUpHours && gapNow > f.OrbitSlideStartGap * 0.8)
         {
             f.OrbitSlideRestUntil = w.Hour + SlideRestHours;
+            f.OrbitSlideEndHour = w.Hour;
             sim.Log.Info("combat", $"{f.Name} gives up sliding after {enemy?.Name ?? "the enemy"}: it keeps away", new { fleetId = f.Id, gap = gapNow });
             f.OrbitSlide = 0;
             f.OrbitSlideFromId = null;
@@ -596,7 +666,13 @@ public static class Combat
         Mind.Of(w, f.Side) != null && (f.Retreating || f.Stance is Stance.Avoid or Stance.ReturnHome);
 
     /// <summary>Is this fleet dodging railgun fire now? (Set to dodge, and supplies not yet low.)</summary>
-    public static bool Dodging(World w, Fleet f) => f.Dodge != DodgeMode.Off && !f.Resupplying && C.DodgeFactor < 1 && SupplyShare(w, f) >= C.DodgeStopsBelow;
+    public static bool Dodging(World w, Fleet f) => f.Dodge != DodgeMode.Off && !CoastingToRefill(f) && C.DodgeFactor < 1 && SupplyShare(w, f) >= C.DodgeStopsBelow;
+
+    /// <summary>Pulling back and not there yet: it holds its fire and is let go. Once it has stopped somewhere it defends itself.</summary>
+    public static bool RunningAway(Fleet f) => f.Retreating && f.Flight != null;
+
+    /// <summary>On its way to refill and not there yet: it saves its fuel and slugs. In orbit at the planet it defends itself.</summary>
+    public static bool CoastingToRefill(Fleet f) => f.Resupplying && f.Flight != null;
 
     /// <summary>How long a slug takes to reach its target (seconds): slug speed plus the closing speed.</summary>
     public static double SlugSeconds(double distanceMm, Fleet shooter, Fleet target)
@@ -793,10 +869,15 @@ public static class Combat
         return f.Flight?.TargetBodyId == home.Id || f.Flight == null && f.Hold == HoldStyle.Orbit && f.OrbitBodyId == home.Id;
     }
 
-    internal static void Retreat(Simulation sim, Fleet f, string why, Body? to = null, Vec2? point = null, double speed = 1.0)
+    /// <summary>
+    /// The fleet breaks off and flies home (or to the body or point given). False: it hasn't the fuel to get there, so it
+    /// stays where it is and says so; pulling back but not under way, it still defends itself (see RunningAway).
+    /// </summary>
+    internal static bool Retreat(Simulation sim, Fleet f, string why, Body? to = null, Vec2? point = null, double speed = 1.0)
     {
         var w = sim.World;
         f.Retreating = true;
+        f.PullUntilClear = false;
         f.Maneuvering = false;
         f.Chase = null;
         if (point is Vec2 at && to == null)
@@ -809,11 +890,11 @@ public static class Combat
                 f.Flight = fa;
                 BattleRecords.Mark(w, f, MarkKind.Decision, $"{f.Name} {why}");
                 sim.Log.Info("combat", $"{f.Name} {why}", new { fleetId = f.Id, regroup = at, armour = ArmourShare(w, f) });
-                return;
+                return true;
             }
         }
         var home = to ?? Economy.HomeOf(w, f.Side);
-        if (home == null) return;
+        if (home == null) return false;
         var req = new FlightRequest(home.Id, home.Position, speed, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick);
         var plan = FlightPlanner.Plan(w, f, req);
         if (!plan.Ok)
@@ -826,11 +907,17 @@ public static class Combat
             f.Flight = flight;
             BattleRecords.Mark(w, f, MarkKind.Decision, $"{f.Name} {why}");
             sim.Log.Info("combat", $"{f.Name} {why}", new { fleetId = f.Id, home = home.Name, armour = ArmourShare(w, f), stance = f.Stance.ToString() });
+            return true;
         }
-        else
-        {
-            sim.Log.Info("combat", $"{f.Name} has no fuel to fly home", new { fleetId = f.Id, why });
-        }
+        if (Economy.InOrbitAt(f, home)) return true; // it is there
+        // A standing order (Avoid, say) asks again and again while the enemy is about: said once a day.
+        var cant = $"pull back to {home.Name}: too little fuel to get there";
+        if (f.Refused == cant && w.Hour - f.RefusedHour < 24) return false;
+        f.Refused = cant;
+        f.RefusedHour = w.Hour;
+        sim.Log.Info("combat", $"{f.Name} has no fuel to fly home", new { fleetId = f.Id, why });
+        StandingNote(sim, f, $"{f.Name} should pull back to {home.Name} but hasn't the fuel to get there: it stays and defends itself");
+        return false;
     }
 
     // ---- Surprise ------------------------------------------------------------------------
@@ -876,7 +963,7 @@ public static class Combat
             if (w.FleetOf(ship) is not Fleet fleet) continue;
             if (Surprised(w, fleet)) continue; // caught unawares: the crews are still scrambling
             var cls = Fitting.Spec(ship);
-            if (cls.Railguns > 0 && !ship.Out(Module.Railguns) && !ship.Overheated && !fleet.Resupplying && t1 >= ship.RailsReadyHour)
+            if (cls.Railguns > 0 && !ship.Out(Module.Railguns) && !ship.Overheated && !CoastingToRefill(fleet) && t1 >= ship.RailsReadyHour)
                 FireRailguns(sim, battle, ship, fleet, cls, t1);
             if (cls.Lances > 0 && !ship.Out(Module.Railguns) && !ship.Overheated && t1 >= ship.LanceReadyHour && w.FindShip(ship.Id) != null)
                 Beams.Fire(sim, battle, ship, fleet, cls, t1);
@@ -1288,6 +1375,18 @@ public static class Combat
         return -(rel.X * gap.X + rel.Y * gap.Y) / len;
     }
 
+    /// <summary>
+    /// Is this fleet in a fight now: in the battle, and something happened in it within the last hour? A fleet in a
+    /// standoff isn't, so at its own planet it can take on fuel and ammunition and be mended.
+    /// </summary>
+    public static bool InFight(World w, Fleet f) => Heat.InBattle(w, f) && !Standoff(w);
+
+    /// <summary>
+    /// Could these two fight at all? At least one of them needs a working weapon: two unarmed fleets passing each
+    /// other (a colony ship and a tanker, say) are no battle.
+    /// </summary>
+    public static bool CouldFight(World w, Fleet a, Fleet b) => Armed(w, a) || Armed(w, b);
+
     /// <summary>Starts, updates or ends the battle from who is in contact with whom.</summary>
     public static void UpdateContacts(Simulation sim, double t1)
     {
@@ -1296,7 +1395,7 @@ public static class Combat
         // Contact needs someone to see someone: a fleet that slips in cold is not in the battle until spotted.
         foreach (var a in w.Fleets)
             foreach (var b in w.Fleets.Where(f => f.Side > a.Side))
-                if (InContactRange(w, a, b) && !Boarders.Grappled(w, a) && !Boarders.Grappled(w, b)
+                if (InContactRange(w, a, b) && CouldFight(w, a, b) && !Boarders.Grappled(w, a) && !Boarders.Grappled(w, b)
                     && (Sensors.Sees(w, a.Side, b) || Sensors.Sees(w, b.Side, a)))
                     inContact.Add((a, b));
 
@@ -1314,20 +1413,11 @@ public static class Combat
             });
         }
         if (battle == null) return;
+        if (inContact.Any(p => Armed(w, p.A) || Armed(w, p.B))) battle.LastArmedHour = t1;
         if (w.Missiles.Count > 0 || inContact.Any(p => p.A.Maneuvering || p.B.Maneuvering || p.A.OrbitSlide != 0 || p.B.OrbitSlide != 0)) battle.Action(t1);
         foreach (var (a, b) in inContact)
         {
-            foreach (var f in new[] { a, b })
-                if (!battle.For(f.Side).Fleets.Contains(f.Name))
-                {
-                    battle.For(f.Side).Fleets.Add(f.Name);
-                    battle.For(f.Side).ShipsIn += f.ShipIds.Count;
-                    battle.For(f.Side).PowerIn += Stats.Power(w, f);
-                    battle.For(f.Side).Makeup.AddRange(w.ShipsOf(f).Select(s => s.ClassId));
-                    battle.For(f.Side).Rules.Add(f.Rule.Preset.ToString());
-                    battle.For(f.Side).Formations.Add(Formations.Shape(w, f).ToString());
-                    battle.For(f.Side).Missions.Add(f.Mission != Mission.None ? f.Mission.ToString() : Mind.Of(w, f.Side)?.JobOf(f.Id)?.Kind.ToString() ?? "None");
-                }
+            foreach (var f in new[] { a, b }) battle.Count(w, f);
             foreach (var f in new[] { a, b })
                 if (!battle.For(f.Side).Flagship && Light.Flagship(w, f.Side) is Ship flag && flag.FleetId == f.Id)
                 {
@@ -1382,9 +1472,9 @@ public static class Combat
     // ---- Helpers ------------------------------------------------------------------------------
 
 
-    /// <summary>Has the fleet a working weapon (railguns or loaded missile racks)?</summary>
+    /// <summary>Has the fleet a working weapon (railguns, pulse lances or loaded missile racks)?</summary>
     public static bool Armed(World w, Fleet f) =>
-        w.ShipsOf(f).Any(s => Fitting.Spec(s) is var c && (c.Railguns > 0 && !s.Out(Module.Railguns) || s.Missiles > 0));
+        w.ShipsOf(f).Any(s => Fitting.Spec(s) is var c && (c.Railguns + c.Lances > 0 && !s.Out(Module.Railguns) || s.Missiles > 0));
 
     /// <summary>The nearest enemy fleet this fleet's side can see, within range.</summary>
     public static Fleet? NearestEnemyFleet(World w, Fleet f, double range)
@@ -1470,21 +1560,22 @@ public static class Combat
     public const int SmallGroup = 2;
 
     /// <summary>
-    /// Whether a fleet's guns may go for this ship. A fleet pulling back holds its own fire, unless chased. Its
-    /// enemies keep shooting at it while it is in reach, unless they are set to let a retreating fleet go
+    /// Whether a fleet's guns may go for this ship. A fleet pulling back holds its own fire on the way, unless chased.
+    /// Its enemies keep shooting at it while it is in reach, unless they are set to let a retreating fleet go
     /// (Fleet.LetRetreatGo): then it is let go unless chased or finished off (one or two ships slip away even then).
+    /// Where it has come to a stop (its yard, a safe planet, or adrift without the fuel to leave) it shoots back.
     /// </summary>
     public static bool MayFireAt(World w, Fleet shooter, Ship target)
     {
         if (w.FleetOf(target) is not Fleet them) return true;
         if (LetsGo(shooter, them)) return false;
-        if (shooter.Retreating && them.Chase?.TargetFleetId != shooter.Id) return false;
+        if (RunningAway(shooter) && them.Chase?.TargetFleetId != shooter.Id) return false;
         return true;
     }
 
     /// <summary>The shooter holds fire at this fleet because it is pulling back and the shooter is set to let it go.</summary>
     public static bool LetsGo(Fleet shooter, Fleet them) =>
-        them.Retreating && shooter.LetRetreatGo && shooter.Chase?.TargetFleetId != them.Id
+        RunningAway(them) && shooter.LetRetreatGo && shooter.Chase?.TargetFleetId != them.Id
         && (shooter.FireAt != FireAt.Weakest || them.ShipIds.Count <= SmallGroup);
 
     public static bool HasWorking(World w, Fleet f, Module m) => w.ShipsOf(f).Any(s => !s.Out(m) && m switch
@@ -1519,14 +1610,14 @@ public static class Combat
             Heat.Restock(s);
             // At a yard the racks are reloaded with what the side's plants make (older missiles go back to store).
             if (w.Loop && at != null && at.Owner == s.Side && Colonies.Held(at, "ammunition") >= 1) s.MissileGrade = Munitions.Made(w, s.Side).Missile;
-            if (s.Missiles >= Tech.Racks(w, s) || w.Hour % 6 >= hours) continue;
+            if (s.Missiles >= Tech.Racks(w, s) || !GameTime.Passes(w.Hour, 6, hours)) continue;
             if (at != null && Colonies.Held(at, "ammunition") >= 1)
             {
                 at.Stock["ammunition"] = Colonies.Held(at, "ammunition") - 1;
                 Ledger.Out(w, at.Owner, "ammunition", 1, "missiles");
                 s.Missiles++;
             }
-            else if (s.Supplies >= 1 && w.Hour % 12 < hours)
+            else if (s.Supplies >= 1 && GameTime.Passes(w.Hour, 12, hours))
             {
                 s.Missiles++;
                 s.Supplies -= 1;

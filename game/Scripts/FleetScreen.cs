@@ -674,7 +674,7 @@ public partial class FleetScreen : PanelContainer
             if (gunners.Count > 0) parts.Add($"railgun ammo {gunners.Average(s => s.Ammo / SupplyLines.MaxAmmo(s)):P0}");
             if (racks.Count > 0) parts.Add($"missiles {racks.Sum(s => s.Missiles)}/{racks.Sum(s => Tech.Racks(w2, s))}");
             if (eaters.Count > 0) parts.Add(eaters.Any(SupplyLines.Hungry) ? "food: HUNGRY" : $"food {eaters.Min(s => SupplyLines.FoodDaysLeft(w2, s)):0} days");
-            return string.Join(" · ", parts) + (g.Resupplying ? " · on its way to refill" : "") + $"\nFuel: {(g.Fuel == "" ? "Auto" : Fuels.Data(g.Fuel).Name)}";
+            return string.Join(" · ", parts) + (Supply.Status(w2, g) is string refill ? $" · {refill}" : "") + $"\nFuel: {(g.Fuel == "" ? "Auto" : Fuels.Data(g.Fuel).Name)}";
         }, 13));
         if (!HelpCalls.SupplyOnly(w, f))
         {

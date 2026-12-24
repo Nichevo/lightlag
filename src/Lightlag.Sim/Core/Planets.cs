@@ -813,7 +813,7 @@ public static class Planets
 
     /// <summary>Is a settle order queued, or are settlers on their way, to this body?</summary>
     public static bool SettlersBound(World w, Side side, int bodyId) =>
-        w.Orders.Any(o => o.Side == side && o.SettleBodyId == bodyId) || w.Fleets.Any(f => f.Side == side && f.PeopleRun?.ToBodyId == bodyId);
+        w.Orders.Any(o => o.Side == side && o.SettleBodyId == bodyId) || w.Fleets.Any(f => f.Side == side && f.PeopleRun is { Back: false } run && run.ToBodyId == bodyId);
 
     /// <summary>
     /// Where the settlers bound for this body are, for the player: waiting on the shipyard queue (and why),
@@ -821,14 +821,16 @@ public static class Planets
     /// </summary>
     public static string? SettlerStatus(World w, Side side, int bodyId)
     {
-        if (w.Fleets.FirstOrDefault(f => f.Side == side && f.PeopleRun is { OneTrip: true } run && run.ToBodyId == bodyId) is Fleet f)
+        if (w.Fleets.FirstOrDefault(f => f.Side == side && f.PeopleRun is { OneTrip: true, Back: false } run && run.ToBodyId == bodyId) is Fleet f)
         {
             var aboard = PeopleAboard(w, f);
             if (f.PeopleRun!.EscortFleetId is int e && w.FindFleet(e) is Fleet escort)
                 return $"{f.Name} ({aboard:0.#}k people) waits for {escort.Name} to escort it";
-            if (f.Flight is { } fl)
+            if (f.Flight is { } fl && fl.TargetBodyId == bodyId)
                 return $"{f.Name} ({aboard:0.#}k people) lands in {SpanText(Math.Max(0, fl.ArriveHour - w.Hour))}";
-            return Economy.InOrbitAt(f, w.FindBody(bodyId)!) ? $"{f.Name} ({aboard:0.#}k people) is landing" : $"{f.Name} ({aboard:0.#}k people) is on its way";
+            if (Economy.InOrbitAt(f, w.FindBody(bodyId)!)) return $"{f.Name} ({aboard:0.#}k people) is landing";
+            return $"{f.Name} ({aboard:0.#}k people) " + (Supply.Status(w, f) is string refill ? $"has to refuel first: {refill}"
+                : Supply.Filling(w, f) ? "sets out once its tanks are full" : "is on its way");
         }
         var orders = w.Orders.Where(o => o.Side == side && o.Kind == OrderKind.Ship).ToList();
         var order = orders.Find(o => o.SettleBodyId == bodyId);
@@ -840,7 +842,7 @@ public static class Planets
         return order.Waiting != null ? $"Settler ship waiting to start: {order.Waiting}" : "Settler ship starts next hour";
     }
 
-    private static string SpanText(double hours) => hours < 48
+    public static string SpanText(double hours) => hours is > 0 and <= 1 ? "1 hour" : hours < 48
         ? FormattableString.Invariant($"{Math.Ceiling(hours):0} hours")
         : FormattableString.Invariant($"{hours / 24:0.#} days");
 
@@ -1002,26 +1004,30 @@ public static class Planets
             var from = w.FindBody(run.FromBodyId);
             var to = w.FindBody(run.ToBodyId);
             if (ships.Count == 0 || from == null || to == null) { f.PeopleRun = null; continue; }
-            if (run.EscortFleetId != null && !Escorted(sim, f, run, from, to)) continue;
             if (to.Owner is Side o && o != f.Side)
             {
-                f.PeopleRun = null;
-                Autonomy.Report(sim, f, $"{f.Name} turns back: {to.Name} is now the rival's", NoteKind.Supply);
+                TurnBack(sim, f, run, to, $"{to.Name} is now {Sides.Them(w, o)}'s");
                 continue;
             }
+            if (run.EscortFleetId != null && !Escorted(sim, f, run, from, to)) continue;
             var hold = ships.Sum(PeopleHold);
             var aboard = ships.Sum(s => s.CargoPeople);
+            if (run.Back)
+            {
+                if (Economy.InOrbitAt(f, to)) LandBack(sim, f, to, ships, run.OneTrip);
+                else Supply.SetOut(sim, f, to);
+                continue;
+            }
             if (Economy.InOrbitAt(f, to) && aboard > 1e-6)
             {
                 var room = Cap(to) - to.PopK;
                 if (room <= 0.01)
                 {
-                    f.PeopleRun = null;
-                    Autonomy.Report(sim, f, $"{f.Name} can't land its settlers: {to.Name} is full", NoteKind.Supply);
+                    TurnBack(sim, f, run, to, $"{to.Name} is full");
                     continue;
                 }
                 var amount = Math.Min(Math.Min(aboard, hold * SupplyLines.TransferPerHour), room);
-                Unload(sim, f, to, ships, amount);
+                if (!Unload(sim, f, to, ships, amount)) continue; // it waits for the enemy guns to go
                 if (ships.Sum(s => s.CargoPeople) > 1e-6 && (!run.OneTrip || room - amount > 0.01)) continue;
                 if (run.OneTrip)
                 {
@@ -1032,21 +1038,12 @@ public static class Planets
                     {
                         if (from.Owner == f.Side) from.PopK = Math.Min(Math.Max(from.PopK, Cap(from)), from.PopK + s.CargoPeople);
                         if (from.PopK > 0) from.Abandoned = false; // people live there again
-                        s.CargoPeople = 0;
-                        w.Ships.Remove(s);
-                        f.ShipIds.Remove(s.Id);
-                        // Command can pass to a settler ship when nothing better is left; landing it hands command on.
-                        if (Economy.Of(w, s.Side).FlagshipId == s.Id) Light.Succeed(sim, s.Side, s.Position);
                     }
-                    if (to.Owner == f.Side)
-                        to.Stock["spares"] = Colonies.Held(to, "spares") + Colonies.C.SettlerSpares * ships.Count;
-                        Ledger.In(w, to.Owner, "spares", Colonies.C.SettlerSpares * ships.Count, "settlers");
-                    if (f.ShipIds.Count == 0) w.Fleets.Remove(f);
-                    else Fleets.Arrange(w, f);
+                    TakeApart(sim, f, to, ships);
                     Autonomy.Report(sim, f, $"Settlers land on {to.Name}: the settler ship is taken apart for the colony", NoteKind.Supply);
                     continue;
                 }
-                if (run.Repeat && from.Owner == f.Side) { Fly(sim, f, from); continue; }
+                if (run.Repeat && from.Owner == f.Side) { Supply.SetOut(sim, f, from); continue; }
                 f.PeopleRun = null;
                 Autonomy.Report(sim, f, $"{f.Name} has landed its settlers on {to.Name}", NoteKind.Supply);
                 continue;
@@ -1068,17 +1065,94 @@ public static class Planets
                 }
                 if (aboard <= 1e-6) continue; // waiting for people to spare
             }
-            if (f.Flight != null) continue;
-            Fly(sim, f, ships.Sum(s => s.CargoPeople) > 1e-6 ? to : from);
+            Supply.SetOut(sim, f, ships.Sum(s => s.CargoPeople) > 1e-6 ? to : from);
         }
     }
 
-    private static void Unload(Simulation sim, Fleet f, Body to, List<Ship> ships, double amount)
+    /// <summary>A settler ship that has landed for good: its parts are the colony's first spares.</summary>
+    private static void TakeApart(Simulation sim, Fleet f, Body at, List<Ship> ships)
+    {
+        var w = sim.World;
+        foreach (var s in ships)
+        {
+            s.CargoPeople = 0;
+            w.Ships.Remove(s);
+            f.ShipIds.Remove(s.Id);
+            // Command can pass to a settler ship when nothing better is left; landing it hands command on.
+            if (Economy.Of(w, s.Side).FlagshipId == s.Id) Light.Succeed(sim, s.Side, s.Position);
+        }
+        if (at.Owner == f.Side)
+        {
+            at.Stock["spares"] = Colonies.Held(at, "spares") + Colonies.C.SettlerSpares * ships.Count;
+            Ledger.In(w, at.Owner, "spares", Colonies.C.SettlerSpares * ships.Count, "settlers");
+        }
+        if (f.ShipIds.Count == 0) w.Fleets.Remove(f);
+        else Fleets.Arrange(w, f);
+    }
+
+    /// <summary>
+    /// The planet these settlers were bound for was lost, or is full: they fly back to where they came from, or to the
+    /// nearest planet of their side with room for them if that is gone too. (They used to fly on into the enemy's hands,
+    /// or sit in orbit for good.)
+    /// </summary>
+    private static void TurnBack(Simulation sim, Fleet f, PeopleRun run, Body to, string why)
+    {
+        var w = sim.World;
+        var aboard = PeopleAboard(w, f);
+        bool Room(Body b) => Cap(b) - b.PopK >= aboard;
+        var goal = w.Bodies.Where(b => b.Owner == f.Side && b.Id != to.Id && Cap(b) > 0)
+            .OrderBy(b => b.Id == run.FromBodyId && Room(b) ? 0 : Room(b) ? 1 : 2)
+            .ThenBy(b => Vec2.Distance(b.Position, f.Position)).ThenBy(b => b.Id).FirstOrDefault();
+        if (goal == null)
+        {
+            f.PeopleRun = null;
+            if (f.Flight != null) new StopFleetCommand(f.Id) { Source = "settlers" }.Apply(w, sim);
+            Autonomy.Report(sim, f, $"{f.Name} stops: {why}, and its settlers have no planet to go back to", NoteKind.Supply);
+            return;
+        }
+        (run.FromBodyId, run.ToBodyId) = (to.Id, goal.Id);
+        (run.Back, run.Repeat, run.EscortFleetId) = (true, false, null);
+        if (Economy.InOrbitAt(f, goal))
+        {
+            // It had not left yet.
+            Autonomy.Report(sim, f, $"{f.Name} stays at {goal.Name}: {why}", NoteKind.Supply);
+            return;
+        }
+        var flies = FlyBack(sim, f, goal);
+        Autonomy.Report(sim, f, flies
+            ? $"{f.Name} turns back: {why}. Its settlers go to {goal.Name}, in about {SpanText(f.Flight!.ArriveHour - w.Hour)}"
+            : $"{f.Name} stops: {why}, and it has too little fuel to take its settlers to {goal.Name}. It needs a supply ship", NoteKind.Supply);
+    }
+
+    /// <summary>Flies there as fast as its fuel allows. If it allows nothing it brakes to a stop, and sets out once it has been refuelled.</summary>
+    private static bool FlyBack(Simulation sim, Fleet f, Body goal)
+    {
+        if (Fleets.FlyTo(sim.World, f, goal)) return true;
+        if (f.Flight != null) new StopFleetCommand(f.Id) { Source = "settlers" }.Apply(sim.World, sim);
+        return false;
+    }
+
+    /// <summary>Settlers who came back go ashore, as many as there is room for, and a settler ship is taken apart as on any landing.</summary>
+    private static void LandBack(Simulation sim, Fleet f, Body at, List<Ship> ships, bool takeApart)
+    {
+        var w = sim.World;
+        var aboard = ships.Sum(s => s.CargoPeople);
+        if (aboard > 1e-6 && !Unload(sim, f, at, ships, Math.Min(aboard, Math.Max(0, Cap(at) - at.PopK)))) return;
+        f.PeopleRun = null;
+        foreach (var s in ships) s.CargoPeople = 0; // the few it has no room for find homes elsewhere
+        if (takeApart) TakeApart(sim, f, at, ships);
+        Autonomy.Report(sim, f, aboard > 1e-6
+            ? $"The settlers of {f.Name} are back on {at.Name}" + (takeApart ? ", and their ship is taken apart there" : "")
+            : $"{f.Name} is back at {at.Name}" + (takeApart ? " and is taken apart there" : ""), NoteKind.Supply);
+    }
+
+    /// <summary>Lands people. False if they can't: a free world under enemy guns.</summary>
+    private static bool Unload(Simulation sim, Fleet f, Body to, List<Ship> ships, double amount)
     {
         var w = sim.World;
         if (to.Owner == null)
         {
-            if (w.Fleets.Any(o => o.Side != f.Side && Economy.InOrbitAt(o, to) && Combat.Armed(w, o))) return; // can't land under enemy guns
+            if (w.Fleets.Any(o => o.Side != f.Side && Economy.InOrbitAt(o, to) && Combat.Armed(w, o))) return false;
             to.Owner = f.Side;
             to.Happiness = to.PopK > 0 ? to.Happiness : D.HappinessStart;
             to.OwnShare = to.PopK > 0 ? to.OwnShare : 1;
@@ -1101,6 +1175,7 @@ public static class Planets
         // Settlers bring food for their first weeks, so a new world has time before its first food run.
         to.FoodStock += landed * D.FoodPerKPerDay * Races.Get(to.PeopleRace).FoodNeed * to.EatTech * D.SettlerFoodDays;
         if (to.PopK > 0) to.Abandoned = false; // people live here again
+        return true;
     }
 
     private static void Fly(Simulation sim, Fleet f, Body body)
@@ -1165,6 +1240,9 @@ public static class Planets
         if (b.Owner == f.Side) return "It is already yours";
         if (Starbases.CoverProblem(w, b, f.Side) is string covered) return covered;
         if (b.PopK <= 0 && b.Owner == null) return "Nobody there to fight: claim or settle it instead";
+        // With three races: a second landing used to make the first attacker's troops vanish without a fight.
+        if (b.LandingSide is Side other && other != f.Side)
+            return $"Troops of {Sides.Them(w, other)} are already fighting for it: wait until that is decided";
         if (w.Fleets.Any(o => o.Side != f.Side && Starbases.Besieging(o, b) && Combat.Armed(w, o))) return "Enemy warships hold orbit here";
         // A held world must first be cut off for a while (its holder gets time to send relief); more troops may
         // join a landing already fighting there.
@@ -1196,9 +1274,16 @@ public static class Planets
         if (!Economy.InOrbitAt(f, b)) return $"Hold orbit at {b.Name} first";
         if (!Economy.Blockaded(w, b)) return "Blockade the shipyard first (armed ships in orbit)";
         if (TroopsAboard(w, f) < SlipwayTroopsK(w, f.Side) - 1e-9) return $"Needs {SlipwayTroopsK(w, f.Side):0.##}k troops aboard";
-        if (!w.Orders.Any(o => o.Side == owner && o.Kind == OrderKind.Ship && o.Paid)) return "No ship on the slipway";
+        if (OnSlipway(w, b) == null) return "No ship on the slipway";
         return null;
     }
+
+    /// <summary>
+    /// The ship being built on this planet's own slipway, if any. Its holder may be building at other planets and on
+    /// stations too: troops landing here can't take those.
+    /// </summary>
+    public static WorkOrder? OnSlipway(World w, Body b) =>
+        w.Orders.Find(o => o.Side == b.Owner && o.Kind == OrderKind.Ship && o.Paid && (o.Berth ?? Yards.Ground) == Yards.Ground && Economy.YardFor(w, o)?.Id == b.Id);
 
     /// <summary>Takes troops off a fleet's troop ships (as many as there are, up to amount); returns how many.</summary>
     public static double TakeTroops(World w, Fleet f, double amount)
@@ -1260,7 +1345,10 @@ public sealed record BuildOnPlanetCommand(Side Side, int BodyId, string Kind, in
     }
 }
 
-/// <summary>Take down a building (to free its tiles and its people), or call off one being built: by piece, or the last of a kind.</summary>
+/// <summary>
+/// Take down a building (to free its tiles and its people; nothing comes back), or call off one being built (its Industry
+/// and materials come back): by piece, or the last of a kind.
+/// </summary>
 public sealed record DemolishCommand(Side Side, int BodyId, string Kind, int? PieceId = null) : GameCommand
 {
     /// <summary>A home order: at once, even while paused, so calling off a queued building is immediate.</summary>
@@ -1277,7 +1365,15 @@ public sealed record DemolishCommand(Side Side, int BodyId, string Kind, int? Pi
         }
         b.Pieces.Remove(piece);
         Colonies.SyncBuildings(b);
-        sim.Log.Info("planets", $"{Side} takes down a {Kind} at {b.Name}", new { side = Side.ToString(), BodyId, Kind, Source });
+        // Called off before it was finished: what went into it comes back (one that stands is only taken down).
+        var calledOff = !piece.Built && !piece.Waiting;
+        if (calledOff && Planets.BuildingKind(piece.Kind) is BuildingData data)
+        {
+            Budget.Refund(world, Side, Pot.Buildings, data.Cost);
+            Economy.Of(world, Side).Totals.IndustrySpent -= data.Cost;
+            Economy.ReturnMaterials(world, b, data.Materials?.ToDictionary(m => m.Key, m => m.Value - (piece.MaterialsLeft?.GetValueOrDefault(m.Key) ?? 0)));
+        }
+        sim.Log.Info("planets", $"{Side} {(piece.Built ? "takes down" : "calls off")} {Wording.A(Kind)} at {b.Name}", new { side = Side.ToString(), BodyId, Kind, refunded = calledOff, Source });
     }
 }
 
@@ -1390,7 +1486,7 @@ public sealed record BoardSlipwayCommand(int FleetId) : GameCommand, IFleetComma
             return;
         }
         var owner = b.Owner!.Value;
-        var order = world.Orders.First(o => o.Side == owner && o.Kind == OrderKind.Ship && o.Paid);
+        var order = Planets.OnSlipway(world, b)!;
         world.Orders.Remove(order);
         Planets.TakeTroops(world, f, Planets.SlipwayTroopsK(world, f.Side));
         var ship = Economy.NewShip(world, f.Side, order.Key);

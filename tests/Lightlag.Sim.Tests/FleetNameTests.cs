@@ -218,7 +218,7 @@ public class FleetNameTests
         var carrier = w.FleetOf(flagship)!;
         Assert.NotEqual(home.Id, carrier.Id);
         Assert.Equal(FleetNames.FlagshipKind, carrier.Name);
-        Assert.NotEqual(FleetNames.KindOf(home.Name), FleetNames.FlagshipKind);
+        Assert.NotEqual(FleetNames.FlagshipKind, FleetNames.KindOf(home.Name));
         var names = w.Fleets.Where(f => f.Side == Side.Player).Select(f => f.Name).ToList();
         Assert.Equal(names.Count, names.Distinct().Count());
     }

@@ -63,6 +63,7 @@ public class PlaytestScreenTests
         var enemy = Fleets.Create(w, Side.Rival, foes, at + new Vec2(2, 0));
         foreach (var s in foes) s.Position = enemy.Position + s.FormationOffset;
         Assert.True(Fleets.Unarmed(ships[2]));
+        Sensors.Reveal(w, Side.Player, enemy); // an attack on a fleet nobody has seen is refused, and leaves the fleet together
 
         sim.Issue(new SetLeaveSupportCommand(f.Id, true));
         sim.Issue(new PlanFlightCommand(f.Id, new FlightRequest(null, enemy.Position, 1.0, ArrivalStyle.Brake, HoldStyle.Drift, w.Tick, TargetFleetId: enemy.Id, Chase: ChaseMode.GunRange)));

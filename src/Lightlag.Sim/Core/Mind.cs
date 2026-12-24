@@ -930,12 +930,35 @@ public static class Mind
         /// The fleet with the flagship stays out of relief runs and strafes under light lag: always when it holds every
         /// ship that could take command (decapitation would end the game), and otherwise unless the personality is bold.
         /// </summary>
-        private bool KeepFlagshipOut(Fleet f)
+        private bool KeepFlagshipOut(Fleet f) => HasFlagship(f) && (OnlyCommand(f) || _p.FlagshipBoldness < BoldFlagship);
+
+        private bool HasFlagship(Fleet f) => _w.Light.On && Economy.Of(_w, _side).FlagshipId is int flag && _w.FindShip(flag)?.FleetId == f.Id;
+
+        /// <summary>The ships that could take command if the flagship were lost.</summary>
+        private List<Ship> Successors() =>
+            _w.Ships.Where(s => s.Side == _side && Light.CommandCapable(s) && s.Id != Economy.Of(_w, _side).FlagshipId).ToList();
+
+        /// <summary>Under decapitation: this fleet has the flagship and every ship that could follow it, so losing it loses the game.</summary>
+        private bool OnlyCommand(Fleet f) => _w.Light.Decapitation && HasFlagship(f) && Successors().All(s => s.FleetId == f.Id);
+
+        /// <summary>
+        /// The ship of this home fleet that stays behind when a group leaves it: under decapitation one lost battle must not
+        /// take the flagship and everyone who could follow it. The flagship itself, unless this side leads from the front
+        /// (bold) and another destroyer can wait at home instead. Null: nobody has to stay.
+        /// </summary>
+        private Ship? StaysHome(Fleet from, bool bold)
         {
-            if (!_w.Light.On || Economy.Of(_w, _side).FlagshipId is not int flag || _w.FindShip(flag)?.FleetId != f.Id) return false;
-            var commanders = _w.Ships.Where(s => s.Side == _side && Light.CommandCapable(s) && s.Id != flag).ToList();
-            if (_w.Light.Decapitation && commanders.All(s => s.FleetId == f.Id)) return true;
-            return _p.FlagshipBoldness < BoldFlagship;
+            if (!OnlyCommand(from)) return null;
+            var spare = bold ? Successors().OrderBy(WarShip).ThenBy(s => s.Id).FirstOrDefault() : null;
+            return spare ?? _w.FindShip(Economy.Of(_w, _side).FlagshipId!.Value);
+        }
+
+        /// <summary>Power the ready home fleets can send out: all but the home guard's share, and never the ship that has to stay.</summary>
+        private double Free(List<Fleet> pool, double keep)
+        {
+            var total = pool.Sum(War);
+            var stays = pool.Select(f => StaysHome(f, bold: false)).FirstOrDefault(s => s != null);
+            return Math.Min(total * (1 - keep), total - (stays == null ? 0 : WarShip(stays)));
         }
 
         /// <summary>A personality at least this bold may send its flagship's fleet on relief runs (when a successor is safe elsewhere).</summary>
@@ -998,6 +1021,12 @@ public static class Mind
             if (NeedsRefit(f) && !AtHome(f) && !holdForSupplies)
             {
                 GoHome(f, $"low on supplies, armour or missiles ({Supplies(f):P0} supplies, {Combat.ArmourShare(_w, f):P0} armour)");
+                return;
+            }
+            // The last ship that could follow its flagship was lost (or never got away from it): out of danger, home.
+            if (job != null && OnlyCommand(f) && !AtHome(f))
+            {
+                GoHome(f, "it carries the flagship, and no other ship is left to take command");
                 return;
             }
             if (job == null || job.Kind == JobKind.Guard || Slip()) return;
@@ -1300,7 +1329,7 @@ public static class Mind
             var hub = open.OrderBy(h => open.Sum(b => Value(b) * Vec2.Distance(h.Position, b.Position)) / Value(h)).ThenBy(h => h.Id).First();
             var poolPower = pool.Sum(f => War(f));
             var power = Math.Max(2 * A.EnemyShipValue, poolPower * GuardPoolShare);
-            if (poolPower * (1 - _p.GuardShare) < power) return; // not enough to spare yet
+            if (Free(pool, _p.GuardShare) < power) return; // not enough to spare yet
             var group = TakeFromPool(power, $"guard the colonies around {hub.Name}", minShips: 2);
             if (group == null) return;
             Send(group, hub, JobKind.Guard, 0.6, Core.Stance.Engage, $"stationed at {hub.Name} to guard {open.Count} far colonies (relief from home takes too long)");
@@ -1366,6 +1395,9 @@ public static class Mind
                             || j.Kind == JobKind.Claim && (!j.Campaign || f.Flight != null))
                 .Select(f => (Fleet: f, Days: TravelDays(f, b, Burn(f))))
                 .Where(x => x.Days <= Reach(b, daysLeft)).OrderBy(x => x.Days).ToList();
+            // The flagship and its last possible successor don't go to the same fight, not even in two fleets.
+            if (_w.Light.Decapitation && near.Find(x => HasFlagship(x.Fleet)).Fleet is Fleet flagFleet && Successors().All(s => near.Any(x => x.Fleet.Id == s.FleetId)))
+                near.RemoveAll(x => x.Fleet == flagFleet);
             var sent = new List<Fleet>();
             double sum = 0;
             foreach (var (f, _) in near)
@@ -1411,11 +1443,11 @@ public static class Mind
             var guess = seenNearYard + unseen * (freshLook ? A.HomeShareSeen : A.HomeShareUnseen);
             var allIn = _m.Personality == Personality.Turtle;
             var keep = allIn ? 0.15 : _p.GuardShare;
-            var strikePower = poolPower * (1 - keep);
+            var strikePower = Free(pool, keep);
             var want = guess * Want;
             if (strikePower < want || strikePower < 3 * A.EnemyShipValue)
             {
-                if (Gather(poolPower, keep, want, guess)) return false;
+                if (Gather(poolPower, keep, poolPower - Free(pool, 0), want, guess)) return false;
                 if (_w.Day % 5 == 0 && _w.Hour % 24 < ThinkHours(_m.Difficulty))
                     Note($"Not ready to strike {_enemyYard.Name}: {strikePower:0} power free, wants {want:0} ({Want:0.00} x guessed {guess:0})");
                 return false;
@@ -1450,8 +1482,7 @@ public static class Mind
             }
             var pool = Pool().Where(Ready).ToList();
             if (pool.Count == 0) return false;
-            var poolPower = pool.Sum(f => War(f));
-            var free = poolPower * (1 - _p.GuardShare);
+            var free = Free(pool, _p.GuardShare);
             if (free < A.CampaignMinShips * A.EnemyShipValue || pool.Sum(f => f.ShipIds.Count) < A.CampaignMinShips) return false;
             var seenAnywhere = _known.Where(s => _w.Hour - s.Hour <= 5 * 24).Sum(SightingPower);
             var unseen = Math.Max(0, _m.EnemyPowerGuess - seenAnywhere);
@@ -1490,13 +1521,14 @@ public static class Mind
         /// Not enough at home to strike, but enough if the claim groups came back: call home the ones that have
         /// not started claiming yet, and start no new claims for a while.
         /// </summary>
-        private bool Gather(double poolPower, double keep, double want, double guess)
+        private bool Gather(double poolPower, double keep, double stays, double want, double guess)
         {
             if (_w.Hour < _m.GatherUntilHour) { SetGoal("Gather", $"pulling fleets home to strike {_enemyYard!.Name}"); return true; }
             if (Easy) return false; // Easy does not plan that far ahead
             bool Enough(List<Fleet> fleets)
             {
-                var total = (poolPower + fleets.Sum(f => War(f))) * (1 - keep);
+                var all = poolPower + fleets.Sum(f => War(f));
+                var total = Math.Min(all * (1 - keep), all - stays);
                 return fleets.Count > 0 && total >= want && total >= 3 * A.EnemyShipValue;
             }
             var claiming = Mine().Where(f => !AtHome(f) && !Busy(f) && _m.JobOf(f.Id) is { Kind: JobKind.Claim, Campaign: false } j
@@ -1528,7 +1560,7 @@ public static class Mind
                 // About even odds or a little better (raiders hunt keener); a supply convoy needs only an escort's worth.
                 var there = Math.Max(SightingPower(s), EnemyNear(at, A.DangerRadiusAu * _au, 24));
                 var need = there * Math.Max(Want / _p.HuntWeight, Fight * A.HuntOdds);
-                if (Pool().Where(Ready).Sum(f => War(f)) * (1 - _p.GuardShare) < need) continue;
+                if (Free(Pool().Where(Ready).ToList(), _p.GuardShare) < need) continue;
                 var group = TakeFromPool(need, $"hunt {s.Name}", small: SupplyConvoy(s) || P.Raiding >= 0.7);
                 if (group == null) continue;
                 // Burn hard and brake to gun range when there is fuel to spare (chasing it if it moves); else a plain attack run.
@@ -1583,7 +1615,7 @@ public static class Mind
             var mid = (a.Position + b.Position) * 0.5;
             var guard = EnemyNear(mid, A.DangerRadiusAu * _au, 48);
             var need = Math.Max(guard * A.DangerRatio, A.EnemyShipValue);
-            if (Pool().Where(Ready).Sum(f => War(f)) * (1 - _p.GuardShare) < need) return;
+            if (Free(Pool().Where(Ready).ToList(), _p.GuardShare) < need) return;
             var group = TakeFromPool(need, $"ambush on the {a.Name}–{b.Name} lane", small: true);
             if (group == null) return;
             Do(new HuntCommand(group.Id, a.Id, b.Id));
@@ -1620,7 +1652,7 @@ public static class Mind
                 if (p.OpenHour - _w.Hour > trip + 72) continue;
                 var guard = EnemyNear(p.At, A.DangerRadiusAu * _au, 5 * 24);
                 var need = Math.Max(guard * A.DangerRatio, A.EnemyShipValue * 2);
-                if (pool.Sum(f => War(f)) * (1 - _p.GuardShare) < need) continue;
+                if (Free(pool, _p.GuardShare) < need) continue;
                 var group = TakeFromPool(need, $"go for the {p.Name.ToLowerInvariant()}");
                 if (group == null) continue;
                 if (!Fly(group, new FlightRequest(null, p.At, Burn(group), ArrivalStyle.Brake, HoldStyle.Drift, _w.Tick)))
@@ -1680,7 +1712,7 @@ public static class Mind
                     || _m.Jobs.Any(j => j.Kind == JobKind.Escort && j.FromBodyId == route.FromBodyId && j.BodyId == route.ToBodyId)
                     || _w.FindBody(route.FromBodyId) is not Body a || _w.FindBody(route.ToBodyId) is not Body b) continue;
                 var need = Math.Max(A.EnemyShipValue, EnemyNear((a.Position + b.Position) * 0.5, A.DangerRadiusAu * _au, 10 * 24) * Fight);
-                if (Pool().Where(Ready).Sum(f => War(f)) * (1 - _p.GuardShare) < need) continue;
+                if (Free(Pool().Where(Ready).ToList(), _p.GuardShare) < need) continue;
                 var group = TakeFromPool(need, $"escort on the {a.Name}–{b.Name} run", small: true);
                 if (group == null) continue;
                 Do(new SetRouteCommand(_side, a.Id, b.Id, group.Id, route.ViaBodyId));
@@ -1733,7 +1765,7 @@ public static class Mind
             {
                 if (Slip()) return;
                 var pool = Pool().Where(Ready).ToList();
-                var free = pool.Sum(f => War(f)) - totalPower * _p.GuardShare;
+                var free = Math.Min(pool.Sum(f => War(f)) - totalPower * _p.GuardShare, Free(pool, 0));
                 if (free < A.EnemyShipValue * 0.6 || pool.Sum(f => f.ShipIds.Count) < 2) return;
                 if (_m.Jobs.Count(j => j.Kind == JobKind.Claim && !j.Campaign) >= _p.ClaimGroups) return;
                 Body? best = null;
@@ -1759,8 +1791,9 @@ public static class Mind
         {
             danger = EnemyNear(b.Position, 0.1 * _au, 10 * 24);
             if (b.Owner == _side || b.Shipyard || b.ClaimSide == _side) return 0;
-            // Empty worlds are not taken by holding orbit: they are settled (Settle) or, for gas giants, skimmed.
-            if (b.Owner == null) return 0;
+            // Empty worlds are not taken by holding orbit: they are settled (Settle) or, for gas giants, skimmed. One with
+            // people of its own (the "people everywhere" start) is won over that way.
+            if (b.Owner == null && b.PopK <= 0) return 0;
             if (Contact.Spared(_w, _m, b)) return 0;
             if (_m.Jobs.Any(j => j.BodyId == b.Id)) return 0;
             if (b.Owner == _enemy) danger = Math.Max(danger, A.EnemyShipValue);
@@ -1797,7 +1830,7 @@ public static class Mind
         /// <summary>Sends a claim group that just took a planet on to the best planet near it. False if there is none.</summary>
         private bool ChainClaim(Fleet f, Body from)
         {
-            if (Easy || Busy(f) || NeedsRefit(f) || Supplies(f) < 0.5 || _w.Hour < _m.GatherUntilHour) return false;
+            if (Easy || Busy(f) || NeedsRefit(f) || Supplies(f) < 0.5 || _w.Hour < _m.GatherUntilHour || OnlyCommand(f)) return false;
             var power = War(f);
             Body? best = null;
             double bestScore = 0;
@@ -1836,6 +1869,9 @@ public static class Mind
             if (fed > 0 && freighters < 1 + fed / 3 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
             if (!Easy && tankers == 0 && warships >= 4 && Economy.CanQueue(_w, _side, OrderKind.Ship, "tanker") == null) return "tanker";
             if (!Easy && colonies >= 2 && freighters < 1 + colonies / 2 + _p.ExtraFreighters && warships >= 4 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
+            // Under decapitation a second destroyer comes early: without one the flagship can never leave home.
+            if (!Easy && _w.Light is { On: true, Decapitation: true } && warships >= 3 && Successors().Count == 0
+                && !orders.Any(o => o.Kind == OrderKind.Ship && o.Key == "missile-destroyer")) return "missile-destroyer";
             if (!Easy && _rng.Chance(0.25 * _m.Lean.BigShips) && Economy.CanQueue(_w, _side, OrderKind.Ship, "cruiser") == null) return "cruiser";
             if (!Easy && _rng.Chance(0.15 * _m.Lean.Escorts) && Economy.CanQueue(_w, _side, OrderKind.Ship, "escort") == null) return "escort";
             var frigateShare = Easy ? 0.6 : Math.Clamp(_p.FrigateShare - _m.Lean.Missiles, 0.1, 0.9);
@@ -1852,7 +1888,7 @@ public static class Mind
                 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null)
             {
                 Do(new QueueOrderCommand(_side, OrderKind.Ship, hauler, Front: true));
-                Note($"Puts a {GameData.ShipClass(hauler).Name.ToLowerInvariant()} first in the queue: its colonies need food shipped in");
+                Note($"Puts {Wording.A(GameData.ShipClass(hauler).Name.ToLowerInvariant())} first in the queue: its colonies need food shipped in");
                 orders = _w.Orders.Where(o => o.Side == _side).ToList();
             }
             if (orders.Count(o => o.Kind == OrderKind.Ship) < 2)
@@ -1861,9 +1897,9 @@ public static class Mind
                 if (Economy.CanQueue(_w, _side, OrderKind.Ship, cls) == null)
                     Do(new QueueOrderCommand(_side, OrderKind.Ship, cls));
             }
-            // Keep every ready team busy: one idea queued per team.
+            // Keep every ready team busy: one idea it can work on queued per team.
             var teams = Economy.Of(_w, _side).Teams;
-            if (orders.Count(o => o.Kind == OrderKind.Research) < Math.Max(1, teams.Count(t => Research.Ready(_w, t))))
+            if (orders.Count(o => o.Kind == OrderKind.Research && Research.WaitsFor(_w, o) == null) < Math.Max(1, teams.Count(t => Research.Ready(_w, t))))
                 PickResearch();
             if (!Easy) Stations(orders);
             if (!Easy) SecondYard();
@@ -2033,7 +2069,7 @@ public static class Mind
                 if (budget < data.Cost) { Budget.Want(_w, _side, Pot.Buildings, data.Cost); continue; }
                 if (Planets.CanBuild(_w, _side, b.Id, kind, x, y) != null) continue;
                 Do(new BuildOnPlanetCommand(_side, b.Id, kind, x, y));
-                Note($"Builds a {data.Name.ToLowerInvariant()} at {b.Name}");
+                Note($"Builds {Wording.A(data.Name.ToLowerInvariant())} at {b.Name}");
                 if (!urgent) _m.NextBuildHour = _w.Hour + (Easy ? 30 : _p.BuildEveryDays) * 24;
                 return;
             }
@@ -2287,7 +2323,7 @@ public static class Mind
                     if (spare < cls.Cost * 1.5) { Budget.Want(_w, _side, Pot.Stations, cls.Cost * 1.5); continue; }
                     if (Starbases.CanBuild(_w, _side, b.Id, tier.ClassId) != null) continue;
                     Do(new BuildStarbaseCommand(_side, b.Id, tier.ClassId));
-                    Note($"Builds a {cls.Name.ToLowerInvariant()} over {b.Name}");
+                    Note($"Builds {Wording.A(cls.Name.ToLowerInvariant())} over {b.Name}");
                     return true;
                 }
                 if (st.Refit != null || !Starbases.Working(_w, st) || Starbases.NextTier(st) is not StationTier up || up.Tier > cap) continue;
@@ -2297,7 +2333,7 @@ public static class Mind
                 if (spare < Starbases.UpgradeCost(st, up.ClassId) * want) { Budget.Want(_w, _side, Pot.Stations, Starbases.UpgradeCost(st, up.ClassId) * want); continue; }
                 if (Starbases.CanRefit(_w, _side, st, up.ClassId, design) != null) continue;
                 Do(new RefitStarbaseCommand(_side, st.Id, up.ClassId, design));
-                Note($"Upgrades the station over {b.Name} to a {GameData.ShipClass(up.ClassId).Name.ToLowerInvariant()}");
+                Note($"Upgrades the station over {b.Name} to {Wording.A(GameData.ShipClass(up.ClassId).Name.ToLowerInvariant())}");
                 return true;
             }
             return false;
@@ -2317,7 +2353,7 @@ public static class Mind
                 if (Economy.HasStation(_w, _side, home.Id, kind)) break;
                 if (Economy.CanBuildStation(_w, _side, home.Id, kind) != null) continue;
                 Do(new BuildStationCommand(_side, home.Id, kind));
-                Note($"Builds a {lift.Name.ToLowerInvariant()} at {home.Name}: cheaper lift to orbit");
+                Note($"Builds {Wording.A(lift.Name.ToLowerInvariant())} at {home.Name}: cheaper lift to orbit");
                 return true;
             }
             if (Economy.StationKind(Sails.LaserStation) is StationData laser && spare >= laser.Cost * 1.5
@@ -2357,11 +2393,13 @@ public static class Mind
             if (from == null) return null;
             // Under light lag the flagship stays at home unless every ship is needed, or the personality
             // is bold enough to lead from the front this time (its flag bridge makes the group fight better).
-            var flag = _w.Light.On && !_rng.Chance(_p.FlagshipBoldness) ? Economy.Of(_w, _side).FlagshipId : null;
+            var bold = _w.Light.On && _rng.Chance(_p.FlagshipBoldness);
+            var flag = _w.Light.On && !bold ? Economy.Of(_w, _side).FlagshipId : null;
+            var stays = StaysHome(from, bold);
             // Under decapitation a spare destroyer goes out with groups, so one blow can't take both.
             var spareFirst = _w.Light.Decapitation && Economy.Of(_w, _side).FlagshipId is int f0 && _w.FindShip(f0)?.FleetId == from.Id
                              && _w.ShipsOf(from).Count(Light.CommandCapable) >= 2;
-            var ships = _w.ShipsOf(from).OrderBy(s => s.Id == flag ? 1 : 0)
+            var ships = _w.ShipsOf(from).Where(s => s != stays).OrderBy(s => s.Id == flag ? 1 : 0)
                 .ThenBy(s => spareFirst && Light.CommandCapable(s) && s.Id != Economy.Of(_w, _side).FlagshipId ? 0 : 1)
                 .ThenBy(s => small ? (Planner.Warship(s) ? 0 : 1) : 0)
                 .ThenBy(s => small ? WarShip(s) : -WarShip(s)).ThenByDescending(s => small ? s.MaxSpeed : 0).ToList();
@@ -2377,7 +2415,7 @@ public static class Mind
                 sum += WarShip(s);
             }
             if (sum < power * 0.999 || picked.Count < minShips) return null;
-            if (picked.Count == ships.Count)
+            if (picked.Count == from.ShipIds.Count)
             {
                 _m.Jobs.RemoveAll(j => j.FleetId == from.Id);
                 return from;

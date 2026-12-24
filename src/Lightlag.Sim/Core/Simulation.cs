@@ -19,6 +19,7 @@ public sealed class Simulation
 
     private Simulation(World world, SimRandom rng, GameLog log, BuildInfo build, ReplayFile replay)
     {
+        Wording.UseOneCulture();
         World = world;
         Rng = rng;
         Log = log;
@@ -458,7 +459,7 @@ public sealed class Simulation
                 if (f.OrbitAngle >= Math.PI * 2) f.OrbitAngle -= Math.PI * 2;
                 f.Position = FlightPlanner.PredictBody(World, body, t1) + new Vec2(DetMath.Cos(f.OrbitAngle), DetMath.Sin(f.OrbitAngle)) * f.OrbitRadius;
                 f.Velocity = Vec2.Zero;
-                if ((body.Owner == f.Side || World.Starbases.Count > 0 && Starbases.WorkingAt(World, body.Id, f.Side) != null) && World.ActiveBattle == null)
+                if ((body.Owner == f.Side || World.Starbases.Count > 0 && Starbases.WorkingAt(World, body.Id, f.Side) != null) && !Combat.InFight(World, f))
                 {
                     // Any planet you hold refuels; only the shipyard, dry docks and station repair bays repair and rearm.
                     // A station of yours over a planet you do not hold (one you took) serves from its own store.
@@ -532,6 +533,7 @@ public sealed class Simulation
             }
             Fleets.Absorb(World, into, f);
             Log.Info("fleet", $"{f.Name} joins {into.Name}", new { fleetId = f.Id, intoFleetId = into.Id });
+            if (f.Helper) BattleRules.HelperArrives(this, into);
         }
     }
 

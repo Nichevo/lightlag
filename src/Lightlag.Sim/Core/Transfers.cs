@@ -129,6 +129,7 @@ public static class Transfers
             return null;
         }
         Fleet going;
+        var course = from.Flight;
         if (ids.Count == from.ShipIds.Count)
             going = from;
         else
@@ -145,7 +146,11 @@ public static class Transfers
         if (problem != null && Speed(w, going) < 1 && Fleets.FlyToJoin(w, going, to, 1.0) == null) problem = null;
         if (problem != null)
         {
-            if (going != from) Fleets.Absorb(w, from, going);
+            if (going != from)
+            {
+                Fleets.Absorb(w, from, going);
+                from.Flight = course;
+            }
             return problem;
         }
         Rosters(from, to, ids);

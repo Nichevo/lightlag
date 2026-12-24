@@ -69,6 +69,7 @@ public static class Autonomy
         if (command is not IFleetCommand fc || command.Source.StartsWith("ai:", StringComparison.Ordinal) || command.Source == "auto") return;
         if (sim.World.FindFleet(fc.FleetId) is not Fleet f) return;
         f.LastOrderHour = sim.World.Hour;
+        if (f.Resupplying && command is PlanFlightCommand or StopFleetCommand or SetHoldCommand or GatherFleetsCommand or SendAheadCommand) f.RefillHeldHour = sim.World.Hour;
         if (f.AnsweringCallId != null && command is PlanFlightCommand or StopFleetCommand or SetHoldCommand or GatherFleetsCommand or SendAheadCommand or SetMissionCommand or SetZoneFleetCommand or HuntCommand)
         {
             sim.Log.Info("fleet", "Off its call for help: new orders", new { fleetId = f.Id, callId = f.AnsweringCallId });
@@ -95,8 +96,14 @@ public static class Autonomy
         return delay > 0;
     }
 
-    /// <summary>The fleet's own judgement of an enemy's strength, from the sighting alone.</summary>
-    public static double PowerOf(Sighting s) => s.Ships * GameData.Ai.EnemyShipValue;
+    /// <summary>
+    /// An enemy's strength judged from the sighting alone: by the ships' classes once they have been made out (unarmed ones
+    /// count for next to nothing), else by how many there are.
+    /// </summary>
+    public static double PowerOf(Sighting s) =>
+        s.Ships > 0 && s.Classes.Count >= s.Ships
+            ? s.Classes.Sum(c => GameData.ShipClasses.TryGetValue(c, out var k) ? (k.Railguns == 0 && k.Missiles == 0 ? 0.1 : 1) * k.Cost : GameData.Ai.EnemyShipValue)
+            : s.Ships * GameData.Ai.EnemyShipValue;
 
     // ---- Own choices -----------------------------------------------------------------------
 
@@ -120,7 +127,7 @@ public static class Autonomy
             if (eta is not double hours || hours > ThreatHours) continue;
             if (f.Autonomy == AutonomyLevel.Sensible && hours > 2 * delay + 1) continue;
             if (Combat.GoingHome(w, f)) return false;
-            Combat.Retreat(sim, f, $"runs from {s.Name} and heads home");
+            if (!Combat.Retreat(sim, f, $"runs from {s.Name} and heads home")) return true;
             Report(sim, f, $"{f.Name} saw {s.Name} ({s.Ships} ships) coming"
                 + (hours > 0 ? $", about {hours:0} h out" : " close by") + $"; outgunned about {PowerOf(s) / Math.Max(1e-9, own):0.#} to 1 and out of touch with command, "
                 + $"it is heading home ({f.Autonomy} standing orders: set Strict to stop this).");
@@ -150,6 +157,7 @@ public static class Autonomy
     {
         var w = sim.World;
         if (f.Mission is Mission.None or Mission.Ambush or Mission.Hunt) return; // zones are held by Lanes
+        if (Supply.Stranded(f)) return; // no fuel to go anywhere: Supply looks for a way home
         if (f.Mission == Mission.Escort) { Escort(sim, f); return; }
         if (!Idle(f)) return;
 
@@ -161,6 +169,7 @@ public static class Autonomy
             if (!atHome && (Combat.ArmourShare(w, f) < 0.6 || Combat.SupplyShare(w, f) < 0.35))
             {
                 if (Fly(sim, f, home, 0.6)) Report(sim, f, $"{f.Name} is worn down and goes home to refit before carrying on ({f.Mission}).");
+                else if (w.Loop) Supply.GoRefill(sim, f); // too little fuel for that: the slow coast to the nearest planet, or it says it is stranded
                 return;
             }
             if (atHome && f.MissionBodyId != home.Id && (Combat.ArmourShare(w, f) < 0.9 || Combat.SupplyShare(w, f) < 0.7)) return;

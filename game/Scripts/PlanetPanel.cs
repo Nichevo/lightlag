@@ -185,13 +185,17 @@ public partial class PlanetPanel : PanelContainer
         _bodyId = b.Id;
         var owner = b.Owner;
         var mine = owner == Side.Player;
+        // A rival's world tells you little until one of yours is near enough to look (the Planets list and side list agree).
+        var (view, look) = _screen.RevealAll ? (PlanetView.Full, null) : Intel.Know(w, Side.Player, b);
+        var full = view == PlanetView.Full;
         _title.Text = $"{b.Name} · {Format.Title(b.Kind.ToString().ToLowerInvariant())}, {b.Type}" + (b.Home ? " · home world" : "");
         _title.AddThemeColorOverride("font_color", mine ? Ui.Player : owner is Side.Rival or Side.Third ? Ui.Rival : Ui.Text);
         var lines = new List<string>();
         lines.Add(owner switch
         {
             Side.Player => "Yours" + (b.Shipyard ? $" · shipyard, armour {b.ShipyardArmour / GameData.Economy.Shipyard.Armour:P0}" : ""),
-            Side.Rival or Side.Third => (Sides.Three(w) ? $"Held by {Races.Of(w, owner.Value).Name}" : "Held by the rival") + (b.Shipyard ? $" · shipyard, armour {b.ShipyardArmour / GameData.Economy.Shipyard.Armour:P0}" : ""),
+            Side.Rival or Side.Third => (Sides.Three(w) ? $"Held by {Races.Of(w, owner.Value).Name}" : "Held by the rival")
+                + (b.Shipyard ? " · shipyard" + (full ? $", armour {b.ShipyardArmour / GameData.Economy.Shipyard.Armour:P0}" : "") : ""),
             _ => b.PopK > 0 ? "Independent: hold orbit to win it over" : "Nobody's",
         });
         var cap = Planets.Cap(b);
@@ -202,12 +206,20 @@ public partial class PlanetPanel : PanelContainer
             lines.Add("ABANDONED: its hungry people left. It makes nothing until settlers land" + (mine ? " (settle it from here)" : ""));
         else if (b.PopK <= 0)
             lines.Add($"Empty: room for {cap:0}k people. " + (mine ? "It makes nothing until settlers land" : "Settle it from here (a settler ship is built at your shipyard)"));
+        else if (!full)
+            lines.Add($"People: {Intel.RoughPeople(b.PopK)}" + (w.Rules.Happiness ? $", {Intel.MoodText(w, Side.Player, b)}" : ""));
         else
         {
             var growth = b.Hungry ? (b.LeavingK > 0 ? "shrinking: HUNGRY, people leaving" : "shrinking: HUNGRY") : b.PopK >= cap * 0.99 ? "full" : "growing";
             lines.Add($"People: {b.PopK:0.#}k of {cap:0}k ({growth})" + (b.OwnShare < 0.995 && owner != null ? $" · {b.OwnShare:P0} are the holder's own" : ""));
         }
-        if (b.PopK > 0 && owner != null)
+        if (!full)
+        {
+            if (look != null)
+                lines.Add($"Last looked at {Format.Hours(w.Hour - look.Hour)} ago: {look.PopK:0.#}k people, Industry {look.Industry:0.#} a day, {look.Buildings} building{(look.Buildings == 1 ? "" : "s")}");
+            lines.Add($"To see its {(b.PopK > 0 ? "food, mood, " : "")}Industry and buildings{(look != null ? " as they are now" : "")}, bring a ship within {Intel.PlanetLookMm / Physics.MmPerAu:0.#} AU");
+        }
+        else if (b.PopK > 0 && owner != null)
         {
             if (w.Rules.Happiness)
             {
@@ -235,12 +247,15 @@ public partial class PlanetPanel : PanelContainer
             lines.Add(b.Surveyed[(int)Side.Player] ? "Surveyed by you"
                 : b.SurveyHours[(int)Side.Player] > 0 ? $"SURVEY under way: {Math.Max(0, Research.T.SurveyHours - b.SurveyHours[(int)Side.Player]):0} h left in orbit"
                 : $"NOT SURVEYED: a ship must hold orbit here {Research.T.SurveyHours:0} h before settlers can go (your scout does this by itself, or use Survey)");
-        if (b.Buildings.Count > 0 || b.Building != null || (mine && b.PopK > 0))
+        if (full && (b.Buildings.Count > 0 || b.Building != null || (mine && b.PopK > 0)))
         {
             var built = b.Buildings.GroupBy(x => x).Select(g => $"{Planets.BuildingKind(g.Key)?.Name ?? g.Key} ×{g.Count()}");
             var line = "Buildings: " + (b.Buildings.Count > 0 ? string.Join(", ", built) : "none");
-            if (b.Building != null) line += $" · building a {Planets.BuildingKind(b.Building)?.Name.ToLowerInvariant()}, {b.BuildingHoursLeft / 24:0.#} days left";
+            if (b.Building != null) line += $" · building {Wording.A(Planets.BuildingKind(b.Building)?.Name.ToLowerInvariant() ?? b.Building)}" + (mine ? $", {b.BuildingHoursLeft / 24:0.#} days left" : "");
             lines.Add(line);
+        }
+        if (mine)
+        {
             // Say plainly which buildings can't start or go on, and what they need.
             var stuck = Colonies.HeldUp(w, b);
             if (stuck.Count > 0) lines.Add("WAITING: " + string.Join(" · ", stuck.Select(x => $"{x.Name} ({x.Why})")));
@@ -257,7 +272,9 @@ public partial class PlanetPanel : PanelContainer
             var held = Colonies.Goods.Where(g => Colonies.Held(b, g.Id) >= 0.5).Select(g => $"{g.Short} {Colonies.Held(b, g.Id):0}");
             lines.Add("Goods: " + (held.Any() ? string.Join(" · ", held) : "none"));
         }
-        if (b.LandingSide is Side lander)
+        if (b.LandingSide is Side other && other != Side.Player && !full)
+            lines.Add($"GROUND FIGHT: {Races.Of(w, other).Name} troops are on the ground");
+        else if (b.LandingSide is Side lander)
             lines.Add($"GROUND FIGHT: {(lander == Side.Player ? "your" : "rival")} troops {b.LandingTroops:0.##}k against a garrison of {b.Garrison:0.##}k"
                       + (b.Front is GroundFront front ? $" · {Ground.PlanName(front.Plan)}, {WarTab.Taken(b, front):P0} of the ground taken"
                                                          + (Ground.DaysLeft(w, b) is double left ? $", about {left:0.#} days left" : "") : ""));

@@ -26,18 +26,18 @@
       "blurb": "Insect collective that digs deep",
       "style": "Wide and stubborn: many people, grown ships, dig in and swarm. Very hard to siege out.",
       "pros": [
-        "People grow 40% faster",
-        "Ships are grown from biomass: 30% fewer alloys and electronics",
-        "Grown hulls heal 3% a day while fed, even in battle",
-        "Drone crews take 40% fewer people and strain less",
-        "Swarm boarding: boarding parties fight 60% harder",
-        "Dug in: buildings take twice the bombing; defenders lose 25% less in ground wars"
+        "People grow 40 % faster",
+        "Ships are grown from biomass: 30 % fewer alloys and electronics",
+        "Grown hulls heal 3 % a day while fed, even in battle",
+        "Drone crews take 40 % fewer people and strain less",
+        "Swarm boarding: boarding parties fight 60 % harder",
+        "Dug in: buildings take twice the bombing; defenders lose 25 % less in ground wars"
       ],
       "cons": [
-        "Eats 50% more food, and every ship takes food from the yard",
+        "Eats 50 % more food, and every ship takes food from the yard",
         "A starving Hive grows no ships",
         "Drone crews are bred Trained and never become veterans",
-        "Sensors see 15% less far; sensor and signals ideas take 40% longer",
+        "Sensors see 15 % less far; sensor and signals ideas take 40 % longer",
         "Buildings take half again as long to dig"
       ],
       "foodNeed": 1.5,
@@ -68,15 +68,15 @@
         "Every ship is AI-run: no food, no crews, no strain, no people taken for crews",
         "Its people eat nothing: no farms needed, no hunger, no starving sieges",
         "Airless rock holds twice the people, with no habitat water",
-        "Precise fire control: railguns and lances hit 15% more often",
-        "Turns minerals into Industry 30% faster"
+        "Precise fire control: railguns and lances hit 15 % more often",
+        "Turns minerals into Industry 30 % faster"
       ],
       "cons": [
-        "Buildings draw 40% more power; people only grow while the grid keeps up",
-        "Open to cyber attack: its missiles are 60% easier to hijack and jam, and cyber boarding beats its ships more easily",
+        "Buildings draw 40 % more power; people only grow while the grid keeps up",
+        "Open to cyber attack: its missiles are 60 % easier to hijack and jam, and cyber boarding beats its ships more easily",
         "Cannot capture people: planets it takes lose their population, and it takes no prisoners",
         "Machine code, not speech: rivals can't learn its language by listening alone",
-        "Grows 20% slower"
+        "Grows 20 % slower"
       ],
       "colour": "b49aff",
       "foodNeed": 0,

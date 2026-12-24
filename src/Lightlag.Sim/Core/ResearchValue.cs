@@ -165,7 +165,7 @@ public static class ResearchValue
     }
 
     /// <summary>
-    /// Score of every idea the side can queue now, best first: value (plus part of the best idea it opens)
+    /// Score of every idea a team could start on now (all it needs is done), best first: value (plus part of the best idea it opens)
     /// over the time it would take its quickest team, with counters to what the enemy fields, sparks and
     /// ideas for short materials raised.
     /// </summary>
@@ -173,7 +173,7 @@ public static class ResearchValue
     {
         var state = Economy.Of(w, side);
         var open = (only ?? GameData.Economy.Research.Select(r => r.Id))
-            .Where(id => GameData.ResearchById.ContainsKey(id) && Economy.CanQueue(w, side, OrderKind.Research, id) == null && (w.Light.On || !Tech.LagOnly(id)))
+            .Where(id => GameData.ResearchById.ContainsKey(id) && Economy.CanQueue(w, side, OrderKind.Research, id) == null && Research.Open(w, side, id) && (w.Light.On || !Tech.LagOnly(id)))
             .Distinct().ToList();
         if (open.Count == 0) return new();
         var counters = Intel.Counters(w, side).Select(c => c.Idea).ToHashSet();

@@ -15,6 +15,13 @@ public static class GameTime
 
     public static int DayOf(long tick) => (int)(tick / TicksPerDay);
 
+    /// <summary>
+    /// Does the clock pass a whole multiple of this many hours in the step that ends now? True exactly once per
+    /// multiple, whether the step is an hour or ten seconds.
+    /// </summary>
+    public static bool Passes(double now, double every, double stepHours) =>
+        Math.Floor(now / every + 1e-9) > Math.Floor((now - stepHours) / every + 1e-9);
+
     /// <summary>"Day 12, 07:00".</summary>
     public static string Format(long tick) => $"Day {DayOf(tick)}, {tick % TicksPerDay:00}:00";
 

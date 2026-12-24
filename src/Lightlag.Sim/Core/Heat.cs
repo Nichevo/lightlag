@@ -42,7 +42,7 @@ public static class Heat
                                                        * Tech.Factor(w, s.Side, "adaptive-shields");
 
     /// <summary>Is this fleet in the battle being fought (so Auto radiators are in)?</summary>
-    public static bool InBattle(World w, Fleet f) => w.ActiveBattle is Battle b && b.For(f.Side).Fleets.Contains(f.Name);
+    public static bool InBattle(World w, Fleet f) => w.ActiveBattle is Battle b && b.Has(f);
 
     /// <summary>Are this ship's radiators out right now? Auto pulls them in only while the fleet is under fire.</summary>
     public static bool RadiatorsOut(World w, Fleet f, Ship s) =>
@@ -58,13 +58,12 @@ public static class Heat
     /// </summary>
     public static bool UnderFire(World w, Fleet f)
     {
-        if (w.ActiveBattle is not Battle b || !b.For(f.Side).Fleets.Contains(f.Name)) return false;
+        if (w.ActiveBattle is not Battle b || !b.Has(f)) return false;
         foreach (var m in w.Missiles)
             if (m.Side != f.Side && w.FindShip(m.TargetShipId) is Ship t && t.FleetId == f.Id) return true;
-        var foes = b.Foes(f.Side).Fleets;
         foreach (var e in w.Fleets)
         {
-            if (e.Side == f.Side || !foes.Contains(e.Name) || e.ShipIds.Count == 0) continue;
+            if (e.Side == f.Side || !b.Has(e) || e.ShipIds.Count == 0) continue;
             var rail = Secrecy.RailRange(w, e);
             var reach = e.LongShots || Combat.AiLongShots(w, e) ? Math.Max(rail, D.LongRangeMm) : rail;
             if (Vec2.Distance(e.Position, f.Position) <= reach * UnderFireMargin) return true;
@@ -203,7 +202,7 @@ public static class Heat
         if (s.HeatSinks <= 0) return;
         s.HeatSinks--;
         s.Heat = Math.Max(0, s.Heat - D.SinkHeat);
-        if (w.ActiveBattle is Battle thrownIn && thrownIn.For(f.Side).Fleets.Contains(f.Name)) thrownIn.For(f.Side).SinksThrown++;
+        if (w.ActiveBattle is Battle thrownIn && thrownIn.Has(f)) thrownIn.For(f.Side).SinksThrown++;
         var fooled = 0;
         foreach (var m in w.Missiles.ToList())
         {

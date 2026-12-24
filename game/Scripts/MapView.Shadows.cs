@@ -71,14 +71,26 @@ public partial class MapView
     {
         var size = Camera.ScreenSize;
         if (r < 8 || at.X + r < 0 || at.Y + r < 0 || at.X - r > size.X || at.Y - r > size.Y) return;
-        var dashes = Math.Clamp((int)(r * Mathf.Tau / 12), 24, 720);
-        for (var i = 0; i < dashes; i += 2)
-        {
-            var a0 = Mathf.Tau * i / dashes;
-            var a1 = Mathf.Tau * (i + 1) / dashes;
-            DrawLine(at + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r, at + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r, color, 1);
-        }
+        DrawDashes(at, r, color, 1, Math.Clamp((int)(r * Mathf.Tau / 12), 24, 720));
         if (label != null) DrawString(_font, at + new Vector2(-40, r + 16), label, HorizontalAlignment.Left, -1, 11, color);
+    }
+
+    private readonly List<Vector2> _dashes = new();
+
+    /// <summary>A circle as dashes, every other one of <paramref name="parts"/>: only those on screen, handed over in one go.</summary>
+    private void DrawDashes(Vector2 at, float r, Color color, float width, int parts)
+    {
+        _dashes.Clear();
+        parts = parts / 2 * 2; // as many gaps as dashes, so the circle closes evenly
+        var view = new Rect2(Vector2.Zero, Camera.ScreenSize).Grow(r * Mathf.Tau / parts + width);
+        for (var i = 0; i < parts; i += 2)
+        {
+            var from = at + Vector2.FromAngle(Mathf.Tau * i / parts) * r;
+            if (!view.HasPoint(from)) continue;
+            _dashes.Add(from);
+            _dashes.Add(at + Vector2.FromAngle(Mathf.Tau * (i + 1) / parts) * r);
+        }
+        if (_dashes.Count > 0) DrawMultiline(_dashes.ToArray(), color, width);
     }
 
     private void WorkOutShadows()

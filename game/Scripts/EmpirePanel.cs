@@ -164,7 +164,7 @@ public partial class EmpirePanel : PanelContainer
                 var id = cls.Id;
                 var days = cls.Cost / GameData.Economy.BuildIndustryPerDay;
                 var b = Ui.SmallButton($"{cls.Name} · {cls.Cost:0} · {days:0.#} d", () => _screen.Queue(OrderKind.Ship, id),
-                    $"Build a {cls.Name}: {cls.Cost:0} Industry"
+                    $"Build {Wording.A(cls.Name)}: {cls.Cost:0} Industry"
                     + (Races.BiomassFor(w, Side.Player, cls.Cost) is var bio && bio > 0 ? $" and {bio:0.#} biomass (food)" : "")
                     + $", {days:0.#} days. {cls.Role}");
                 b.CustomMinimumSize = new Vector2(250, 26);
@@ -316,7 +316,7 @@ public partial class EmpirePanel : PanelContainer
             down.CustomMinimumSize = new Vector2(30, 26);
             row.AddChild(down);
         }
-        var cancel = Ui.SmallButton("✕", () => _screen.CancelOrder(id), "Cancel (a started order gives its Industry back)");
+        var cancel = Ui.SmallButton("✕", () => _screen.CancelOrder(id), "Cancel (a started order gives its Industry and materials back)");
         cancel.CustomMinimumSize = new Vector2(32, 26);
         row.AddChild(cancel);
     }

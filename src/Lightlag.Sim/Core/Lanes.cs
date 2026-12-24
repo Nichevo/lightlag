@@ -70,6 +70,9 @@ public sealed class Zone
 
     public ZoneHold Hold { get; set; } = ZoneHold.Drift;
     public bool Prey { get; set; } = true;
+
+    /// <summary>Drawn by a Hunt order: it goes once no fleet hunts in it (unless it was reshaped or named since).</summary>
+    public bool OfHunt { get; set; }
     public int Catches { get; set; }
     public double LastWarnHour { get; set; } = -1e9;
 }
@@ -241,6 +244,7 @@ public static class Lanes
         foreach (var z in w.Zones.ToList())
         {
             if (z.FromBodyId is int a && w.FindBody(a) == null || z.ToBodyId is int b && w.FindBody(b) == null) { w.Zones.Remove(z); continue; }
+            if (z.OfHunt && !w.Fleets.Any(f => f.ZoneId == z.Id && f.ShipIds.Count > 0)) { w.Zones.Remove(z); continue; }
             if (z.AnchorBodyId is int pin && w.FindBody(pin) == null) z.AnchorBodyId = null; // its body is gone: it stays where it was
             z.Center = CenterOf(w, z);
         }
@@ -416,7 +420,7 @@ public static class Lanes
         var t = Economy.Of(w, raider.Side).Totals;
         t.AmbushCatches++;
         Choices.Note(w, raider.Side, "raid", $"caught a {what}", "", $"ships {raider.ShipIds.Count}");
-        if (w.ActiveBattle is Battle fight && fight.For(raider.Side).Fleets.Contains(raider.Name)) fight.For(raider.Side).CargoCaught++;
+        if (w.ActiveBattle is Battle fight && fight.Has(raider)) fight.For(raider.Side).CargoCaught++;
         if (raider.ZoneId is int zid && w.Zones.Find(z => z.Id == zid) is Zone zone) zone.Catches++;
         if (cargo != null && w.Bodies.Where(b => b.Owner == raider.Side && b.Board != null).OrderBy(b => Vec2.Distance(b.Position, at)).ThenBy(b => b.Id).FirstOrDefault() is Body store)
         {
@@ -465,7 +469,12 @@ public sealed record CreateZoneCommand(Side Side, ZoneKind Kind, Vec2 Center, do
             z.AnchorBodyId = pin;
             z.AnchorOffset = Lanes.OffsetFrom(pb.Position, pb.ParentId is int p ? world.FindBody(p)?.Position : null, Center);
         }
-        z.Name = $"{Lanes.KindWord(Kind)} zone {world.Zones.Count(o => o.Side == Side) + 1}";
+        // The first number not in use: with one per zone held now, a new zone could take the name of an old one.
+        for (var n = 1; ; n++)
+        {
+            z.Name = $"{Lanes.KindWord(Kind)} zone {n}";
+            if (!world.Zones.Any(o => o.Side == Side && o.Name.EndsWith($" zone {n}", StringComparison.Ordinal))) break;
+        }
         world.Zones.Add(z);
         Choices.Note(world, Side, "zone", Kind.ToString().ToLowerInvariant());
         sim.Log.Info("lanes", $"{Side} draws {z.Name}", new { side = Side.ToString(), zone = z.Id, Kind, Center, RadiusMm, FromBodyId, ToBodyId, anchor = z.AnchorBodyId, Source });
@@ -482,6 +491,7 @@ public sealed record EditZoneCommand(Side Side, int ZoneId, Vec2 Center, double 
     public override void Apply(World world, Simulation sim)
     {
         if (world.Zones.Find(z => z.Id == ZoneId && z.Side == Side) is not Zone z) return;
+        if (Vec2.Distance(Center, z.Center) > 1e-6 || Math.Abs(RadiusMm - z.RadiusMm) > 1e-6 || Kind is ZoneKind other && other != z.Kind) z.OfHunt = false;
         // A pinned zone moved by hand keeps its new place beside its body.
         if (z.AnchorBodyId is int pin && world.FindBody(pin) is Body pb && Vec2.Distance(Center, z.Center) > 1e-6)
             z.AnchorOffset = Lanes.OffsetFrom(pb.Position, pb.ParentId is int p ? world.FindBody(p)?.Position : null, Center);
@@ -533,6 +543,7 @@ public sealed record RenameZoneCommand(Side Side, int ZoneId, string Name) : Gam
         }
         var old = z.Name;
         z.Name = name;
+        z.OfHunt = false;
         sim.Log.Info("lanes", "Zone renamed", new { ZoneId, from = old, to = name, Source });
     }
 }
@@ -582,8 +593,15 @@ public sealed record HuntCommand(int FleetId, int FromBodyId, int ToBodyId) : Ga
     public override void Apply(World world, Simulation sim)
     {
         if (GetFleet(world, sim, FleetId, "Hunt order") is not Fleet f || world.FindBody(FromBodyId) is not Body a || world.FindBody(ToBodyId) is not Body b) return;
-        var length = Vec2.Distance(a.Position, b.Position);
-        new CreateZoneCommand(f.Side, ZoneKind.Raid, (a.Position + b.Position) * 0.5, Math.Clamp(length * 0.25, 100, 1500), a.Id, b.Id, 0.5, ZoneHold.Drift, f.Id) { Source = Source }.Apply(world, sim);
+        // Another fleet hunting on the same run: share its zone.
+        if (world.Zones.Find(z => z.Side == f.Side && z.OfHunt && z.FromBodyId == a.Id && z.ToBodyId == b.Id) is Zone same)
+            new SetZoneFleetCommand(f.Id, same.Id) { Source = Source }.Apply(world, sim);
+        else
+        {
+            var length = Vec2.Distance(a.Position, b.Position);
+            new CreateZoneCommand(f.Side, ZoneKind.Raid, (a.Position + b.Position) * 0.5, Math.Clamp(length * 0.25, 100, 1500), a.Id, b.Id, 0.5, ZoneHold.Drift, f.Id) { Source = Source }.Apply(world, sim);
+            if (world.Zones.Find(z => z.Id == f.ZoneId) is Zone drawn) drawn.OfHunt = true;
+        }
         f.Mission = Mission.Hunt;
     }
 }

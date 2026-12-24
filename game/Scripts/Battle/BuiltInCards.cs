@@ -203,8 +203,8 @@ public partial class ApproachGrid : GridContainer
             var id = int.Parse(key[9..]);
             var t = _together.FirstOrDefault(x => x.Fleet.Id == id);
             if (t.Plan is not { First: FlightRequest a, Second: FlightRequest b2 } || _c.Info == null) return;
-            sim.Issue(new PlanFlightCommand(_c.Lead.Id, a with { DepartTick = sim.World.Tick }));
-            sim.Issue(new PlanFlightCommand(id, b2 with { DepartTick = sim.World.Tick }));
+            _c.Screen.IssueNow(new PlanFlightCommand(_c.Lead.Id, a with { DepartTick = sim.World.Tick }), "closing in together");
+            _c.Screen.IssueNow(new PlanFlightCommand(id, b2 with { DepartTick = sim.World.Tick }), "closing in together");
             Main.Instance.Toast($"{_c.Lead.Name} and {t.Fleet.Name} close in together");
             return;
         }
@@ -696,11 +696,11 @@ public static class BattleText
     public static string? HoldingFire(World w, Fleet f, EngagementInfo e)
     {
         if (w.FindFleet(e.EnemyId) is not Fleet enemy || !e.InSight) return null;
-        if (f.Retreating && enemy.Chase?.TargetFleetId != f.Id)
+        if (Combat.RunningAway(f) && enemy.Chase?.TargetFleetId != f.Id)
             return "HOLDING FIRE: your fleet is pulling back, so it doesn't shoot. Pick an approach to fight again.";
         if (Combat.LetsGo(f, enemy))
             return $"HOLDING FIRE: {e.EnemyName} is pulling back, and Let fleeing go is on (Railguns card). Turn it off to keep firing while it is in reach, or chase it.";
-        if (enemy.Retreating)
+        if (Combat.RunningAway(enemy))
         {
             var reach = Math.Max(Tech.RailRange(w, f.Side), w.ShipsOf(f).Any(s => s.Missiles > 0) ? Heat.LaunchRange(f) : 0);
             var gap = Vec2.Distance(f.Position, enemy.Position);

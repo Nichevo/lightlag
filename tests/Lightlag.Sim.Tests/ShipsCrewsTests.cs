@@ -134,7 +134,7 @@ public class ShipsCrewsTests
         var w = sim.World;
         var food = GameData.ShipClasses.Values.Where(c => c.CargoKind == "food" && c.SlotList.Any(s => s.Type == "U")).OrderBy(c => c.Id, StringComparer.Ordinal).First();
         Assert.Null(Designer.RoleVariant(w, Side.Player, food, Designer.QShip));
-        Learn(sim, Side.Player, GameData.Research(Designer.ConcealedMounts).Needs.Append(Designer.ConcealedMounts).ToArray());
+        Learn(sim, Side.Player, GameData.Research(Designer.ConcealedMounts).Needs!.Append(Designer.ConcealedMounts).ToArray());
         var v = Designer.RoleVariant(w, Side.Player, food, Designer.QShip);
         Assert.NotNull(v);
         Assert.Contains("hidden-gun", v!.Value.Fit);

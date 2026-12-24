@@ -28,7 +28,21 @@ public sealed class PlanetFact
     public int BodyId { get; set; }
     public double PopK { get; set; }
     public double Industry { get; set; }
+    public int Buildings { get; set; }
     public double Hour { get; set; }
+}
+
+/// <summary>How much a side knows of what goes on on a planet (see Intel.Know).</summary>
+public enum PlanetView
+{
+    /// <summary>A rival's world never looked at: who holds it, and roughly how many people.</summary>
+    Rough,
+
+    /// <summary>A rival's world looked at before: its people, Industry and buildings as they were then.</summary>
+    Looked,
+
+    /// <summary>The side's own world, one nobody holds, or a rival's with one of the side's near enough to look now.</summary>
+    Full,
 }
 
 /// <summary>A piece of rival technology seen in use, salvaged or captured.</summary>
@@ -196,6 +210,30 @@ public static class Intel
         var held = Economy.Claimable(w).Where(b => b.Owner == rival).ToList();
         return (held.Count, held.Sum(b => b.Industry));
     }
+
+    /// <summary>
+    /// How much a side knows of a planet, and its last look. Every screen that shows a planet's inside asks this,
+    /// so no list or panel gives away what another hides.
+    /// </summary>
+    public static (PlanetView View, PlanetFact? Look) Know(World w, Side side, Body b)
+    {
+        if (b.Owner is not Side owner || owner == side) return (PlanetView.Full, null);
+        var look = Files(w, side).FirstOrDefault(f => f.About == owner)?.Planets.Find(p => p.BodyId == b.Id && p.Hour >= 0);
+        if (look == null) return (PlanetView.Rough, null);
+        // Looks are taken once an hour, on the hour.
+        return (w.Hour - look.Hour <= 1 + 1e-9 ? PlanetView.Full : PlanetView.Looked, look);
+    }
+
+    /// <summary>People in the words of someone who can only guess: "about 105k", from what the planet's lights show.</summary>
+    public static string RoughPeople(double popK) => popK < 2.5 ? "under 5k" : $"about {Math.Round(popK / 5) * 5:0}k";
+
+    /// <summary>A planet's people as a side knows them: exact when it can look, rough otherwise.</summary>
+    public static string PeopleText(World w, Side side, Body b) =>
+        Know(w, side, b).View == PlanetView.Full ? $"{b.PopK:0.#}k" : RoughPeople(b.PopK);
+
+    /// <summary>A planet's mood as a side knows it: the number when it can look, otherwise only which way it leans.</summary>
+    public static string MoodText(World w, Side side, Body b) =>
+        Know(w, side, b).View == PlanetView.Full ? $"happy {b.Happiness:0}" : b.Happiness >= 50 ? "content" : "unhappy";
 
     /// <summary>The rival's level in a part as seen (0: not seen yet).</summary>
     public static TechFact? TechSeen(World w, Side side, string part) => Of(w, side).Tech.Find(t => t.Part == part);
@@ -439,6 +477,7 @@ public static class Intel
                 {
                     fact.PopK = b.PopK;
                     fact.Industry = w.Loop ? Planets.IndustryPerDay(w, b) : b.Industry;
+                    fact.Buildings = b.Buildings.Count;
                     fact.Hour = w.Hour;
                 }
             }

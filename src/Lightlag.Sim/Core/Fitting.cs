@@ -95,7 +95,7 @@ public static class Fitting
         if (slot < 0 || slot >= cls.SlotList.Count) return "No such slot";
         if (moduleId.Length == 0) return cls.SlotList[slot].Type == "E" ? "A ship needs an engine" : null;
         if (GameData.Module(moduleId) is not ModuleData m) return $"Unknown module '{moduleId}'";
-        if (m.Slot != cls.SlotList[slot].Type) return $"{m.Name} doesn't fit a {SlotName(cls.SlotList[slot].Type)} slot";
+        if (m.Slot != cls.SlotList[slot].Type) return $"{m.Name} doesn't fit {Wording.A(SlotName(cls.SlotList[slot].Type))} slot";
         if (m.Needs.Length > 0 && !Tech.Has(w, side, m.Needs)) return $"Needs {GameData.Research(m.Needs).Name}";
         if (m.MinTier > 0 && (!cls.Station || Starbases.TierOf(cls.Id).Tier < m.MinTier)) return $"{m.Name} needs a tier {m.MinTier} station or bigger";
         return null;

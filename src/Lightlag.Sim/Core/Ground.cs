@@ -295,13 +295,11 @@ public static class Ground
     {
         if (f.CallsDone.Contains(kind) || f.CallsDone.Count >= 3) return;
         f.CallsDone.Add(kind);
-        var fleet = w.FindFleet(f.FleetId);
-        var missiles = fleet?.Side == f.Side ? w.ShipsOf(fleet).Sum(s => s.Missiles) : 0;
         var domed = Colonies.Built(b).Any(p => p.Kind == "shield-dome");
         f.Calls.Add(kind switch
         {
-            "guns" => War.Call(w, kind, $"Guns on {b.Name} are shooting at the landers", missiles >= D.StrikeMissiles ? 0 : 1, auto, 12,
-                ("Orbital strike", $"{D.StrikeMissiles} missiles from the fleet, {D.StrikeHappiness:0} happiness, guns wrecked" + (domed ? " (a shield dome covers some)" : "")),
+            "guns" => War.Call(w, kind, $"Guns on {b.Name} are shooting at the landers", StrikeMissilesAt(w, b, f.Side) >= D.StrikeMissiles ? 0 : 1, auto, 12,
+                ("Orbital strike", $"{D.StrikeMissiles} missiles from your ships in orbit, {D.StrikeHappiness:0} happiness, guns wrecked" + (domed ? " (a shield dome covers some)" : "")),
                 ("Push troops in", "Slower; the guns are taken intact"),
                 ("Ignore", "Lose some troops every day while the guns stand")),
             "spare" => War.Call(w, kind, $"The front reaches the mines and labs of {b.Name}", f.Plan == GroundPlan.Blitz ? 1 : 0, auto, 12,
@@ -314,6 +312,23 @@ public static class Ground
         });
     }
 
+    /// <summary>The attacker's ships in orbit that can launch at the ground, those of the fleet that landed the troops first.</summary>
+    private static IEnumerable<Ship> StrikeShips(World w, Body b, Side side, int? first = null) =>
+        w.Fleets.Where(o => o.Side == side && Economy.InOrbitAt(o, b)).OrderBy(o => o.Id == first ? 0 : 1).ThenBy(o => o.Id)
+            .SelectMany(o => w.ShipsOf(o).Where(s => s.Missiles > 0 && !s.Out(Module.Missiles)).OrderByDescending(s => s.Missiles).ThenBy(s => s.Id));
+
+    /// <summary>Missiles this side has in orbit here for an orbital strike.</summary>
+    public static int StrikeMissilesAt(World w, Body b, Side side) => StrikeShips(w, b, side).Sum(s => s.Missiles);
+
+    /// <summary>Why this option of a waiting call can't be picked now (null: it can).</summary>
+    public static string? CallProblem(World w, Body b, WarCall c, int option)
+    {
+        if (option < 0 || option >= c.Options.Count) return "No such option";
+        if (c.Kind == "guns" && option == 0 && b.Front is GroundFront f && StrikeMissilesAt(w, b, f.Side) is var have && have < D.StrikeMissiles)
+            return $"An orbital strike takes {D.StrikeMissiles} missiles from your ships in orbit at {b.Name}, and they have {(have == 0 ? "none" : $"{have}")}";
+        return null;
+    }
+
     /// <summary>A call is made: its effect on the invasion.</summary>
     public static void Apply(Simulation sim, Body b, GroundFront f, WarCall c)
     {
@@ -324,16 +339,14 @@ public static class Ground
         switch (c.Kind, pick)
         {
             case ("guns", 0):
-                var fleet = w.FindFleet(f.FleetId);
                 var left = D.StrikeMissiles;
-                if (fleet != null)
-                    foreach (var s in w.ShipsOf(fleet).Where(s => s.Missiles > 0).OrderByDescending(s => s.Missiles).ThenBy(s => s.Id))
-                    {
-                        var take = Math.Min(left, s.Missiles);
-                        s.Missiles -= take;
-                        left -= take;
-                        if (left == 0) break;
-                    }
+                foreach (var s in StrikeShips(w, b, f.Side, f.FleetId).ToList())
+                {
+                    var take = Math.Min(left, s.Missiles);
+                    s.Missiles -= take;
+                    left -= take;
+                    if (left == 0) break;
+                }
                 var domed = Colonies.Built(b).Any(p => p.Kind == "shield-dome");
                 var guns = Colonies.Built(b).Where(p => Kind(p)?.GunDamage > 0).OrderBy(p => p.Id).ToList();
                 foreach (var g in domed ? guns.Take((guns.Count + 1) / 2) : guns)
@@ -357,9 +370,10 @@ public static class Ground
     /// <summary>The player (or anyone) makes a waiting call.</summary>
     public static string? Choose(Simulation sim, Body b, int callId, int option)
     {
+        var w = sim.World;
         if (b.Front is not GroundFront f) return "No invasion there";
         if (f.Calls.Find(c => c.Id == callId) is not WarCall c || !c.Open) return "No such call waiting";
-        if (option < 0 || option >= c.Options.Count) return "No such option";
+        if (CallProblem(w, b, c, option) is string problem) return problem;
         c.Picked = option;
         Apply(sim, b, f, c);
         return null;
@@ -417,6 +431,8 @@ public static class Ground
                 if (held >= land * 0.7 && Colonies.Built(b).Any(p => Kind(p) is BuildingData d && IsLastStand(d) && Held(board, f, p) != 'A'))
                     AddCall(w, b, f, "laststand", auto);
             }
+            // Missiles come and go while the call waits: Auto's pick is what can be done by then.
+            foreach (var c in f.Calls.Where(c => c.Open && c.Kind == "guns")) c.AutoPick = CallProblem(w, b, c, 0) == null ? 0 : 1;
             foreach (var c in War.Due(w, f.Calls)) Apply(sim, b, f, c);
             if (b.Garrison <= 1e-6)
             {

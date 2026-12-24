@@ -686,7 +686,7 @@ public partial class FleetPanel : PanelContainer
 
     private static string SupplySummary(World w, Fleet f)
     {
-        if (f.Resupplying) return "coasting to refill";
+        if (Supply.Status(w, f) is string refill) return refill;
         if (w.Fleets.FirstOrDefault(o => o.TenderOf == f.Id && o.ShipIds.Count > 0) is Fleet away)
             return away.SupplyRunProblem is string why ? $"tender away: {why}"
                 : away.Flight is Flight fl ? $"tender away restocking, back in ~{Math.Max(1, (fl.ArriveHour - w.Hour) * 2 / 24):0} d" : "tender away restocking";
@@ -785,7 +785,7 @@ public partial class FleetPanel : PanelContainer
         {
             if (!GameData.ShipClasses.TryGetValue(key, out var cls)) continue;
             var problem = Economy.CanQueue(w, Side.Player, OrderKind.Ship, key);
-            popup.AddItem($"Build a {cls.Name.ToLowerInvariant()} to join this fleet ({what})" + (problem != null ? $": {problem}" : ""), id);
+            popup.AddItem($"Build {Wording.A(cls.Name.ToLowerInvariant())} to join this fleet ({what})" + (problem != null ? $": {problem}" : ""), id);
             popup.SetItemDisabled(popup.ItemCount - 1, problem != null);
         }
         if (popup.ItemCount == 0) popup.AddItem("No supply ships to send: research the Tanker hull first", 0);
@@ -918,10 +918,9 @@ public partial class FleetPanel : PanelContainer
             if (f.JoinFleetId is int join && w.FindFleet(join) is Fleet into) lines.Add($"Joins {into.Name} when both are stopped together");
             lines.Add($"Top speed {Format.Speed(perf.MaxSpeed)} (slowest ship) · fuel for {Format.Speed(perf.DeltaVLeft)} of speed change"
                       + (f.ReserveDeltaV > 0 && !f.Resupplying ? $" (keeps {Format.Speed(f.ReserveDeltaV * Supply.Margin)} to get back to a planet you hold)" : ""));
-            if (f.Resupplying)
-                lines.Add(f.Flight?.TargetBodyId is int to && w.FindBody(to) is Body refill
-                    ? $"LOW ON SUPPLIES: coasting to {refill.Name} to refill; it won't fight or dodge on the way"
-                    : "OUT OF SUPPLIES: drifting, it can't reach a planet you hold");
+            if (Supply.Status(w, f) is string refill)
+                lines.Add(Supply.Stranded(f) ? "OUT OF FUEL: it drifts until a tanker comes, or until a planet you hold comes within reach"
+                    : Combat.CoastingToRefill(f) ? $"LOW ON SUPPLIES: {refill}; it won't fight or dodge on the way" : Format.Title(refill));
             if (f.LeftOrbitBodyId is int left && f.Hold != HoldStyle.Orbit && w.FindBody(left) is Body leftBody)
                 lines.Add($"LEFT ORBIT at {leftBody.Name} to fight: claiming and bombarding there stop until it orbits again (O)");
             if (f.Hold == HoldStyle.Orbit && f.OrbitBodyId is int orbitId && w.FindBody(orbitId) is Body orbiting && Economy.BombardStatus(w, orbiting, Side.Player) is string attack)
@@ -930,8 +929,11 @@ public partial class FleetPanel : PanelContainer
                 lines.Add($"Settlers aboard: {Planets.PeopleAboard(w, f):0.#}k"
                           + (f.PeopleRun is { } pr && w.FindBody(pr.ToBodyId) is Body pt
                               ? pr.EscortFleetId is int e && w.FindFleet(e) is Fleet escort ? $" · waiting for {escort.Name} to escort them to {pt.Name}"
+                              : pr.Back ? $" · going back to {pt.Name}: the planet they were bound for was lost or full"
+                                + (f.Flight is { } bf ? $", there in {Format.Hours(Math.Max(0, bf.ArriveHour - w.Hour))}" : f.Hold == HoldStyle.Orbit ? "" : ", waiting for fuel")
                               : $" · bound for {pt.Name}, where the ship lands for good{(pr.Auto ? " (Auto top-up)" : "")}"
-                                + (f.Flight is { } sf ? $", landing in {Format.Hours(Math.Max(0, sf.ArriveHour - w.Hour))}" : "") : ""));
+                                + (f.Flight is { } sf && sf.TargetBodyId == pt.Id ? $", landing in {Format.Hours(Math.Max(0, sf.ArriveHour - w.Hour))}"
+                                    : f.Flight == null && Supply.Filling(w, f) ? ", once its tanks are full" : "") : ""));
             if (ships.Any(Planets.IsTroopShip))
                 lines.Add($"Troops aboard: {Planets.TroopsAboard(w, f):0.##}k (they load at your planets with people to spare)");
             if (Planets.BombStatus(w, f) is string bombing) lines.Add(bombing);
@@ -941,9 +943,8 @@ public partial class FleetPanel : PanelContainer
                     : $"{ob.Name} has {ob.PopK:0.#}k people: hold orbit with armed ships to blockade it");
             lines.Add(SignatureLine(w, f));
         }
-        else if (Sensors.Find(w, Side.Player, f.Id, seat: true) is Sighting sighting || _screen.RevealAll)
+        else if (Sensors.Find(w, Side.Player, f.Id, seat: true) is var sighting && (sighting != null || _screen.RevealAll))
         {
-            sighting = Sensors.Find(w, Side.Player, f.Id, seat: true);
             if (seen) lines.Add($"In sight: {StateText(Sensors.StateOf(f))} · {Motion(w, f)}");
             else if (sighting != null)
             {
@@ -1285,6 +1286,7 @@ public partial class FleetPanel : PanelContainer
         if (HelpCalls.WatchStatus(w, f) is string watch) list.Add(watch);
         if (Prizes.FleetStatus(w, f) is string prize) list.Add(prize);
         if (Sails.Status(w, f) is string sails) list.Add(sails);
+        if (Colonies.LoadStatus(w, f) is string load) list.Add(load);
         if (f.SupplyRunFor == null && SupplyLines.RunStatus(w, f) is string supply) list.Add(supply);
         if (f.SupplyRunFor is int servedId && w.FindFleet(servedId) is Fleet served && SupplyLines.RunStatus(w, served) is string run)
             list.Add($"Supply run for {served.Name}: " + run.Replace($"Tanker {f.Name}", "").TrimStart(':', ' '));
@@ -1299,7 +1301,8 @@ public partial class FleetPanel : PanelContainer
     internal static string DoingNow(World w, Fleet f)
     {
         string? Name(int? id) => id is int b ? w.FindBody(b)?.Name : null;
-        if (f.Retreating && f.Flight != null) return $"Retreating home, arrives {GameTime.Format(f.Flight.ArriveHour)}";
+        if (Combat.RunningAway(f))
+            return $"Pulling back to {Name(f.Flight!.TargetBodyId) ?? "a point in open space"}, arrives {GameTime.Format(f.Flight.ArriveHour)}";
         // A scout on its role says where it is going and why (survey, a look at an enemy world, lying low).
         if (f.Role == FleetRole.Scout && !f.Maneuvering && f.Chase == null) return Scouting.Status(w, f);
         if (f.Maneuvering)

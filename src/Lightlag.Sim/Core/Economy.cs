@@ -487,6 +487,20 @@ public static class Economy
         }
     }
 
+    /// <summary>Materials back in the store, as far as it has room (work called off after it took them).</summary>
+    public static void ReturnMaterials(World w, Body store, Dictionary<string, double>? mats)
+    {
+        if (mats == null) return;
+        foreach (var (good, amount) in mats.OrderBy(m => m.Key, StringComparer.Ordinal))
+        {
+            var before = Colonies.Held(store, good);
+            var back = Math.Min(amount, Math.Max(0, Colonies.StoreCap(store, good) - before));
+            if (back <= 0) continue;
+            store.Stock[good] = before + back;
+            Ledger.In(w, store.Owner, good, back, "called off");
+        }
+    }
+
     public static double HoursFor(World w, Side side, OrderKind kind, string key) => kind == OrderKind.Ship
         ? GameData.ShipClass(key).Cost / (E.BuildIndustryPerDay * Tech.Factor(w, side, Tech.FastShipyard) * Tech.Factor(w, side, Tech.YardTooling)) * 24
         : Research.BaseHours(w, side, key);
@@ -554,10 +568,10 @@ public static class Economy
         var claimsGiant = kind == Works.Skimmer && b.Owner == null && !Planets.Settleable(b);
         if (claimsGiant && !b.Surveyed[(int)side]) return $"{b.Name} needs a survey first: a ship holding orbit there for a day surveys it";
         if (b.Owner != side && !claimsGiant) return "Only on a body you hold";
-        if (data.Bay is { Length: > 0 } bay) return $"Now a bay on the station line: fit a {GameData.Module(bay)?.Name.ToLowerInvariant() ?? bay} to a station over {b.Name}";
-        if (HasStation(w, side, bodyId, kind)) return $"{b.Name} already has a {data.Name.ToLowerInvariant()}";
+        if (data.Bay is { Length: > 0 } bay) return $"Now a bay on the station line: fit {Wording.A(GameData.Module(bay)?.Name.ToLowerInvariant() ?? bay)} to a station over {b.Name}";
+        if (HasStation(w, side, bodyId, kind)) return $"{b.Name} already has {Wording.A(data.Name.ToLowerInvariant())}";
         if (data.Needs is string needs && !Tech.Has(w, side, needs)) return $"Research {GameData.Research(needs).Name} first";
-        if (data.OnTypes is { Count: > 0 } types && !types.Contains(b.Type)) return types.All(x => x is "gas" or "ice-giant") ? "Only over a gas giant" : $"Only over a {string.Join(" or ", types)} world";
+        if (data.OnTypes is { Count: > 0 } types && !types.Contains(b.Type)) return types.All(x => x is "gas" or "ice-giant") ? "Only over a gas giant" : $"Only over {Wording.A(string.Join(" or ", types))} world";
         if (data.Ground && b.Board == null) return $"Only on a world with ground to anchor it ({b.Name} has none)";
         if (Core.Budget.Problem(w, side, Pot.Stations, data.Cost, $"station:{bodyId}:{kind}") is string tooLow) return tooLow;
         return null;
@@ -763,8 +777,10 @@ public static class Economy
             var colony = Planets.IsColonyShip(ship);
             // The player's new ships only join the "New ships at <yard>" fleet waiting there, never a fleet with a job
             // (a role, a lock, a mission): they were turning up in fleets nobody gave them to. AI sides keep the old way.
+            // A new supply ship keeps out of it too, and starts on the Supply role by itself: in with new warships it did
+            // nothing, while planets waited for goods and fleets for fuel.
             var pool = Mind.Of(w, side) == null;
-            waiting = order?.SettleBodyId != null ? null : w.Fleets.FirstOrDefault(f => f.Side == side && f.Flight == null && f.JoinFleetId == null && !f.Retreating
+            waiting = order?.SettleBodyId != null || pool && Colonies.IsHauler(ship) ? null : w.Fleets.FirstOrDefault(f => f.Side == side && f.Flight == null && f.JoinFleetId == null && !f.Retreating
                                                    && f.PeopleRun == null && InOrbitAt(f, yard) && w.ShipsOf(f).All(Planets.IsColonyShip) == colony
                                                    && (!pool || f.YardPoolBodyId == yard.Id && !f.Locked && f.Role == FleetRole.None));
         }
@@ -886,6 +902,13 @@ public static class Economy
             if (before is Side loser) Of(w, loser).Totals.PlanetsLost++;
             b.ClaimSide = null;
             b.ClaimHours = 0;
+            if (before == null)
+            {
+                // Its people fed themselves until now. They have as much in store as settlers bring, so the first food run
+                // can reach them before they go hungry.
+                Planets.SyncRaces(w);
+                b.FoodStock = Math.Max(b.FoodStock, Planets.FoodNeedPerDay(b) * Planets.D.SettlerFoodDays);
+            }
             sim.Log.Info("economy", $"{side} claims {b.Name}", new { side = side.ToString(), bodyId = b.Id, from = before?.ToString() });
         }
     }
@@ -1205,8 +1228,17 @@ public sealed record CancelOrderCommand(Side Side, int OrderId) : GameCommand
         world.Orders.Remove(order);
         if (order.Paid)
         {
-            Budget.Refund(world, Side, Budget.PotOf(order), Economy.CostOf(order));
-            Economy.Of(world, Side).Totals.IndustrySpent -= Economy.CostOf(order);
+            var cost = Economy.CostOf(order);
+            Budget.Refund(world, Side, Budget.PotOf(order), cost);
+            Economy.Of(world, Side).Totals.IndustrySpent -= cost;
+            // The alloys and electronics go back into the store they came from (and the biomass of a grown ship).
+            var ship = order.Kind == OrderKind.Ship;
+            if ((ship ? Economy.YardFor(world, order) : Economy.HomeOf(world, Side)) is Body store && store.Owner == Side)
+            {
+                Economy.ReturnMaterials(world, store, ship ? Races.Materials(world, Side, Economy.MaterialsOf(order)) : Economy.MaterialsOf(order));
+                if (ship && Races.BiomassFor(world, Side, cost) is var biomass and > 0)
+                    Economy.ReturnMaterials(world, store, new Dictionary<string, double> { [Colonies.Food] = biomass });
+            }
         }
         sim.Log.Info("economy", $"{Side} cancels {Economy.NameOf(order)}", new { side = Side.ToString(), OrderId, refunded = order.Paid, Source });
     }

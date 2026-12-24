@@ -510,9 +510,10 @@ public class FleetTests
         var request = To(vela) with { Waypoints = new List<Waypoint> { new(side) } };
         var plan = FlightPlanner.Plan(sim.World, fleet, request);
         Assert.True(plan.Ok, plan.Problem);
-        AssertContinuous(plan.Flight!);
-        var closest = Enumerable.Range(0, 2000).Select(k => plan.Flight.DepartHour + (plan.Flight.ArriveHour - plan.Flight.DepartHour) * k / 2000.0)
-            .Min(h => Vec2.Distance(FlightPlanner.FlightState(plan.Flight, h)!.Value.Position, side));
+        var flight = plan.Flight!;
+        AssertContinuous(flight);
+        var closest = Enumerable.Range(0, 2000).Select(k => flight.DepartHour + (flight.ArriveHour - flight.DepartHour) * k / 2000.0)
+            .Min(h => Vec2.Distance(FlightPlanner.FlightState(flight, h)!.Value.Position, side));
         Assert.True(closest < 50, $"passed {closest} Mm from the waypoint");
 
         sim.Issue(new PlanFlightCommand(fleet.Id, request));

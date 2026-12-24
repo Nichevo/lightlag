@@ -81,10 +81,12 @@ public sealed class RuleBook
                 i.HeardHour < i.SentHour || i.EtaLow > i.EtaHigh || i.Sure is < 0 or > 1 || i.Times < 1
                 || i.False && i.BodyId is int b && w.FindBody(b) is Body fb && fb.Owner != s && i.Outcome == PlanOutcome.Pending && i.SentHour >= w.Hour - 1)
             .Select(i => $"{s} heard plan {i.Id} ({i.Kind}) is not sane: sent {i.SentHour:0.#}, heard {i.HeardHour:0.#}, eta {i.EtaLow:0.#}-{i.EtaHigh:0.#}, sure {i.Sure}"))).ToArray())
-        // Under decapitation the rival must not send the fleet holding its flagship AND every other destroyer to break a
-        // siege (it once lost the game that way: one blow took the flagship and its only successor).
+        // Under decapitation the rival must not send the fleet holding its flagship AND every other destroyer out on any job
+        // (it once lost the game that way: one blow took the flagship and its only successor). Judged as the job is given:
+        // a successor lost later, at home, is no fault of the order.
         .Add("rival-keeps-a-successor", w => !w.Light.On || !w.Light.Decapitation ? Array.Empty<string>() : w.Minds.SelectMany(m =>
-            m.Jobs.Where(j => j.Kind is JobKind.Break or JobKind.Strafe && w.FindFleet(j.FleetId) is Fleet f
+            m.Jobs.Where(j => j.Kind != JobKind.Refit && w.Hour - j.Since <= 1 && w.FindFleet(j.FleetId) is Fleet f
+                              && !(j.Kind == JobKind.Guard && j.BodyId == Economy.ShipyardOf(w, m.Side)?.Id)
                               && Economy.Of(w, m.Side).FlagshipId is int flag && w.FindShip(flag)?.FleetId == f.Id
                               && w.Ships.Where(s => s.Side == m.Side && Light.CommandCapable(s)).All(s => s.FleetId == f.Id))
                 .Select(j => $"{m.Side}'s flagship fleet {w.FindFleet(j.FleetId)!.Name} is on a {j.Kind} job with every destroyer of its side")).ToArray())
@@ -231,6 +233,16 @@ public sealed class RuleBook
                 .Select(p => $"{b.Name} piece {p.Id} has missile grade {p.MissileGrade}, slug grade {p.RailGrade}"))))
         .Add("battle-not-endless", w => w.ActiveBattle is { } b && w.Hour - b.FightingSinceHour > 30 * 24 && !Combat.Standoff(w)
             ? new[] { $"battle {b.Id} has been fighting without a pause since {GameTime.Format(b.FightingSinceHour)}" } : Array.Empty<string>())
+        // Unarmed fleets passing each other are no battle: a tanker and a colony ship once kept one open for 51 days, and
+        // no fleet anywhere was refuelled or mended while it lasted.
+        .Add("battle-has-weapons", w => w.ActiveBattle is { } b && w.Missiles.Count == 0 && w.Hour - Math.Max(b.LastArmedHour, b.LastActionHour) > 1
+            ? new[] { $"battle {b.Id} is open since {GameTime.Format(b.StartHour)} though no fleet in contact in it has had a weapon for an hour" } : Array.Empty<string>())
+        // A freighter stopped on its way to refuel once lay in space for 300 days: no fuel, no tanker, and nothing in Needs you.
+        .Add("refilling-fleet-not-forgotten", w => !w.Loop ? Array.Empty<string>() : w.Fleets
+            .Where(f => f.SupplyRunFor == null && !f.Maneuvering && Supply.Forgotten(w, f))
+            .Select(f => $"{f.Name} ({f.Id}) broke off to refill and lies still: not going home, not stranded, nobody coming"))
+        // Ships that split off for a while (repairs, a tender restocking) used to lose their way when their fleet joined another.
+        .Add("no-link-to-a-merged-fleet", Fleets.StillNamed)
         .Add("ship-speed-sane", w => w.Ships.Where(s => !(s.MaxSpeed > 0 && double.IsFinite(s.MaxSpeed)))
             .Select(s => $"ship {s.Id} {s.Name} has max speed {s.MaxSpeed}"))
         .Add("industry-sane", w => w.Sides.Where(s => !(double.IsFinite(s.Industry) && s.Industry >= -1e-6))
@@ -480,8 +492,17 @@ public sealed class RuleBook
                 if (r.FromBodyId == r.ToBodyId || r.ViaBodyId is int v && (v == r.FromBodyId || v == r.ToBodyId) || r.EscortFleetId == null && r.ViaBodyId == null)
                     yield return $"{side.Side} route {r.FromBodyId}->{r.ToBodyId} via {r.ViaBodyId} escort {r.EscortFleetId} makes no sense";
         foreach (var s in w.Shipments)
+        {
             if (s.ViaBodyId is int v && (v == s.FromBodyId || v == s.ToBodyId))
                 yield return $"shipment {s.Id} goes by its own end {v}";
+            if (s.FromBodyId == s.ToBodyId || s.Cargo.Values.Any(a => !(a >= 0) || double.IsInfinity(a)))
+                yield return $"shipment {s.Id} from {s.FromBodyId} to {s.ToBodyId} carries {string.Join(", ", s.Cargo.Select(c => $"{c.Value} {c.Key}"))}";
+            // One job at a time: a freighter sent to fetch goods and to follow a fleet at once did neither, while a planet waited for its food.
+            if (!s.Loaded && w.FindFleet(s.FleetId)?.SupplyRunFor is int to)
+                yield return $"fleet {s.FleetId} is to fetch goods (shipment {s.Id}) and to keep fleet {to} supplied";
+        }
+        foreach (var g in w.Shipments.GroupBy(s => s.FleetId).Where(g => g.Count() > 1))
+            yield return $"fleet {g.Key} has {g.Count()} loads to carry at once";
     }
 
     private static IEnumerable<string> PlanetsSane(World w)

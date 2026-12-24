@@ -43,7 +43,7 @@ public partial class MapView
             DrawLine(a, b, new Color(tint, 0.25f + 0.45f * sure), 1.2f, true);
             if (DistToSegment(mouse, a, b) <= width / 2 + 6) hovered = l;
             if (width > 20 || Camera.Scale > 0.0008)
-                LaneLabel(a, b, $"{Name(w, l.FromBodyId)}–{Name(w, l.ToBodyId)} · {LaneLooks.Sureness(l)}{LaneLooks.Often(w, l)}", tint);
+                LaneLabel(a, b, $"{BodyName(w, l.FromBodyId)}–{BodyName(w, l.ToBodyId)} · {LaneLooks.Sureness(l)}{LaneLooks.Often(w, l)}", tint);
         }
         // Your own cargo runs: blue, narrow (you know where your ships are).
         foreach (var run in LaneLooks.OwnRuns(w))
@@ -57,7 +57,7 @@ public partial class MapView
             DrawBand(a, b, width, new Color(c, 0.16f));
             DrawLine(a, b, new Color(c, 0.5f), 1.2f, true);
             if (Camera.Scale > 0.0008)
-                LaneLabel(a, b, $"your lane: {Name(w, run.From)}–{Name(w, run.To)} · {run.Ships} freighter{(run.Ships == 1 ? "" : "s")} on it · risk {risk}", c);
+                LaneLabel(a, b, $"your lane: {BodyName(w, run.From)}–{BodyName(w, run.To)} · {run.Ships} freighter{(run.Ships == 1 ? "" : "s")} on it · risk {risk}", c);
         }
         if (hovered != null) DrawLaneSightings(w, hovered);
 
@@ -118,7 +118,7 @@ public partial class MapView
         }
     }
 
-    private static string Name(World w, int id) => w.FindBody(id)?.Name ?? "?";
+    private static string BodyName(World w, int id) => w.FindBody(id)?.Name ?? "?";
 
     private bool SegmentOnScreen(Vector2 a, Vector2 b)
     {

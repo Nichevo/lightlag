@@ -72,7 +72,7 @@ public class OperationsTests
         var place = Coverage.Find(w, Side.Player, $"planet:{rust.Id}")!;
         var j = Coverage.Judge(w, Side.Player, place);
         Assert.Equal(CoverState.Open, j.State);
-        Assert.Contains("nothing", j.Why);
+        Assert.Contains("would not come (it has no role)", j.Why);
 
         // Needs you lists it at Advice level with Cover it as the act.
         sim.StepMany(12);
@@ -80,6 +80,7 @@ public class OperationsTests
         var need = Assert.Single(needs, n => n.Key == $"open:planet:{rust.Id}");
         Assert.Equal(NeedLevel.Advice, need.Level);
         Assert.IsType<CoverPlaceCommand>(need.Act);
+        Assert.Contains("has nothing covering it: the nearest, ", need.Text);
         Assert.Equal("Places nobody covers", NeedKinds.KindName(NeedKinds.KindOf(need.Key)));
     }
 

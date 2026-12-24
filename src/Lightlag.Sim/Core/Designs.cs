@@ -486,7 +486,7 @@ public static class Designer
             if (level != AutoLevel.Manual && flying)
                 foreach (var role in Roles)
                     if (!Of(w, side, cls.Id).Any(d => d.Role == role) && RoleVariant(w, side, cls, role) is { } v)
-                        offer(AutoArea.Designs, $"design-role:{cls.Id}:{role}", $"Add a {v.Name} variant of the {cls.Name}: {Changes(Fitting.StandardFit(cls), v.Fit)}",
+                        offer(AutoArea.Designs, $"design-role:{cls.Id}:{role}", $"Add {Wording.A(v.Name)} variant of the {cls.Name}: {Changes(Fitting.StandardFit(cls), v.Fit)}",
                             new SaveVariantCommand(side, cls.Id, null, v.Name, v.Fit, v.Role, Auto: true), "Add it");
             foreach (var d in Of(w, side, cls.Id).Where(d => !d.Auto))
                 if (Behind(w, side, cls, d.Fit) is var n and > 0 && w.Ships.Any(s => s.Side == side && s.DesignId == d.Id))

@@ -587,7 +587,7 @@ public partial class IntelScreen : PanelContainer
             Cell(g, b.Name, c);
             Cell(g, seen ? $"{p.PopK:0.#}k" : "?", c);
             Cell(g, seen ? $"{p.Industry:0.#} a day" : $"worth {b.Industry:0}", c);
-            Cell(g, seen ? $"{b.Buildings.Count}" : "?", c);
+            Cell(g, seen ? $"{p.Buildings}" : "?", c);
             Cell(g, seen ? Ago(w, p.Hour) + " ago" : "never", c);
             var id = b.Id;
             g.AddChild(MapLink(() => _screen.ShowBodyOnMap(id)));
@@ -710,7 +710,7 @@ public partial class IntelScreen : PanelContainer
                 case RivalStage.Unlocked:
                 {
                     var skipped = (idea.Needs ?? new()).Count(n => !Tech.Has(w, Side.Player, n));
-                    var days = Research.BaseHours(w, Side.Player, id) / 24;
+                    var days = Research.BestTeamFor(w, Side.Player, id) is ResearchTeam team ? Research.WorkDays(w, Side.Player, team, id) : Research.BaseHours(w, Side.Player, id) / 24;
                     var normal = days / Math.Max(0.01, 1 - r.UnlockedCut);
                     Text(row, (skipped > 0 ? $"Skips {skipped} prerequisite{(skipped == 1 ? "" : "s")} · " : "") + $"{days:0} days instead of {normal:0} · {idea.Effect}", new Color("c6d0dc"), 12);
                     row.AddChild(QueueButton(w, id, "Queue now"));
@@ -727,7 +727,7 @@ public partial class IntelScreen : PanelContainer
                 default:
                 {
                     var part = RivalTech.ByPart.FirstOrDefault(kv => kv.Value.Contains(id)).Key;
-                    Text(row, $"{(part != null ? $"A {Intel.PartName(part).ToLowerInvariant()} idea" : "An idea behind their buildings")}. Its name shows at Studied ({r.StudiedAt:P0}).", Ui.Dim, 12);
+                    Text(row, $"{(part != null ? $"{Wording.Start(Wording.A(Intel.PartName(part).ToLowerInvariant()))} idea" : "An idea behind their buildings")}. Its name shows at Studied ({r.StudiedAt:P0}).", Ui.Dim, 12);
                     break;
                 }
             }

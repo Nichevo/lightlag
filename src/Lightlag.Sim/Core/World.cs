@@ -109,6 +109,9 @@ public sealed class World
     /// <summary>How many ships of each class each side has had, so new ships get fresh numbers ("player:gun-frigate").</summary>
     public Dictionary<string, int> ShipNumbers { get; set; } = new();
 
+    /// <summary>Every name a ship has had in this game, oldest first: a lost ship's name is not given again while others are left (see ShipNames.Pick).</summary>
+    public List<string> ShipNamesGiven { get; set; } = new();
+
     public Side? Winner { get; set; }
     public string? WinReason { get; set; }
     public double? WinHour { get; set; }
@@ -135,6 +138,9 @@ public sealed class World
 
     /// <summary>How many fleets each side has numbered so far, so new fleets get fresh numbers.</summary>
     public int[] FleetNumbers { get; set; } = new int[Core.Sides.Max];
+
+    /// <summary>Fleets that joined another lately, and which (see Fleets.Absorb): nothing may still name the one that is gone.</summary>
+    public List<MergedFleet> MergedFleets { get; set; } = new();
 
     public int Day => GameTime.DayOf(Tick);
 

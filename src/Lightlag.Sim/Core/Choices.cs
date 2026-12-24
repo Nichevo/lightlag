@@ -44,7 +44,10 @@ public static class Choices
         }
     }
 
-    /// <summary>Won, lost or even for one side: who held the field (the other withdrew or was wiped out), else who lost less.</summary>
+    /// <summary>
+    /// Won, lost or even for one side: who held the field (the other withdrew or was wiped out), else who lost less. Both
+    /// pulled back without losing a ship: even, whoever hit harder.
+    /// </summary>
     public static string Outcome(BattleSide mine, BattleSide theirs)
     {
         var wipedMe = mine.ShipsIn > 0 && mine.ShipsLost.Count >= mine.ShipsIn;
@@ -54,6 +57,7 @@ public static class Choices
         var mineLost = (double)mine.ShipsLost.Count / Math.Max(1, mine.ShipsIn);
         var theirLost = (double)theirs.ShipsLost.Count / Math.Max(1, theirs.ShipsIn);
         if (Math.Abs(mineLost - theirLost) > 1e-9) return mineLost < theirLost ? "won" : "lost";
+        if (mine.Withdrew && theirs.Withdrew && mine.ShipsLost.Count + theirs.ShipsLost.Count == 0) return "even";
         if (Math.Abs(mine.DamageDealt - theirs.DamageDealt) > 1) return mine.DamageDealt > theirs.DamageDealt ? "won" : "lost";
         return "even";
     }

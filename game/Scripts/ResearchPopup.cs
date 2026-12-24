@@ -106,7 +106,7 @@ public partial class ResearchPopup : PanelContainer
     private Control TeamRow(World w, ResearchTeam team)
     {
         var queue = Research.QueueOf(w, Side.Player, team.Id).ToList();
-        var first = queue.FirstOrDefault();
+        var first = Research.Current(w, Side.Player, team.Id) ?? queue.FirstOrDefault(); // what it works on, on top
         var row = new Button { FocusMode = FocusModeEnum.None, TooltipText = $"Open {team.Name} on the research screen" };
         row.Pressed += () => Main.Instance.RunGuarded("research popup", () => OpenFull(team.Id));
         var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -158,7 +158,7 @@ public partial class ResearchPopup : PanelContainer
         // What comes next on this team's queue: up to three ideas, each with the days until it would be done.
         if (first != null)
         {
-            var next = queue.Skip(1).ToList();
+            var next = queue.Where(o => o != first).ToList();
             var nextHead = Ui.Label(next.Count == 0 ? "Next: nothing queued after this" : "NEXT", 11, next.Count == 0 ? Ui.Warn : Ui.Dim);
             nextHead.MouseFilter = MouseFilterEnum.Ignore;
             text.AddChild(nextHead);
@@ -174,7 +174,11 @@ public partial class ResearchPopup : PanelContainer
                 var d = Ui.Label("", 11, Ui.Dim);
                 d.MouseFilter = MouseFilterEnum.Ignore;
                 r.AddChild(d);
-                _live.Add(w2 => d.Text = $"done in {Research.DaysUntilDone(w2, order):0} d");
+                _live.Add(w2 =>
+                {
+                    (d.Text, var held) = Research.Status(w2, order);
+                    d.AddThemeColorOverride("font_color", held ? Ui.Danger : Ui.Dim);
+                });
                 text.AddChild(r);
             }
             if (next.Count > 3)
@@ -192,9 +196,8 @@ public partial class ResearchPopup : PanelContainer
         {
             var share = first == null ? 0 : 1 - first.HoursLeft / Math.Max(1e-6, first.TotalHours);
             fill.Size = new Vector2((float)(Math.Clamp(share, 0, 1) * back.Size.X), 5);
-            var stuck = first != null && !first.Paid && first.Waiting != null;
-            days.Text = !Research.Ready(w2, team) ? $"ready in {(team.ReadyHour - w2.Hour) / 24:0.#} d"
-                : first == null ? "" : first.Paid ? $"{Research.DaysUntilDone(w2, first):0.#} d left" : stuck ? $"WAITING: {first.Waiting}" : "starts next hour";
+            var (state, stuck) = first == null ? ("", false) : Research.Status(w2, first);
+            days.Text = !Research.Ready(w2, team) ? $"ready in {(team.ReadyHour - w2.Hour) / 24:0.#} d" : state;
             days.AddThemeColorOverride("font_color", stuck ? Ui.Danger : Ui.Dim);
             training.Text = ResearchScreen.TrainingText(w2, team);
             training.Visible = training.Text.Length > 0;

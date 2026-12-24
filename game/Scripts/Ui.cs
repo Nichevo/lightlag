@@ -22,6 +22,29 @@ public static class Ui
     }
 
     /// <summary>
+    /// Gives a wrapping row its height as soon as it is filled. Godot's flow container only learns it when it is first laid
+    /// out, a frame late, so a panel built again (the Needs you tray does it often) was drawn too short for one frame and
+    /// then jumped. Call it once the row is in the tree, where its buttons know their fonts.
+    /// </summary>
+    public static void FitFlow(HFlowContainer row, float width)
+    {
+        float h = row.GetThemeConstant("h_separation"), v = row.GetThemeConstant("v_separation");
+        float x = 0, tall = 0, height = 0;
+        foreach (var c in row.GetChildren().OfType<Control>().Where(c => c.Visible))
+        {
+            var size = c.GetCombinedMinimumSize();
+            if (x > 0 && x + size.X > width)
+            {
+                height += tall + v;
+                x = tall = 0;
+            }
+            x += size.X + h;
+            tall = Mathf.Max(tall, size.Y);
+        }
+        row.CustomMinimumSize = new Vector2(row.CustomMinimumSize.X, height + tall);
+    }
+
+    /// <summary>
     /// Menu id for a "none" choice (no escort, Auto, end the run). Not -1: PopupMenu.AddItem treats -1 as "use the
     /// item's index", so a -1 item came back as id 0 and was read as the first fleet, plan or fuel.
     /// </summary>

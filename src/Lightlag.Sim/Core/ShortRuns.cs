@@ -36,6 +36,28 @@ public static class ShortRuns
 
     public const double FoodUrgentDays = 10;
 
+    /// <summary>
+    /// How many worlds are about to run out of food with none on its way, while another has some to spare and Auto
+    /// transport or a run of theirs would bring it if a freighter were free.
+    /// </summary>
+    public static int FoodWaits(World w, Side side)
+    {
+        var auto = Economy.Of(w, side).AutoTransport;
+        return w.Bodies.Count(b => b.Owner == side && b.Board != null && b.PopK > 0
+            && NetUse(b, Colonies.Food) is var net && net > 1e-9 && Colonies.Held(b, Colonies.Food) / net < Colonies.RunOutDays
+            && (auto || w.FixedRuns.Any(r => r.Side == side && r.ToBodyId == b.Id && r.Good is Colonies.Food or ""))
+            && Colonies.ShipmentTo(w, side, b.Id, Colonies.Food) == null && !Economy.Blockaded(w, b)
+            && w.Bodies.Any(o => o.Owner == side && o.Id != b.Id && Colonies.SpareOf(o, Colonies.Food) >= 1 && !Economy.Blockaded(w, o)));
+    }
+
+    /// <summary>One of the run's planets is blockaded (null: neither): its load waits until the orbit is clear.</summary>
+    public static Body? CutOff(World w, FixedRun run) =>
+        new[] { run.FromBodyId, run.ToBodyId }.Select(id => w.FindBody(id)).FirstOrDefault(b => b != null && Economy.Blockaded(w, b));
+
+    /// <summary>A load that has been due for a day and could go if a freighter were free.</summary>
+    public static bool Overdue(World w, FixedRun run) =>
+        w.Hour >= run.NextHour + 24 && !w.Shipments.Any(s => s.RunId == run.Id) && CutOff(w, run) == null;
+
     /// <summary>Days an Auto run stopped by hand stays stopped before automation may set it up again.</summary>
     public const double StoppedDays = 60;
 
@@ -148,10 +170,14 @@ public static class ShortRuns
         {
             if (run.Auto && run.Good == Colonies.Food && !FoodLow(w, run))
                 return $"waits: {w.FindBody(run.ToBodyId)?.Name} still has {FoodDaysAt(w, run):0} days of food (it loads below {FoodRunDays / 2:0})";
+            if (CutOff(w, run) is Body cut)
+                return $"WAITING: {cut.Name} is blockaded; it goes once the orbit is clear";
             if (Colonies.FreeHaulers(w, run.Side).Any()) return "due now";
             var haulers = w.Fleets.Where(f => f.Side == run.Side).Sum(f => w.ShipsOf(f).Count(SupplyLines.IsFreighter));
             var waiting = w.FixedRuns.Count(r => r.Side == run.Side && w.Hour >= r.NextHour && !w.Shipments.Any(x => x.RunId == r.Id));
-            if (haulers == 0) return "WAITING: you have no freighter; build one at the shipyard";
+            if (haulers == 0)
+                return w.Ships.Any(s => s.Side == run.Side && Colonies.IsHauler(s)) ? "WAITING: your supply ships are busy and you have no freighter; build one at the shipyard"
+                    : "WAITING: you have no freighter; build one at the shipyard";
             return $"WAITING: no freighter free ({haulers} busy{(waiting > 1 ? $", {waiting} runs in line" : "")}); it goes when one is back";
         }
         var days = (run.NextHour - w.Hour) / 24;

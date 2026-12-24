@@ -98,7 +98,7 @@ public sealed class HoldingsTab
                     var bodyId = b.Id;
                     var kind = k.Id;
                     var button = Ui.SmallButton($"{k.Name} · {k.Cost:0}", () => _screen.BuildStation(bodyId, kind),
-                        $"Build a {k.Name.ToLowerInvariant()} at {b.Name}: {k.Cost:0} Industry, {k.Days:0} days. {k.Effect}. The order goes out at light speed.");
+                        $"Build {Wording.A(k.Name.ToLowerInvariant())} at {b.Name}: {k.Cost:0} Industry, {k.Days:0} days. {k.Effect}. The order goes out at light speed.");
                     button.CustomMinimumSize = new Vector2(130, 26);
                     row.AddChild(button);
                 }
@@ -112,7 +112,7 @@ public sealed class HoldingsTab
             var lines = new List<string>();
             var mine = w2.Satellites.Where(s => s.Side == Side.Player).OrderBy(s => s.Id).ToList();
             lines.Add(mine.Count == 0
-                ? (Tech.Has(w2, Side.Player, Satellites.D.Needs) ? "No satellites. Launch one from a planet's panel (Satellite ▾)" : $"Satellites need {GameData.Research(Satellites.D.Needs).Name}")
+                ? (Tech.Has(w2, Side.Player, Satellites.D.Needs) ? "No satellites. Launch one from a planet's panel (Satellite ▾)" : $"No satellites yet: research {GameData.Research(Satellites.D.Needs).Name} to launch them")
                 : $"{Satellites.Live(w2, Side.Player).Count()} of {Satellites.D.MaxPerSide} satellites:");
             lines.AddRange(mine.Select(s => "  " + Satellites.Describe(w2, s)));
             lines.Add($"Lift to orbit paid so far: {Economy.Of(w2, Side.Player).Totals.LiftSpent:0} Industry");

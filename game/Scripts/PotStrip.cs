@@ -46,11 +46,11 @@ public partial class PotStrip : HBoxContainer
         screen.EmpireTabWanted = EmpirePanel.Tab.Budget;
     }
 
-    /// <summary>"Buildings pot · 25% · 12/day · 340 saved · (the pot's line)".</summary>
+    /// <summary>"Buildings pot · 25 % · 12/day · 340 saved · (the pot's line)".</summary>
     public static string Text(World w, Pot pot)
     {
         var ps = Budget.Of(w, Side.Player).Pots[(int)pot];
-        return $"{ps.Name} pot · {ps.Share:0}% · {Budget.PerDay(w, Side.Player, pot):0.#}/day · {ps.Saved:0} saved"
+        return $"{ps.Name} pot · {ps.Share:0} % · {Budget.PerDay(w, Side.Player, pot):0.#}/day · {ps.Saved:0} saved"
                + (ps.Locked ? " · locked" : "") + " · " + BudgetTab.PotLine(w, pot);
     }
 

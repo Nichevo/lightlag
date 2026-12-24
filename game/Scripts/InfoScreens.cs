@@ -174,8 +174,8 @@ public partial class KeyHelp : PanelContainer
             "Double-click  open your planet, follow anything else", "L  fleets and planets list", "B  sight shadows, coverage, off", "Map layers ▾  what the map shows" }),
         ("Fleets", new[] { "Click  select · drag a box or Shift+click  several", "Tab / Shift+Tab  next fleet", "Right-click  route or attack (Shift: go now)",
             "Ctrl+right-click  add a waypoint", "Enter  go", "C  change route", "O  orbit · G  drift · X  stop", "M  merge or gather", "U  battle view: ships, enemy, approach, weapon cards, timeline", "Ctrl+1/2/3  battle view fleet tabs (Ctrl+0 all)", "R  last battle report", "Shift+R  Battles list: every battle and its losses" }),
-        ("Screens", new[] { "E  empire", "Y  planets", "K  fleets: roles, ships, supplies, calls for help", "J  ships: designs, crewing, class tree", "G  supply (with no fleet selected)", "T  research", "[ and ]  previous or next planet, fleet or ship class on those screens", ". (full stop)  the next thing that needs you (opens the tray)", "Enter  do the selected tray row", "I  intel", "N  progress", "F1  this list", "Esc  close, or the game menu" }),
-        ("Saves and reports", new[] { "F5  quick save", "F9  quick load", "F8  send a report", "F7  debug: show every fleet and the rival's mind" }),
+        ("Screens", new[] { "E  budget: where each day's Industry goes", "V  shipyard", "Y  planets", "K  fleets: roles, ships, supplies, calls for help", "J  ships: designs, crewing, class tree", "G  supply (with no fleet selected)", "T  research", "[ and ]  previous or next planet, fleet or ship class on those screens", ". (full stop)  the next thing that needs you (opens the tray)", "Enter  do the selected tray row", "I  intel", "N  progress", "F1  this list", "Esc  close, or the game menu" }),
+        ("Saves and reports", new[] { "F5  quick save", "F9  quick load (the game you leave is kept as an autosave)", "F8  send a report", "F7  debug: show every fleet and the rival's mind" }),
         ("Display", new[] { "F11 or Alt+Enter  full screen on or off", "Esc  game menu: window size and interface size" }),
     };
 
@@ -292,7 +292,7 @@ public partial class ProgressScreen
         var c = Planets.Control(w, Side.Player);
         var mine = Economy.Claimable(w).Count(b => b.Owner == Side.Player);
         var rivals = string.Join(", ", Sides.Enemies(w, Side.Player).Select(r =>
-            $"{(Sides.Three(w) ? Races.Of(w, r).Name : "rival")} {Economy.Claimable(w).Count(b => b.Owner == r)} planets, {Planets.PopulationOf(w, r):0}k people"));
+            $"{(Sides.Three(w) ? Races.Of(w, r).Name : "rival")} {Economy.Claimable(w).Count(b => b.Owner == r)} planets, {Intel.RoughPeople(Planets.PopulationOf(w, r))} people"));
         var line = $"Control: you {c.Share:P0} (people {c.People:P0}, Industry {c.Industry:P0}, planets {c.Bodies:P0}, fleets {c.Fleets:P0}). "
                    + $"Held: you {mine} planets of {Economy.Claimable(w).Count()}, {Planets.PopulationOf(w, Side.Player):0}k people; {rivals}.\n"
                    + $"At {d.TipShare:P0} control a side has tipped the game: planets it blockades give up sooner (below happiness {d.SurrenderBelowTipped:0}, not {d.SurrenderBelow:0}). "

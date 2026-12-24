@@ -315,6 +315,7 @@ public partial class NeedCards : PanelContainer
         row.AddChild(NeedsUi.Small("Show me  G", () => _hud.GoTo(n), "Fly the map there (the card stays)"));
         row.AddChild(NeedsUi.Small("Not now  S", () => { _screen.IssueNow(new SnoozeNeedCommand(Side.Player, n.Key, NeedSnooze.Day), "snoozing a need"); Next(); }, "Snooze it for a day"));
         row.AddChild(NeedsUi.Small("Skip  →", Next, $"Leave it in the list and go on ({left - 1} more after this)"));
+        Ui.FitFlow(row, 620);
     }
 
     /// <summary>Keys while the cards are up; true when the key was used.</summary>

@@ -515,7 +515,7 @@ public partial class MapView : Node2D
             var color = b.Id == SelectedId ? Ui.Text : b.Id == HoverId ? new Color(Ui.Text, 0.85f) : side is Color sc ? new Color(sc, 0.85f) : Ui.Dim;
             var name = b.Name + (b.Shipyard ? " · shipyard" : "");
             if (b.Shipyard && b.LastBombardedHour is double hit && w.Hour - hit <= 24) name += " · under attack";
-            if (w.Loop && w.Fleets.FirstOrDefault(f => f.Side == Side.Player && f.PeopleRun is { OneTrip: true } run && run.ToBodyId == b.Id) is { Flight: { } settling })
+            if (w.Loop && w.Fleets.FirstOrDefault(f => f.Side == Side.Player && f.PeopleRun is { OneTrip: true, Back: false } run && run.ToBodyId == b.Id) is { Flight: { } settling })
                 name += $" · settlers land in {Format.Hours(Math.Max(0, settling.ArriveHour - w.Hour))}";
             if (b.ClaimSide is Side claimer)
             {
@@ -861,16 +861,7 @@ public partial class MapView : Node2D
             var at = ring.AroundMine ? me : them;
             var r = (float)ring.Mm * scale;
             if (EngagementRings.Status(at, r, view) != RingStatus.Shown) continue;
-            if (ring.Dashed)
-            {
-                var n = Math.Clamp((int)(r * Mathf.Tau / 12) / 2 * 2, 48, 4000); // dashes about 12 px long
-                for (var i = 0; i < n; i += 2)
-                {
-                    var a0 = Mathf.Tau * i / n;
-                    var a1 = Mathf.Tau * (i + 1) / n;
-                    DrawLine(at + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r, at + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r, new Color(ring.Color, 0.75f), ring.Width);
-                }
-            }
+            if (ring.Dashed) DrawDashes(at, r, new Color(ring.Color, 0.75f), ring.Width, Math.Clamp((int)(r * Mathf.Tau / 12), 48, 4000)); // dashes about 12 px long
             else
             {
                 var lit = BattleReach == ring.Color;

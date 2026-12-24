@@ -282,7 +282,7 @@ public sealed record SetOrderYardCommand(Side Side, int OrderId, int? BodyId) : 
         string? problem = order == null ? "No such order" : order.Paid ? "Already being built" : order.SettleBodyId != null ? "Settler ships are built at the home yard" : null;
         if (problem == null && BodyId is int id)
             problem = world.FindBody(id) is not Body b ? "Unknown planet"
-                : !Yards.At(world, Side, b).Any(x => Yards.Fits(x, order!.Key)) ? $"No berth at {b.Name} takes a {GameData.ShipClass(order!.Key).Name.ToLowerInvariant()}" : null;
+                : !Yards.At(world, Side, b).Any(x => Yards.Fits(x, order!.Key)) ? $"No berth at {b.Name} takes {Wording.A(GameData.ShipClass(order!.Key).Name.ToLowerInvariant())}" : null;
         if (problem != null)
         {
             sim.Log.Warn("yards", "Can't pick that yard", new { side = Side.ToString(), OrderId, BodyId, problem, Source });

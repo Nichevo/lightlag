@@ -33,10 +33,15 @@ public partial class BattleScreen : Control
     private SiegePanel _siege = null!;
     private CardContext? _context;
 
-    // Each of your fleets' engagement with the enemy on screen, worked out a few times a second.
+    // Each of your fleets' engagement with the enemy on screen. Working one out plans every approach choice, so it is
+    // done again only when the world has moved on or an order went in, and for one fleet a frame. All of them at once,
+    // four times a second, made the view stutter even while paused.
     private readonly Dictionary<int, EngagementInfo> _infos = new();
-    private ulong _infosAt;
-    private string _infosKey = "";
+    private readonly Dictionary<int, (InfoStamp Stamp, ulong At)> _infoStamps = new();
+    private readonly record struct InfoStamp(long Tick, int Sub, int Orders, double Burn);
+    private List<Fleet> _infoFleets = new();
+    private int? _infoEnemy;
+    private const ulong InfoEveryMs = 250;
 
     private const string LegendSection = "battle-legend";
 
@@ -145,7 +150,7 @@ public partial class BattleScreen : Control
             : _screen.SelectedFleet is Fleet sel && fleets.Contains(sel) ? sel : fleets.FirstOrDefault();
         var tabFleets = all ? fleets : lead != null ? new List<Fleet> { lead } : new List<Fleet>();
         var enemyIds = _screen.BattleEnemyIds();
-        RefreshInfos(w, fleets);
+        RefreshInfos(fleets);
 
         RefreshHeader(w, lead, tabFleets);
         RefreshTabs(fleets, all ? null : lead?.Id);
@@ -171,26 +176,60 @@ public partial class BattleScreen : Control
         HoverReach();
     }
 
-    /// <summary>Each of your fleets' engagement with the enemy on screen: the open one from the game screen, the rest worked out here.</summary>
-    private void RefreshInfos(World w, List<Fleet> fleets)
+    /// <summary>
+    /// Each of your fleets' engagement with the enemy on screen: the open one from the game screen, the rest from
+    /// <see cref="NextInfo"/>, a frame at a time. Until a fleet's turn comes its last answer stays up.
+    /// </summary>
+    private void RefreshInfos(List<Fleet> fleets)
     {
         var enemy = _screen.Engagement?.Enemy;
-        var key = $"{enemy}|{_screen.EngagementBurn}|{string.Join(",", fleets.Select(f => f.Id))}";
-        var now = Time.GetTicksMsec();
-        if (key == _infosKey && now - _infosAt < 250) return;
-        _infosKey = key;
-        _infosAt = now;
-        _infos.Clear();
-        foreach (var f in fleets)
+        if (enemy != _infoEnemy) // another fight: the old answers are about someone else
         {
-            if (_screen.EngagementNow is EngagementInfo open && open.Mine.Id == f.Id) { _infos[f.Id] = open; continue; }
-            var e = enemy ?? SimEngagement.EnemyFor(w, f);
-            if (e is int id && Sensors.Find(w, Side.Player, id, seat: true) != null)
-                Main.Instance.RunGuarded("battle view engagement", () =>
-                {
-                    if (SimEngagement.Of(w, f, id, _screen.EngagementBurn) is EngagementInfo info) _infos[f.Id] = info;
-                });
+            _infoEnemy = enemy;
+            _infos.Clear();
+            _infoStamps.Clear();
         }
+        _infoFleets = fleets;
+        foreach (var id in _infoStamps.Keys.Concat(_infos.Keys).Where(id => fleets.All(f => f.Id != id)).ToList())
+        {
+            _infos.Remove(id);
+            _infoStamps.Remove(id);
+        }
+        if (_screen.EngagementNow is EngagementInfo open && fleets.Contains(open.Mine)) _infos[open.Mine.Id] = open;
+        if (_infos.Count == 0) NextInfo(); // something to show at once
+    }
+
+    public override void _Process(double delta)
+    {
+        if (IsVisibleInTree()) NextInfo();
+    }
+
+    /// <summary>Works out one fleet's engagement again: the one that has waited longest, if anything changed since its last answer.</summary>
+    private void NextInfo()
+    {
+        if (_screen == null || Main.Instance.Sim is not Simulation sim) return;
+        var w = sim.World;
+        var stamp = new InfoStamp(w.Tick, w.Sub, sim.Replay.Commands.Count, _screen.EngagementBurn);
+        var now = Time.GetTicksMsec();
+        Fleet? next = null;
+        var longest = ulong.MaxValue;
+        foreach (var f in _infoFleets)
+        {
+            if (_screen.EngagementNow?.Mine.Id == f.Id || w.FindFleet(f.Id) != f) continue; // the game screen keeps the open one fresh
+            var done = _infoStamps.TryGetValue(f.Id, out var last);
+            if (done && (last.Stamp == stamp || now - last.At < InfoEveryMs)) continue;
+            var at = done ? last.At : 0;
+            if (at >= longest) continue;
+            longest = at;
+            next = f;
+        }
+        if (next == null) return;
+        _infoStamps[next.Id] = (stamp, now);
+        EngagementInfo? info = null;
+        if ((_infoEnemy ?? SimEngagement.EnemyFor(w, next)) is int enemy && Sensors.Find(w, Side.Player, enemy, seat: true) != null)
+            Main.Instance.RunGuarded("battle view engagement", () => info = SimEngagement.Of(w, next, enemy, stamp.Burn));
+        if (info != null) _infos[next.Id] = info;
+        else _infos.Remove(next.Id);
     }
 
     private void RefreshHeader(World w, Fleet? lead, List<Fleet> tabFleets)

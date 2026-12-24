@@ -98,6 +98,7 @@ public partial class GameScreen : Node2D
     private double _sinceAutosave;
     private Hud _hud = null!;
     private double _planAge;
+    private (long, int, int) _planStamp;
     private double _lastStepHours = 1;
     private int _lastBattleSeen;
     private int _lastReportShown;
@@ -405,8 +406,7 @@ public partial class GameScreen : Node2D
     /// <summary>Give up the game (from the game menu): it ends now and the end panel shows.</summary>
     public void Concede()
     {
-        Sim.Issue(new ConcedeCommand(Side.Player));
-        _main.RunGuarded("conceding", Sim.ApplyPending);
+        IssueNow(new ConcedeCommand(Side.Player), "conceding");
         CloseMenu();
         WatchEnd();
     }
@@ -414,16 +414,14 @@ public partial class GameScreen : Node2D
     /// <summary>Accept the rival's terms (win now) or play on.</summary>
     public void AnswerTerms(bool accept)
     {
-        Sim.Issue(new AnswerTermsCommand(Side.Player, accept));
-        _main.RunGuarded("answering terms", Sim.ApplyPending);
+        IssueNow(new AnswerTermsCommand(Side.Player, accept), "answering terms");
         if (!accept) _main.Toast($"Playing on. If you still lead, the offer comes again in {Endings.D.OfferAgainDays:0} days");
         WatchEnd();
     }
 
     public void SetEarlyEndings(bool on)
     {
-        Sim.Issue(new SetEarlyEndingsCommand(on));
-        _main.RunGuarded("early endings", Sim.ApplyPending);
+        IssueNow(new SetEarlyEndingsCommand(on), "early endings");
         _main.Toast(on ? "Early endings on: terms past 80 %, losing heart, more events in a stalled war" : "Early endings off: games end only by the control or shipyard rules");
     }
 
@@ -506,12 +504,13 @@ public partial class GameScreen : Node2D
 
     public override void _Process(double delta)
     {
+        FrameTimes.Begin(delta);
         if (_main.Sim == null) return;
         _processClock.Restart();
         _hudMs = null;
         ProcessFrame(delta);
         BenchProbe.Add("SCREEN-PROCESS", _processClock.Elapsed.TotalMilliseconds);
-        if (_hudMs is double hud) FrameTimes.Note(delta, hud, _processClock.Elapsed.TotalMilliseconds, Camera.Scale);
+        if (_hudMs is double hud) FrameTimes.Note(hud, _processClock.Elapsed.TotalMilliseconds, Camera.Scale);
     }
 
     private void ProcessFrame(double delta)
@@ -922,7 +921,7 @@ public partial class GameScreen : Node2D
         _main.RunGuarded("engagement", () =>
         {
             EngagementNow = Engagement_.Of(w, mine, enemyId, EngagementBurn);
-            Engagements = Engagement_.All(w, Side.Player);
+            if (Engagements.Count == 0) Engagements = Engagement_.All(w, Side.Player); // else kept fresh with the contacts above
         });
         _map.Engagement = EngagementNow;
     }
@@ -960,8 +959,7 @@ public partial class GameScreen : Node2D
         var w = Sim.World;
         if (w.ActiveBattle is Battle b && !Combat.Standoff(w))
         {
-            var names = b.For(Side.Player).Fleets.Concat(b.Foes(Side.Player).Fleets).ToHashSet();
-            var inIt = w.Fleets.Where(f => names.Contains(f.Name)).ToList();
+            var inIt = w.Fleets.Where(b.Has).ToList();
             if (inIt.Count > 0) return inIt;
         }
         if (Combat.PossibleMeeting(w) is var (mine, theirs)) return new List<Fleet> { mine, theirs };
@@ -1113,26 +1111,21 @@ public partial class GameScreen : Node2D
     public Hud Hud => _hud;
 
     /// <summary>
-    /// Fleets and planets list (L): shows it, closing whatever screen covers it (empire, research, planets,
-    /// fitting, the engagement view); hides it when it is already showing.
+    /// Fleets and planets list (L): shows it, closing whatever screen covers it (any menu screen, the battle view);
+    /// hides it when it is already showing.
     /// </summary>
     public void ToggleSide()
     {
         if (_hud.SideVisible) { ShowSide = false; return; }
-        ShowSide = true;
-        ShowEmpire = false;
-        ShowResearch = false;
-        ShowPlanets = false;
-        PlanetScreenId = null;
-        GroundScreenId = null;
-        FittingFleetId = null;
+        CloseMenuScreens();
         if (BattleView) CloseBattle();
+        ShowSide = true;
     }
 
-    /// <summary>Close every menu screen (empire, supply, planets, fleets, ships, research, intel, progress, the planet and ground boards, fittings), so one shows at a time.</summary>
     /// <summary>For the screenshots: the research teams panel under the menu bar.</summary>
     public void ShowResearchPopup(bool show) => _hud.ShowResearchPopup(show);
 
+    /// <summary>Close every menu screen (empire, supply, planets, fleets, ships, research, intel, progress, the planet and ground boards, fittings), so one shows at a time.</summary>
     public void CloseMenuScreens()
     {
         ShowEmpire = false;
@@ -1246,22 +1239,22 @@ public partial class GameScreen : Node2D
     /// <summary>
     /// The nearest enemy to one of your fleets, or closing on a planet you hold, as the gap to it and how fast
     /// it is closing (Mm an hour); a gap of 0 when missiles are flying to or from you. Null: no fight of yours.
-    /// Other races fighting each other are not yours. With light lag, only what you could know: fleets within
-    /// command range, or the fleets of a battle of yours whose news has reached you.
+    /// Other races fighting each other are not yours. Only what you could know: enemies you can see or that are in a
+    /// battle of yours, and with light lag fleets within command range or a battle whose news has reached you. (The clock
+    /// used to slow down for fleets nobody had spotted, which gave them away.)
     /// </summary>
     private (double Gap, double Closing)? OwnThreat()
     {
         var w = Sim.World;
-        var heardBattle = w.ActiveBattle is Battle b && b.For(Side.Player).Fleets.Count > 0 && Heard(b.StartHour, b.Where)
-            ? b.For(Side.Player).Fleets.ToHashSet() : null;
-        bool Known(Fleet f) => !w.Light.On || heardBattle?.Contains(f.Name) == true || Light.DelayHours(w, Side.Player, f.Position) <= 0;
+        var heardBattle = w.ActiveBattle is Battle b && b.For(Side.Player).Fleets.Count > 0 && Heard(b.StartHour, b.Where) ? b : null;
+        bool Known(Fleet f) => !w.Light.On || heardBattle?.Has(f) == true || Light.DelayHours(w, Side.Player, f.Position) <= 0;
         bool KnownAt(Vec2 at) => !w.Light.On || Light.DelayHours(w, Side.Player, at) <= 0;
         foreach (var m in w.Missiles)
             if ((m.Side == Side.Player || w.FindShip(m.TargetShipId)?.Side == Side.Player) && (heardBattle != null || KnownAt(m.Position)))
                 return (0, 0);
         var zone = ThreatZoneMm;
         var reach = ApproachReachMm;
-        var standoff = Combat.Standoff(w) && w.ActiveBattle is Battle sb ? sb.Foes(Side.Player).Fleets.Concat(sb.For(Side.Player).Fleets).ToHashSet() : null;
+        var standoff = Combat.Standoff(w) ? w.ActiveBattle : null;
         (double Gap, double Closing)? best = null;
         var bestHours = double.PositiveInfinity;
         void Consider(Vec2 at, Vec2 motion, Fleet enemy, bool closingOnly)
@@ -1276,7 +1269,7 @@ public partial class GameScreen : Node2D
             if (d > zone && !(hours <= 2)) return;
             if (best == null || hours < bestHours) { best = (d, closing); bestHours = hours; }
         }
-        var enemies = w.Fleets.Where(e => e.Side != Side.Player && e.Position.IsFinite).ToList();
+        var enemies = w.Fleets.Where(e => e.Side != Side.Player && e.Position.IsFinite && (heardBattle?.Has(e) == true || Sensors.Sees(w, Side.Player, e))).ToList();
         if (enemies.Count == 0) return null;
         foreach (var mine in w.Fleets.Where(f => f.Side == Side.Player && f.Position.IsFinite && Known(f)))
         {
@@ -1284,7 +1277,7 @@ public partial class GameScreen : Node2D
             foreach (var e in enemies)
             {
                 // Fleets already in contact that can't reach each other (a standoff) don't hold the clock back.
-                if (standoff != null && standoff.Contains(mine.Name) && standoff.Contains(e.Name)) continue;
+                if (standoff != null && standoff.Has(mine) && standoff.Has(e)) continue;
                 Consider(mine.Position, motion, e, false);
             }
         }
@@ -1315,10 +1308,10 @@ public partial class GameScreen : Node2D
             }
             // The same fleets meeting again soon after a contact ended (drifting in and out of range): no new pause.
             var again = w.Battles.Any(o => o.Id != b.Id && o.EndHour is double end && b.StartHour - end < RecontactQuietHours
-                                           && o.For(Side.Player).Fleets.Intersect(b.For(Side.Player).Fleets).Any()
-                                           && o.Foes(Side.Player).Fleets.Intersect(b.Foes(Side.Player).Fleets).Any());
+                                           && o.For(Side.Player).FleetIds.Intersect(b.For(Side.Player).FleetIds).Any()
+                                           && o.Foes(Side.Player).FleetIds.Intersect(b.Foes(Side.Player).FleetIds).Any());
             // Every enemy fleet in it is one you said not to pause for: a news line instead.
-            var rivals = w.Fleets.Where(f => f.Side is Side.Rival or Side.Third && b.Foes(Side.Player).Fleets.Contains(f.Name)).Select(f => f.Id).ToList();
+            var rivals = w.Fleets.Where(f => f.Side is Side.Rival or Side.Third && b.Has(f)).Select(f => f.Id).ToList();
             var quiet = rivals.Count > 0 && rivals.All(QuietEnemies.Contains);
             // Our role fleets are handling every enemy in it within their rules: no pause either.
             var handled = !quiet && QuietWhenHandled && HelpCalls.BattleInHand(w, b, Side.Player);
@@ -1377,8 +1370,7 @@ public partial class GameScreen : Node2D
     private bool SeenFight(Battle b)
     {
         var w = Sim.World;
-        var names = b.Sides.SelectMany(x => x.Fleets).ToHashSet();
-        return w.Fleets.Any(f => names.Contains(f.Name) && Sensors.Find(w, Side.Player, f.Id, seat: true)?.Visible == true);
+        return w.Fleets.Any(f => b.Has(f) && Sensors.Find(w, Side.Player, f.Id, seat: true)?.Visible == true);
     }
 
     private string NearestBodyName(Vec2 at) =>
@@ -1386,20 +1378,21 @@ public partial class GameScreen : Node2D
 
     /// <summary>The standing orders and autonomy of our fleets in a battle, for news of a far fight.</summary>
     private string FarOrders(Battle b) => string.Join("; ", Sim.World.Fleets
-        .Where(f => f.Side == Side.Player && b.For(Side.Player).Fleets.Contains(f.Name))
+        .Where(f => f.Side == Side.Player && b.Has(f))
         .Select(f => $"{f.Name}: {f.Stance}, autonomy {f.Autonomy}"));
 
-    private int _lastNoteId;
+    private HashSet<int>? _heardNotes;
 
     /// <summary>Decisions our fleets made for themselves: a News line once the news reaches the flagship.</summary>
     private void WatchNotes()
     {
         var w = Sim.World;
+        // Notes are heard one by one, not up to the newest: a far fleet's news arrives after later news from a near one.
+        _heardNotes ??= w.Light.Notes.Where(n => n.ArriveHour < w.Hour - 1).Select(n => n.Id).ToHashSet(); // heard before the game was loaded
+        if (_heardNotes.Count > 500) _heardNotes.IntersectWith(w.Light.Notes.Select(n => n.Id));
         foreach (var n in w.Light.Notes)
         {
-            if (n.Id <= _lastNoteId || n.Side != Side.Player || n.ArriveHour > w.Hour + 1e-9) continue;
-            _lastNoteId = Math.Max(_lastNoteId, n.Id);
-            if (n.ArriveHour < w.Hour - 1) continue; // already heard before the game was loaded
+            if (n.Side != Side.Player || n.ArriveHour > w.Hour + 1e-9 || !_heardNotes.Add(n.Id)) continue;
             var ago = w.Hour - n.Hour > 0.02 ? $" ({Format.Hours(w.Hour - n.Hour)} ago)" : "";
             var fleet = w.FindFleet(n.FleetId);
             // Say plainly who decided: the fleet on its own, a standing order you gave, or its supplies.
@@ -1585,8 +1578,9 @@ public partial class GameScreen : Node2D
         if (!w.Loop) return;
         var first = _researchSeen < 0;
         var me = Economy.Of(w, Side.Player);
+        // Two teams can finish in the same hour, and a gift can come with them: name every one.
         if (!first && me.Researched.Count > _researchSeen)
-            Alert(PauseEvent.ResearchDone, $"Research done: {GameData.Research(me.Researched[^1]).Name}", () => ShowResearch = true);
+            Alert(PauseEvent.ResearchDone, $"Research done: {string.Join(", ", me.Researched.Skip(_researchSeen).Select(id => GameData.Research(id).Name))}", () => ShowResearch = true);
         _researchSeen = me.Researched.Count;
 
         foreach (var s in w.Ships.Where(s => s.Side == Side.Player))
@@ -1632,8 +1626,7 @@ public partial class GameScreen : Node2D
         // New ships go to the fleet picked for the last one, while it still exists.
         var join = kind == OrderKind.Ship && BuildForFleetId is int j && Sim.World.FindFleet(j)?.Side == Side.Player ? BuildForFleetId : null;
         var at = kind == OrderKind.Ship && BuildAtBodyId is int y && Sim.World.FindBody(y)?.Owner == Side.Player ? BuildAtBodyId : null;
-        Sim.Issue(new QueueOrderCommand(Side.Player, kind, key, join, YardBodyId: at));
-        _main.RunGuarded("queueing an order", Sim.ApplyPending);
+        IssueNow(new QueueOrderCommand(Side.Player, kind, key, join, YardBodyId: at), "queueing an order");
     }
 
     /// <summary>The fleet last picked for a ship being built (new orders start with it).</summary>
@@ -1647,30 +1640,27 @@ public partial class GameScreen : Node2D
     {
         if (Economy.CanQueue(Sim.World, Side.Player, OrderKind.Ship, key) is string problem) { _main.Toast(problem); return; }
         var join = BuildForFleetId is int j && Sim.World.FindFleet(j)?.Side == Side.Player ? BuildForFleetId : null;
-        Sim.Issue(new QueueOrderCommand(Side.Player, OrderKind.Ship, key, join, YardBodyId: bodyId));
-        _main.RunGuarded("queueing a ship", Sim.ApplyPending);
+        IssueNow(new QueueOrderCommand(Side.Player, OrderKind.Ship, key, join, YardBodyId: bodyId), "queueing a ship");
     }
 
     /// <summary>Choose the fleet a ship being built will join (null: the fleet at the shipyard).</summary>
     public void SetOrderFleet(int orderId, int? fleetId)
     {
         BuildForFleetId = fleetId;
-        Sim.Issue(new SetOrderFleetCommand(Side.Player, orderId, fleetId));
-        _main.RunGuarded("choosing a fleet", Sim.ApplyPending);
+        IssueNow(new SetOrderFleetCommand(Side.Player, orderId, fleetId), "choosing a fleet");
     }
 
-    /// <summary>Issue a command from a panel and apply it at once (it still travels at light speed if lag is on).</summary>
+    /// <summary>
+    /// Issue a command from a panel and apply it at once (it still travels at light speed if lag is on). Every order of the
+    /// player's goes through here: one that is only queued does nothing, and shows nothing, while the game is paused.
+    /// </summary>
     public void IssueNow(GameCommand command, string what)
     {
         Sim.Issue(command);
         _main.RunGuarded(what, Sim.ApplyPending);
     }
 
-    public void CancelOrder(int orderId)
-    {
-        Sim.Issue(new CancelOrderCommand(Side.Player, orderId));
-        _main.RunGuarded("cancelling an order", Sim.ApplyPending);
-    }
+    public void CancelOrder(int orderId) => IssueNow(new CancelOrderCommand(Side.Player, orderId), "cancelling an order");
 
     public void ShowLastReport() => Report = Sim.World.Battles.LastOrDefault();
     public void CloseReport() => Report = null;
@@ -1703,7 +1693,7 @@ public partial class GameScreen : Node2D
 
     public void OrderStance(Stance stance, bool retreat)
     {
-        if (MyFleet is Fleet f) Sim.Issue(new SetStanceCommand(f.Id, stance, retreat));
+        if (MyFleet is Fleet f) IssueNow(new SetStanceCommand(f.Id, stance, retreat), "setting the stance");
     }
 
     // ---- Fleet orders -----------------------------------------------------------------------
@@ -1711,43 +1701,43 @@ public partial class GameScreen : Node2D
     public void BuildStation(int bodyId, string kind)
     {
         if (Economy.CanBuildStation(Sim.World, Side.Player, bodyId, kind) is string problem) { _main.Toast(problem); return; }
-        Sim.Issue(new BuildStationCommand(Side.Player, bodyId, kind));
+        IssueNow(new BuildStationCommand(Side.Player, bodyId, kind), "building a station");
     }
 
     public void OrderMission(Mission mission, int? bodyId, int? escortFleetId)
     {
-        if (MyFleet is Fleet f) Sim.Issue(new SetMissionCommand(f.Id, mission, bodyId, escortFleetId));
+        if (MyFleet is Fleet f) IssueNow(new SetMissionCommand(f.Id, mission, bodyId, escortFleetId), "setting a mission");
     }
 
     public void OrderCover(CoverStyle cover, FireAt fireAt)
     {
-        if (MyFleet is Fleet f) Sim.Issue(new SetCoverCommand(f.Id, cover, fireAt));
+        if (MyFleet is Fleet f) IssueNow(new SetCoverCommand(f.Id, cover, fireAt), "setting cover");
     }
 
     public void OrderProtect(int shipId, bool on)
     {
-        if (Sim.World.FindShip(shipId) is Ship s && s.Side == Side.Player) Sim.Issue(new SetProtectCommand(s.FleetId, s.Id, on));
+        if (Sim.World.FindShip(shipId) is Ship s && s.Side == Side.Player) IssueNow(new SetProtectCommand(s.FleetId, s.Id, on), "protecting a ship");
     }
 
     public void OrderHeat(RadiatorMode radiators, bool autoSinks)
     {
-        if (MyFleet is Fleet f) Sim.Issue(new SetHeatCommand(f.Id, radiators, autoSinks));
+        if (MyFleet is Fleet f) IssueNow(new SetHeatCommand(f.Id, radiators, autoSinks), "setting the radiators");
     }
 
     public void EjectSinks()
     {
-        if (MyFleet is Fleet f) Sim.Issue(new EjectHeatSinksCommand(f.Id));
+        if (MyFleet is Fleet f) IssueNow(new EjectHeatSinksCommand(f.Id), "ejecting heat sinks");
     }
 
     public void OrderFireControl(bool longShots, MissileLaunch launch)
     {
-        if (MyFleet is Fleet f) Sim.Issue(new SetFireControlCommand(f.Id, longShots, launch));
+        if (MyFleet is Fleet f) IssueNow(new SetFireControlCommand(f.Id, longShots, launch), "setting fire control");
     }
 
     public void DropMissiles(double waitHours)
     {
         if (MyFleet is not Fleet f) return;
-        Sim.Issue(new DropMissilesCommand(f.Id, waitHours));
+        IssueNow(new DropMissilesCommand(f.Id, waitHours), "dropping missiles");
         _main.Toast(waitHours <= 0 ? $"{f.Name} drops missiles: they go for the first enemy that passes close" : $"{f.Name} drops missiles: they wake in {Format.Hours(waitHours)}");
     }
 
@@ -1755,26 +1745,26 @@ public partial class GameScreen : Node2D
     {
         if (MyFleet is not Fleet f) return;
         if (Drones.CanSend(Sim.World, Side.Player, f.Id) is string problem) { _main.Toast(problem); return; }
-        Sim.Issue(new SendDroneCommand(Side.Player, f.Id));
+        IssueNow(new SendDroneCommand(Side.Player, f.Id), "sending a drone");
         _main.Toast($"Drone away to {f.Name}");
     }
 
     public void ToggleRadioSilence() =>
-        Sim.Issue(new SetRadioSilenceCommand(Side.Player, !Economy.Of(Sim.World, Side.Player).RadioSilence));
+        IssueNow(new SetRadioSilenceCommand(Side.Player, !Economy.Of(Sim.World, Side.Player).RadioSilence), "radio silence");
 
     public void OrderAutonomy(AutonomyLevel level)
     {
-        if (MyFleet is Fleet f) Sim.Issue(new SetAutonomyCommand(f.Id, level));
+        if (MyFleet is Fleet f) IssueNow(new SetAutonomyCommand(f.Id, level), "setting autonomy");
     }
 
     public void OrderHold(HoldStyle hold)
     {
-        if (MyFleet is Fleet f) Sim.Issue(new SetHoldCommand(f.Id, hold));
+        if (MyFleet is Fleet f) IssueNow(new SetHoldCommand(f.Id, hold), "setting how the fleet holds");
     }
 
     public void OrderStop()
     {
-        if (MyFleet is Fleet f) Sim.Issue(new StopFleetCommand(f.Id));
+        if (MyFleet is Fleet f) IssueNow(new StopFleetCommand(f.Id), "stopping a fleet");
     }
 
     public void OrderSplit(IReadOnlyCollection<int> shipIds)
@@ -1821,8 +1811,9 @@ public partial class GameScreen : Node2D
             _main.Toast($"{f.Name} cannot join {into.Name}: {problem}", onClick: GoToFleet(f.Id));
             return;
         }
-        Sim.Issue(new GatherFleetsCommand(into.Id, new List<int> { f.Id }, Settings.Speed));
-        _main.Toast(Fleets.CanJoin(f, into) ? $"{f.Name} joins {into.Name}" : $"{f.Name} flies to join {into.Name}");
+        var together = Fleets.CanJoin(f, into);
+        IssueNow(new GatherFleetsCommand(into.Id, new List<int> { f.Id }, Settings.Speed), "joining a fleet");
+        _main.Toast(together ? $"{f.Name} joins {into.Name}" : $"{f.Name} flies to join {into.Name}");
     }
 
     /// <summary>Merge the picked fleets into the largest: close ones at once, the rest fly to it first.</summary>
@@ -1838,8 +1829,13 @@ public partial class GameScreen : Node2D
             _main.Toast($"Cannot gather into {into.Name}: {stuck[0].f.Name}: {stuck[0].Problem}");
             return;
         }
-        Sim.Issue(new GatherFleetsCommand(into.Id, group.Skip(1).Where(f => stuck.All(x => x.f != f)).Select(f => f.Id).ToList(), Settings.Speed));
-        _main.Toast($"Gathering {group.Count - stuck.Count} fleets into {into.Name}"
+        var going = group.Skip(1).Where(f => stuck.All(x => x.f != f)).ToList();
+        var here = going.Count(f => Fleets.CanJoin(f, into));
+        IssueNow(new GatherFleetsCommand(into.Id, going.Select(f => f.Id).ToList(), Settings.Speed), "gathering fleets");
+        static string Count(int n) => n == 1 ? "1 fleet" : $"{n} fleets";
+        var flying = going.Count - here;
+        _main.Toast((here == 0 ? $"{Count(flying)} {(flying == 1 ? "flies" : "fly")} to {into.Name} to join it"
+                        : $"Merging {Count(here)} into {into.Name}" + (flying == 0 ? "" : $"; {flying} more {(flying == 1 ? "flies" : "fly")} there first"))
                     + string.Concat(stuck.Select(x => $". {x.f.Name} cannot join: {x.Problem}")));
         Select(into.Id);
     }
@@ -1897,6 +1893,7 @@ public partial class GameScreen : Node2D
     public void Replan()
     {
         _planAge = 0;
+        _planStamp = WorldStamp();
         if (Planner is not PlannerState p || Sim.World.FindFleet(p.FleetId) is not Fleet f) { Planner = null; return; }
         _main.RunGuarded("planning a route", () =>
         {
@@ -1979,7 +1976,7 @@ public partial class GameScreen : Node2D
         if (Planner is PlannerState meeting && meeting.Meet != null && !Settings.ChaseGoNow)
         {
             // Waiting for the quarry at our planet: the command itself works out the wait (and any flight there).
-            Sim.Issue(new PlanFlightCommand(meeting.FleetId, Request(meeting)));
+            IssueNow(new PlanFlightCommand(meeting.FleetId, Request(meeting)), "ordering a flight");
             Planner = null;
             return;
         }
@@ -1987,9 +1984,9 @@ public partial class GameScreen : Node2D
         var depart = Settings.Route == RouteKind.Wait && p.TargetFleetId == null ? Math.Max(Sim.World.Tick, (long)Math.Round(flight.DepartHour)) : Sim.World.Tick;
         var request = Request(p) with { DepartTick = depart, FlybyBodyId = flight.FlybyBodyId };
         if (p.TargetFleetId == null && Settings.FastAhead && Settings.Arrival == ArrivalStyle.Brake && Sim.World.FindFleet(p.FleetId) is Fleet f && HasFastShips(f))
-            Sim.Issue(new SendAheadCommand(p.FleetId, request));
+            IssueNow(new SendAheadCommand(p.FleetId, request), "ordering a flight");
         else
-            Sim.Issue(new PlanFlightCommand(p.FleetId, request));
+            IssueNow(new PlanFlightCommand(p.FleetId, request), "ordering a flight");
         Planner = null;
     }
 
@@ -1998,8 +1995,12 @@ public partial class GameScreen : Node2D
         if (Planner == null) return;
         if (MyFleet?.Id != Planner.FleetId) { Planner = null; return; }
         _planAge += delta;
-        if (_planAge > (Settings.Route == RouteKind.Slingshot ? 2.0 : 0.3)) Replan(); // a slingshot search takes longer
+        // Not while nothing has moved and no order was given since (paused, say): the plan would come out the same.
+        if (_planAge > (Settings.Route == RouteKind.Slingshot ? 2.0 : 0.3) && _planStamp != WorldStamp()) Replan(); // a slingshot search takes longer
     }
+
+    /// <summary>Changes with every step of the simulation and every order.</summary>
+    private (long Tick, int Sub, int Orders) WorldStamp() => (Sim.World.Tick, Sim.World.Sub, Sim.Replay.Commands.Count);
     public bool IsFollowing(int id) => _follow == id || _followAlso.Contains(id);
 
     // ---- Input ----------------------------------------------------------------------------
@@ -2226,9 +2227,11 @@ public partial class GameScreen : Node2D
                 _main.Toast("Ironman: no loading back. The game saves itself as you play");
                 break;
             case Key.F9:
+                // It sits next to F8 (send a report), so the game you leave is kept: a slip of the finger costs nothing.
                 var path = SaveSlots.PathFor(_main.Paths, SaveSlots.QuickSave);
-                if (File.Exists(path)) _main.LoadGame(path);
-                else _main.Toast("No quick save yet");
+                if (!File.Exists(path)) { _main.Toast("No quick save yet"); break; }
+                if (_main.RunGuarded("saving before a quick load", () => SaveSlots.WriteAutosave(_main.Paths, Sim)))
+                    _main.LoadGame(path, "Quick save loaded. The game you left is the newest autosave (Esc, Load game)");
                 break;
             case Key.Escape when Planner != null:
                 CancelPlanning();

@@ -504,7 +504,7 @@ public static class Intentions
         return i.Kind == PlanKind.Massing ? $"strike could follow in {range}" : i.Kind == PlanKind.Research ? $"done in {range}" : range;
     }
 
-    /// <summary>One line for lists: "Likely next move: Attack on Verdant, 3 to 6 days · 4 ships · 55% sure".</summary>
+    /// <summary>One line for lists: "Likely next move: Attack on Verdant, 3 to 6 days · 4 ships · 55 % sure".</summary>
     public static string Line(World w, Intercept i) =>
         $"{What(i)}, {When(w, i)}" + (i.Ships > 0 ? $" · {i.Ships} ship{(i.Ships == 1 ? "" : "s")}" : "") + $" · {SureNow(w, i):P0} sure";
 

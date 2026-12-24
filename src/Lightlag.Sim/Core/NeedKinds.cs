@@ -152,16 +152,16 @@ public static class NeedKinds
         return age < 1 ? "new" : $"for {Span(age)}";
     }
 
-    /// <summary>A boarding or invasion call by its Needs you key, with the order that picks each option.</summary>
-    private static (WarCall Call, Func<int, GameCommand> Pick)? CallOf(World w, Side side, string key)
+    /// <summary>A boarding or invasion call by its Needs you key, with the order that picks each option and why one can't be picked now.</summary>
+    private static (WarCall Call, Func<int, GameCommand> Pick, Func<int, string?> Problem)? CallOf(World w, Side side, string key)
     {
         if (IdAt(key, 1) is not int id) return null;
         if (key.StartsWith("board-call:", StringComparison.Ordinal))
             foreach (var b in w.Boardings.Where(b => b.Side == side))
-                if (b.Calls.Find(c => c.Id == id) is { } c) return (c, i => new BoardingCallCommand(b.Id, c.Id, i));
+                if (b.Calls.Find(c => c.Id == id) is { } c) return (c, i => new BoardingCallCommand(b.Id, c.Id, i), _ => null);
         if (key.StartsWith("ground-call:", StringComparison.Ordinal))
             foreach (var body in w.Bodies.Where(x => x.Front is { } fr && fr.Side == side))
-                if (body.Front!.Calls.Find(c => c.Id == id) is { } c) return (c, i => new GroundCallCommand(side, body.Id, c.Id, i));
+                if (body.Front!.Calls.Find(c => c.Id == id) is { } c) return (c, i => new GroundCallCommand(side, body.Id, c.Id, i), i => Ground.CallProblem(w, body, c, i));
         return null;
     }
 
@@ -180,10 +180,10 @@ public static class NeedKinds
                 if (i != ev.Call.AutoPick)
                     list.Add(new NeedChoice(ev.Call.Options[i], new PickEventCommand(side, ev.Id, i), i < ev.Call.Effects.Count ? ev.Call.Effects[i] : null));
         }
-        else if (CallOf(w, side, n.Key) is var (call, pick) && call.Open)
+        else if (CallOf(w, side, n.Key) is var (call, pick, problem) && call.Open)
         {
             for (var i = 0; i < call.Options.Count; i++)
-                if (i != call.AutoPick)
+                if (i != call.AutoPick && problem(i) == null)
                     list.Add(new NeedChoice(call.Options[i], pick(i), i < call.Effects.Count ? call.Effects[i] : null));
         }
         else if (kind is "low" or "supply" or "chain:soon" or "contact" or "hurt" or "rule" or "refit"

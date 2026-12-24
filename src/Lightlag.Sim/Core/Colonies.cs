@@ -105,6 +105,9 @@ public sealed class Shipment
     /// <summary>A planet to go by on the way (the run's route setting, see SupplyChain), and whether it has been passed.</summary>
     public int? ViaBodyId { get; set; }
     public bool ViaDone { get; set; }
+
+    /// <summary>Taking its load back (ToBodyId is where to): the planet it was for was lost or cut off, or its source was lost.</summary>
+    public bool Back { get; set; }
 }
 
 /// <summary>A run the player set: carry a good (or all spare) from one planet to another every so many days, perhaps escorted.</summary>
@@ -147,9 +150,11 @@ public sealed record ColoniesData(
 /// The planet power grid (see Grid). Battery banks charge from spare power at ChargeEfficiency and give up to
 /// DischargeShare of their room an hour. When power runs short the grid sheds whole buildings (Low first, then
 /// Normal, then High) and gives what is left to the next building in line as a brownout if that covers at
-/// least BrownoutMin of its draw. Shed warnings reach Needs you after WarnHours of shedding.
+/// least BrownoutMin of its draw. Shed warnings reach Needs you after WarnHours of shedding, or
+/// ShadowWarnHours while the solar fields are only in a passing shadow.
 /// </summary>
-public sealed record GridData(double ChargeEfficiency = 0.85, double DischargeShare = 0.25, double BrownoutMin = 0.25, double WarnHours = 6);
+public sealed record GridData(double ChargeEfficiency = 0.85, double DischargeShare = 0.25, double BrownoutMin = 0.25, double WarnHours = 6,
+    double ShadowWarnHours = 72);
 
 /// <summary>
 /// Colonies: each held body has a board of tiles where buildings are placed as shaped pieces. Pieces need
@@ -1153,10 +1158,69 @@ public static class Colonies
 
     public static double Hold(World w, Fleet f) => w.ShipsOf(f).Where(IsHauler).Sum(s => Fitting.Spec(s).Cargo);
 
-    /// <summary>Freighter fleets with nothing to do: no supply run, no shipment, stopped, of only cargo ships.</summary>
+    /// <summary>
+    /// Freighter fleets with nothing to do: no supply run, no shipment, stopped, of only cargo ships that can fly. One in a
+    /// refit bay, helping a damaged fleet, or waiting to join another is busy (they used to be sent off with a load).
+    /// </summary>
     public static IEnumerable<Fleet> FreeHaulers(World w, Side side) =>
         w.Fleets.Where(f => f.Side == side && f.ShipIds.Count > 0 && f.SupplyRunFor == null && f.PeopleRun == null && f.Flight == null && !f.Retreating
-                            && w.ShipsOf(f).All(IsHauler) && !w.Shipments.Any(s => s.FleetId == f.Id));
+                            && f.Refit == null && f.Rescue == null && f.JoinFleetId == null && f.TransferTo == null
+                            && (f.RejoinFleetId == null || f.RejoinWhen == RejoinWhen.Never)
+                            && w.ShipsOf(f).All(s => IsHauler(s) && !s.Crippled) && !w.Shipments.Any(s => s.FleetId == f.Id));
+
+    /// <summary>
+    /// A fleet has joined another (see Fleets.Absorb). Freighters joining freighters carry their load on. Joining any other
+    /// fleet, the run is over: what they had on board goes ashore if they hold orbit at a planet of theirs. A fleet named
+    /// as the escort of a run has other company now, so that run is without one until another is picked.
+    /// </summary>
+    public static void HaulersMerged(World w, Fleet gone, Fleet into)
+    {
+        void Tell(string text) => w.Light.Notes.Add(new FleetNote(w.Light.NextNoteId++, into.Side, into.Id, w.Hour,
+            w.Hour + Light.DelayHours(w, into.Side, into.Position), text, NoteKind.Supply));
+        string Named(int id) => w.FindBody(id)?.Name ?? "a planet";
+        foreach (var s in w.Shipments.Where(s => s.FleetId == gone.Id).ToList())
+        {
+            if (into.SupplyRunFor == null && w.ShipsOf(into).All(IsHauler) && !w.Shipments.Any(o => o.FleetId == into.Id))
+            {
+                s.FleetId = into.Id;
+                continue;
+            }
+            w.Shipments.Remove(s);
+            var ashore = s.Loaded && into.Hold == HoldStyle.Orbit && into.OrbitBodyId is int id && w.FindBody(id) is Body at && at.Owner == s.Side ? at : null;
+            if (ashore != null)
+                foreach (var (good, amount) in s.Cargo) ashore.Stock[good] = Held(ashore, good) + amount;
+            Tell($"{gone.Name} joined {into.Name}: its run from {Named(s.FromBodyId)} to {Named(s.ToBodyId)} is off"
+                 + (ashore != null ? $", and its load goes ashore at {ashore.Name}" : s.Loaded ? ", and its load is given up" : ""));
+        }
+        foreach (var run in w.FixedRuns.Where(r => r.EscortFleetId == gone.Id))
+        {
+            run.EscortFleetId = null;
+            Tell($"{gone.Name} joined {into.Name}: the run from {Named(run.FromBodyId)} to {Named(run.ToBodyId)} has no escort now");
+        }
+        var routes = Economy.Of(w, into.Side).Supply.Routes;
+        foreach (var route in routes.Where(r => r.EscortFleetId == gone.Id).ToList())
+        {
+            route.EscortFleetId = null;
+            if (route.ViaBodyId == null) routes.Remove(route); // nothing is set for it any more: back to plain Auto
+            Tell($"{gone.Name} joined {into.Name}: the route from {Named(route.FromBodyId)} to {Named(route.ToBodyId)} has no escort now");
+        }
+    }
+
+    /// <summary>What a freighter carries and where to, or why it can't get there, for its fleet panel (null: it has no load to carry).</summary>
+    public static string? LoadStatus(World w, Fleet f)
+    {
+        if (w.Shipments.Find(s => s.FleetId == f.Id) is not Shipment s) return null;
+        string Named(int id) => w.FindBody(id)?.Name ?? "a planet";
+        var load = string.Join(", ", s.Cargo.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => FormattableString.Invariant($"{c.Value:0} {GoodName(c.Key).ToLowerInvariant()}")));
+        var next = !s.Loaded ? s.FromBodyId : s.ViaBodyId is int via && !s.ViaDone ? via : s.ToBodyId;
+        var text = s.Back ? $"Taking {load} back to {Named(s.ToBodyId)}"
+            : s.Loaded ? $"Carrying {load} from {Named(s.FromBodyId)} to {Named(s.ToBodyId)}"
+            : $"Fetching {load} at {Named(s.FromBodyId)} for {Named(s.ToBodyId)}";
+        if (f.Flight != null || w.FindBody(next) is Body b && Economy.InOrbitAt(f, b)) return text;
+        return AtRepairs(f) ? $"{text}, once it is fit to fly"
+            : Supply.Filling(w, f) ? $"{text}, once its tanks are full"
+            : $"{text}. It can't get to {Named(next)} on the fuel it has: send a supply ship";
+    }
 
     public static string? ShipmentTo(World w, Side side, int bodyId, string good) =>
         w.Shipments.Any(s => s.Side == side && s.ToBodyId == bodyId && s.Cargo.ContainsKey(good)) ? good : null;
@@ -1188,12 +1252,14 @@ public static class Colonies
         // Sources also take in stations' stores (a skimmer's helium-3 over a gas giant).
         var sources = w.Bodies.Where(b => b.Owner == side && (b.Board != null || b.Stock.Count > 0)).OrderBy(b => b.Id).ToList();
         var asks = new List<(Body To, string Good, double UpTo, double Severity)>();
-        foreach (var to in w.Bodies.Where(b => b.Owner == side && b.Board != null).OrderBy(b => b.Id))
+        foreach (var to in w.Bodies.Where(b => b.Owner == side && b.Board != null && !Economy.Blockaded(w, b)).OrderBy(b => b.Id))
             foreach (var good in Goods.Select(g => g.Id))
                 if (Asks(to, good, out var upTo) && ShipmentTo(w, side, to.Id, good) == null)
                     asks.Add((to, good, upTo, SupplyChain.ShortSeverity(to, good)));
         var served = new HashSet<int>();
-        foreach (var (to, good, upTo, _) in asks.OrderByDescending(a => a.Severity).ThenBy(a => a.To.Id).ThenBy(a => a.Good, StringComparer.Ordinal))
+        // Food for a world about to run out goes before anything else: people go hungry at once, a building can wait.
+        foreach (var (to, good, upTo, _) in asks.OrderBy(a => a.Good == Food && SupplyChain.FoodLeftDays(a.To) < RunOutDays ? 0 : 1)
+                     .ThenByDescending(a => a.Severity).ThenBy(a => a.To.Id).ThenBy(a => a.Good, StringComparer.Ordinal))
         {
             if (free.Count == 0) return;
             if (served.Contains(to.Id)) continue; // one load a planet a round
@@ -1233,7 +1299,7 @@ public static class Colonies
     public static IEnumerable<(Body From, Body To, string Good, double Amount)> TransportWanted(World w, Side side)
     {
         var sources = w.Bodies.Where(b => b.Owner == side && (b.Board != null || b.Stock.Count > 0)).OrderBy(b => b.Id).ToList();
-        foreach (var to in w.Bodies.Where(b => b.Owner == side && b.Board != null).OrderBy(b => b.Id))
+        foreach (var to in w.Bodies.Where(b => b.Owner == side && b.Board != null && !Economy.Blockaded(w, b)).OrderBy(b => b.Id))
             foreach (var good in Goods.Select(g => g.Id))
             {
                 if (!Asks(to, good, out var upTo) || ShipmentTo(w, side, to.Id, good) != null) continue;
@@ -1350,17 +1416,30 @@ public static class Colonies
     private static void FixedRuns(Simulation sim, Side side)
     {
         var w = sim.World;
+        foreach (var run in w.FixedRuns.Where(r => r.Side == side).ToList())
+        {
+            var (from, to) = (w.FindBody(run.FromBodyId), w.FindBody(run.ToBodyId));
+            if (from?.Owner == side && to?.Owner == side) continue;
+            // An end of it was lost: the run is over. One the player set is his order, so he is told.
+            w.FixedRuns.Remove(run);
+            var why = LostWhy(w, from?.Owner == side ? to : from);
+            sim.Log.Info("transport", "A run is over", new { side = side.ToString(), run = run.Id, run.FromBodyId, run.ToBodyId, run.Good, run.Auto, why });
+            if (!run.Auto)
+                Tell(w, side, null, w.Hour, $"The run from {from?.Name ?? "a planet"} to {to?.Name ?? "a planet"} is over: {why}");
+        }
         // Food to a world about to run dry first (it goes hungry at once); then most overdue first, so one freighter
         // serves the runs one after another until more are built.
         foreach (var run in w.FixedRuns.Where(r => r.Side == side && w.Hour >= r.NextHour)
                      .OrderBy(r => ShortRuns.FoodUrgent(w, r) ? 0 : 1).ThenBy(r => r.NextHour).ThenBy(r => r.Id).ToList())
         {
-            if (w.FindBody(run.FromBodyId) is not Body from || w.FindBody(run.ToBodyId) is not Body to || from.Owner != side || to.Owner != side)
+            if (w.FindBody(run.FromBodyId) is not Body from || w.FindBody(run.ToBodyId) is not Body to) continue;
+            if (w.Shipments.Any(s => s.RunId == run.Id)) continue;
+            // Nothing gets in or out under the enemy's guns: the load waits until the orbit is clear.
+            if (ShortRuns.CutOff(w, run) is Body cut)
             {
-                w.FixedRuns.Remove(run);
+                run.LastSkip = $"{cut.Name} is blockaded";
                 continue;
             }
-            if (w.Shipments.Any(s => s.RunId == run.Id)) continue;
             // An Auto food run waits while the world still has a good store, so the freighter isn't sent a long way
             // with a few days' food while another world runs dry.
             if (run.Auto && run.Good == Food && !ShortRuns.FoodLow(w, run)) continue;
@@ -1434,7 +1513,18 @@ public static class Colonies
                     $"A freighter bound for {to?.Name ?? "a planet"} was lost with its cargo", NoteKind.Supply));
                 continue;
             }
-            if (from == null || to == null || to.Owner != s.Side) { w.Shipments.Remove(s); continue; }
+            if (from == null || to == null) { w.Shipments.Remove(s); continue; }
+            if (to.Owner != s.Side || !s.Loaded && from.Owner != s.Side)
+            {
+                CallOff(sim, s, fleet, from, to, LostWhy(w, to.Owner != s.Side ? to : from));
+                continue;
+            }
+            // An enemy holds the orbit it is bound for: it flies on while that may still end, and turns back a day out.
+            if (!s.Back && s.Loaded && fleet.Flight is { } way && way.TargetBodyId == to.Id && way.ArriveHour - w.Hour < TurnBackHours && Economy.Blockaded(w, to))
+            {
+                CallOff(sim, s, fleet, from, to, $"{to.Name} is blockaded");
+                continue;
+            }
             if (!s.Loaded)
             {
                 if (!Economy.InOrbitAt(fleet, from)) { Fly(sim, fleet, from); continue; }
@@ -1450,12 +1540,28 @@ public static class Colonies
             }
             if (s.ViaBodyId is int via && !s.ViaDone)
             {
-                if (w.FindBody(via) is not Body by || by.Owner != s.Side || Economy.InOrbitAt(fleet, by)) s.ViaDone = true;
-                else { Fly(sim, fleet, by); continue; }
+                var by = w.FindBody(via);
+                if (by != null && Economy.InOrbitAt(fleet, by)) s.ViaDone = true;
+                else if (ViaCut(w, s, fleet, by) is string cut)
+                {
+                    // No use going by there any more: straight on instead.
+                    if (AtRepairs(fleet)) continue;
+                    if (fleet.Flight == null) Supply.SetOut(sim, fleet, to);
+                    else Fleets.FlyTo(w, fleet, to);
+                    if (fleet.Flight?.TargetBodyId != to.Id) continue;
+                    s.ViaDone = true;
+                    Autonomy.Report(sim, fleet, $"{fleet.Name} goes straight to {to.Name}: {cut}", NoteKind.Supply);
+                }
+                else { Fly(sim, fleet, by!); continue; }
             }
             if (!Economy.InOrbitAt(fleet, to)) { Fly(sim, fleet, to); continue; }
             foreach (var (good, amount) in s.Cargo) to.Stock[good] = Held(to, good) + amount;
             w.Shipments.Remove(s);
+            if (s.Back)
+            {
+                Autonomy.Report(sim, fleet, $"{fleet.Name} is back at {to.Name}, and its load goes ashore there", NoteKind.Supply);
+                continue;
+            }
             Economy.Of(w, s.Side).Totals.Deliveries++;
             SupplyChain.NoteDelivery(w, s);
             sim.Log.Info("planets", $"{fleet.Name} delivers to {to.Name}", new { side = s.Side.ToString(), cargo = s.Cargo });
@@ -1464,10 +1570,58 @@ public static class Colonies
 
     private static void Fly(Simulation sim, Fleet f, Body body)
     {
-        if (f.Flight is { TargetBodyId: int t } && t == body.Id) return;
-        if (f.Flight != null) return;
-        var plan = FlightPlanner.Plan(sim.World, f, new FlightRequest(body.Id, body.Position, Economy.ReinforceSpeed, ArrivalStyle.Brake, HoldStyle.Orbit, sim.World.Tick));
-        if (plan is { Ok: true, Flight: Flight flight }) { f.Flight = flight; f.Chase = null; }
+        if (!AtRepairs(f)) Supply.SetOut(sim, f, body);
+    }
+
+    /// <summary>Pulling back, being mended after it, or in for a refit: a load waits until that is done.</summary>
+    private static bool AtRepairs(Fleet f) => f.Retreating || f.Refit != null;
+
+    /// <summary>A freighter bound for a planet the enemy blockades turns back when it is this close (hours).</summary>
+    public const double TurnBackHours = 24;
+
+    /// <summary>Why a run no longer goes by the planet of its route setting (null: it does): the planet was lost, or an enemy holds its orbit and the freighter is about to set out or a day away.</summary>
+    private static string? ViaCut(World w, Shipment s, Fleet fleet, Body? by) =>
+        by == null || by.Owner != s.Side ? LostWhy(w, by)
+        : (fleet.Flight == null || fleet.Flight.ArriveHour - w.Hour < TurnBackHours) && Economy.Blockaded(w, by) ? $"{by.Name} is blockaded"
+        : null;
+
+    private static string LostWhy(World w, Body? lost) =>
+        lost == null ? "one end of it is gone" : lost.Owner is Side o ? $"{lost.Name} is now {Sides.Them(w, o)}'s" : $"{lost.Name} was lost";
+
+    /// <summary>News for a side's command, about a fleet of its own or (null) about none.</summary>
+    private static void Tell(World w, Side side, Fleet? f, double hour, string text) =>
+        w.Light.Notes.Add(new FleetNote(w.Light.NextNoteId++, side, f?.Id ?? 0, w.Hour, hour, text, NoteKind.Supply));
+
+    /// <summary>
+    /// A run can't be finished: one end of it was lost, or the enemy holds the orbit it is bound for. A freighter with its
+    /// load aboard takes that back to where it came from, or to the nearest planet its side still holds; an empty one goes
+    /// to the nearest. (They used to stay wherever they were, and the load was gone.)
+    /// </summary>
+    private static void CallOff(Simulation sim, Shipment s, Fleet fleet, Body from, Body to, string why)
+    {
+        var w = sim.World;
+        var goal = w.Bodies.Where(b => b.Owner == s.Side && !(b.Id == to.Id && s.Loaded))
+            .OrderBy(b => Economy.Blockaded(w, b) ? 1 : 0).ThenBy(b => s.Loaded && b.Id == from.Id ? 0 : 1)
+            .ThenBy(b => Vec2.Distance(b.Position, fleet.Position)).ThenBy(b => b.Id).FirstOrDefault();
+        var there = goal != null && Economy.InOrbitAt(fleet, goal);
+        var later = AtRepairs(fleet); // it is running from a fight or in the yard: that comes first
+        var flies = goal != null && !there && !later && Fleets.FlyTo(w, fleet, goal);
+        if (!flies && !there && !later && fleet.Flight != null) new StopFleetCommand(fleet.Id) { Source = "transport" }.Apply(w, sim);
+        sim.Log.Info("transport", $"{fleet.Name} breaks off its run", new { fleetId = fleet.Id, shipment = s.Id, from = from.Id, to = to.Id, s.Loaded, goal = goal?.Id, why });
+        var run = $"its run from {from.Name} to {to.Name} is off";
+        var days = flies ? Planets.SpanText(fleet.Flight!.ArriveHour - w.Hour) : "";
+        if (!s.Loaded || goal == null)
+        {
+            w.Shipments.Remove(s);
+            if (s.Loaded) foreach (var (good, amount) in s.Cargo) Ledger.Out(w, s.Side, good, amount, "lost in transit");
+            Autonomy.Report(sim, fleet, $"{fleet.Name}: {why}, so {run}"
+                + (goal == null ? ". There is no planet left to go to" : there || later ? "" : flies ? $". It goes to {goal.Name}, in about {days}" : $". It has too little fuel to get to {goal.Name}"), NoteKind.Supply);
+            return;
+        }
+        (s.FromBodyId, s.ToBodyId) = (to.Id, goal.Id);
+        (s.Back, s.RunId, s.ViaBodyId, s.ViaDone) = (true, null, null, false);
+        Autonomy.Report(sim, fleet, $"{fleet.Name}: {why}, so {run}. "
+            + (there ? $"Its load goes ashore at {goal.Name}" : later ? $"Its load goes to {goal.Name} once the ship is fit to fly" : flies ? $"It takes its load to {goal.Name}, in about {days}" : $"It has too little fuel to take its load to {goal.Name}, and needs a supply ship"), NoteKind.Supply);
     }
 
     // ---- Orders -------------------------------------------------------------------------------
@@ -1486,7 +1640,7 @@ public static class Colonies
         if (data.Hot && !Hot(w, b)) return "Only on volcanic worlds and planets close to the sun";
         if (!queue && Budget.Problem(w, side, Pot.Buildings, data.Cost) is string tooLow) return tooLow;
         if (x is int px && y is int py) return FitProblem(b, data, px, py, turned);
-        return BestSpot(b, data) == null ? $"No room for a {data.Name.ToLowerInvariant()} on {b.Name}" : null;
+        return BestSpot(b, data) == null ? $"No room for {Wording.A(data.Name.ToLowerInvariant())} on {b.Name}" : null;
     }
 
     /// <summary>Hot enough for a geothermal plant: a volcanic world, or within 0.6 AU of a star like the sun (closer to a dimmer one).</summary>
