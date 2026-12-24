@@ -6,7 +6,7 @@
 
 1. Simulation tests.
 2. A 20-game headless batch with strict rule checks, and a one-pass battle sweep.
-3. Installs Godot 4.7.2 (.NET) and builds the game.
+3. Installs Godot 4.8 (.NET) and builds the game.
 4. Smoke test: runs the real game headless with `--smoke-test` (plays 30 days, writes a report, quits).
 5. Exports the Windows build and bundles the headless runner and the launcher scripts into a zip.
 6. On `main` only: publishes it as a GitHub release `v0.0.<run number>`, marked latest.

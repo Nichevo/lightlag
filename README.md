@@ -75,7 +75,7 @@ check switched to strict. The title screen shows last night's result.
 | `game/` | The Godot project: screens, drawing and input only |
 | `tools/` | Windows launcher, shortcut setup and nightly scripts |
 
-Developing: install the .NET 8 SDK and the Godot 4.7 .NET editor, then
+Developing: install the .NET 10 SDK and the Godot 4.8 .NET editor, then
 
 ```bash
 dotnet test Lightlag.sln                                        # simulation tests
