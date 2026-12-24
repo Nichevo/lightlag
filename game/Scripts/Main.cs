@@ -71,7 +71,7 @@ public partial class Main : Node
         AddChild(_overlay);
         Graphics.Load(this, Paths.Root);
         var args = OS.GetCmdlineUserArgs();
-        Display.Load(this, Paths.Root, applyWindow: !args.Contains("--smoke-test") && !args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--bar-shots=") || a.StartsWith("--budget-shots=") || a.StartsWith("--fix-shots=") || a.StartsWith("--fight-shots=") || a.StartsWith("--map-shots=")) && !args.Contains("--tray-probe"));
+        Display.Load(this, Paths.Root, applyWindow: !args.Contains("--smoke-test") && !args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--bar-shots=") || a.StartsWith("--budget-shots=") || a.StartsWith("--fix-shots=") || a.StartsWith("--fight-shots=") || a.StartsWith("--yard-shots=") || a.StartsWith("--map-shots=")) && !args.Contains("--tray-probe"));
         PlayerInfo.Load(Paths.Root);
         PauseSettings.Load(Paths.Root);
         RivalAdvisor.Load(Paths.Root);
@@ -116,6 +116,11 @@ public partial class Main : Node
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--fight-shots=")) is string fightShots)
         {
             _ = TakeShots(fightShots["--fight-shots=".Length..].Trim('"'), ShootFights);
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--yard-shots=")) is string yardShots)
+        {
+            _ = TakeShots(yardShots["--yard-shots=".Length..].Trim('"'), ShootYards);
             return;
         }
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--screenshots=")) is string shots)
@@ -770,6 +775,64 @@ public partial class Main : Node
         await shoot("21c-battle-also-here-open");
         PlayerInfo.SetOpen("battle-also-ours", false);
         PlayerInfo.SetOpen("battle-also-theirs", false);
+    }
+
+    /// <summary>The Shipyard drop-down with ships building, in line and in for repair, and the repair orders on a damaged fleet and in the planner.</summary>
+    private async Task ShootYards(Func<string, Task> shoot)
+    {
+        BudgetChoice = true;
+        StartNewGame(9);
+        var game = (GameScreen)_screen!;
+        var me = Lightlag.Sim.Core.Side.Player;
+        var w = Sim!.World;
+        Sim.StepMany(20 * GameTime.TicksPerDay);
+        var home = Economy.HomeOf(w, me)!;
+        foreach (var good in new[] { "alloys", "electronics" }) home.Stock[good] = 300;
+        foreach (var p in Budget.Of(w, me).Pots.Where(p => p.Name is "Ships")) { Economy.Of(w, me).Industry += 260; p.Saved += 260; }
+        foreach (var cls in new[] { "missile-destroyer", "gun-frigate", "supply-tender", "gun-frigate" }) Sim.Issue(new QueueOrderCommand(me, OrderKind.Ship, cls));
+        Sim.StepMany(4 * GameTime.TicksPerDay);
+        void Hurt(Ship s, double hull, Module? part = null)
+        {
+            s.Armour = Tech.MaxArmour(w, s) * hull;
+            if (part is Module m) s.Knocked.Add(m);
+            Wounds.Mark(w, s);
+        }
+        Fleet Add(string name, Vec2 at, params string[] classes)
+        {
+            var f = Fleets.Create(w, me, classes.Select(c => Economy.NewShip(w, me, c)).ToList(), at);
+            f.Name = name;
+            f.NamedByPlayer = true;
+            return f;
+        }
+        var guard = Add("Home guard", home.Position + new Vec2(6, 0), "gun-frigate", "missile-destroyer", "gun-frigate");
+        Fleets.EnterOrbit(guard, home);
+        foreach (var (s, hull) in w.ShipsOf(guard).Zip(new[] { 0.55, 0.35, 0.2 })) Hurt(s, hull);
+        var out1 = Add("Second squadron", home.Position + new Vec2(Physics.MmPerAu * 0.12, 0), "gun-frigate", "gun-frigate", "missile-destroyer");
+        Sim.StepMany(2 * GameTime.TicksPerDay);
+        var first = w.ShipsOf(out1).First();
+        Hurt(first, 0.45);
+        Sim.Issue(new SendForRepairCommand(out1.Id, null, HurtOnly: true));
+        Sim.ApplyPending();
+        Hurt(w.ShipsOf(out1).Last(), 0.6, Module.Engines);
+        Sim.StepMany(3);
+        if (!game.Paused) game.TogglePause();
+        game.EmpireTabWanted = EmpirePanel.Tab.Shipyard;
+        game.ShowEmpire = true;
+        await shoot("30-shipyard");
+        Sim.Issue(new SetRepairPriorityCommand(me, home.Id, RepairPriority.BuildFirst));
+        Sim.ApplyPending();
+        Sim.StepMany(1);
+        EmpirePanel.ScrollForShots = 1200;
+        await shoot("30b-shipyard-add-a-ship");
+        game.ShowEmpire = false;
+        game.Select(out1.Id);
+        game.Camera.FitRadius(Physics.MmPerAu * 0.3, instant: true);
+        await shoot("31-repair-on-the-fleet");
+        game.StartPlanning(home.Id, home.Position);
+        await shoot("32-repair-in-the-planner");
+        game.CancelPlanning();
+        game.ShipCardId = w.ShipsOf(out1).Last().Id;
+        await shoot("33-ship-card");
     }
 
     private async Task ShootFixes(Func<string, Task> shoot)

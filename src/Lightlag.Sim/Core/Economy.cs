@@ -702,7 +702,7 @@ public static class Economy
         var pace = berth.Orbit ? 1 : Repairs.BuildPace(w, side, yard);
         if (pace <= 0)
         {
-            order.Waiting = $"ships in for repair have every bay at {yard.Name}";
+            order.Waiting = $"ships in for repair fill every bay at {yard.Name}";
             order.InLine = true;
             return order.Paid;
         }

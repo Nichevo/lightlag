@@ -147,6 +147,15 @@ public static class Repairs
     /// <summary>How fast the ground slip here works with the repairs going on (1: full pace, 0: the hull waits for a bay).</summary>
     public static double BuildPace(World w, Side side, Body b) => !Full(w, side, b) ? 1 : Priority(w, side, b.Id) == RepairPriority.Share ? 0.5 : 0;
 
+    /// <summary>When the ground slip here has a bay again (now, unless heavy repairs fill them all and the hull waits for them).</summary>
+    public static double SlipFree(World w, Side side, Body b)
+    {
+        if (BuildPace(w, side, b) > 0) return w.Hour;
+        var bays = Bays(w, b, side);
+        var heavy = Plan(w, side, b).Where(e => Heavy(e.Ship)).ToList();
+        return heavy.Select(e => e.Out).Order().First(t => heavy.Count(e => (e.Starts ?? w.Hour) <= t && e.Out > t) < bays);
+    }
+
     /// <summary>How fast the repair bays here work (half when they share the hands with a hull on the slip).</summary>
     public static double RepairPace(World w, Side side, Body b) =>
         Priority(w, side, b.Id) == RepairPriority.Share && OnSlip(w, side, b) != null && Full(w, side, b) ? 0.5 : 1;
@@ -159,7 +168,11 @@ public static class Repairs
         var bill = Wounds.RepairBill(w, s);
         var held = !w.Loop || at == null || at.Owner != s.Side || bill.All(m => Colonies.Held(at, m.Key) >= m.Value * 0.5);
         var pace = (held ? 1 : Wounds.D.NoMaterialsPace) * (at == null ? 1 : RepairPace(w, s.Side, at));
-        var hull = (1 - Wounds.Share(w, s, Wounds.Bar.Hull)) / (GameData.Combat.RepairPerDay * pace + Wounds.ResearchMend(w, s.Side));
+        // The yard alone up to light damage; from there on the crew help.
+        var share = Wounds.Share(w, s, Wounds.Bar.Hull);
+        var perDay = GameData.Combat.RepairPerDay * pace + Wounds.ResearchMend(w, s.Side);
+        var minor = s.NeedsYard ? Math.Max(share, Wounds.D.MinorHull) : share;
+        var hull = (minor - share) / perDay + (1 - minor) / (perDay + Wounds.D.CrewHullPerDay);
         var bars = Wounds.Bars.Skip(1).Max(b => 1 - Wounds.Share(w, s, b)) / (Wounds.D.BarRepairPerDay * pace);
         return Math.Max(1, Math.Ceiling(Math.Max(hull, bars) * 24));
     }

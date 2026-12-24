@@ -160,6 +160,28 @@ public class RepairsTests
     }
 
     [Fact]
+    public void The_plan_starts_a_new_hull_when_the_repairs_give_up_a_bay()
+    {
+        var sim = Quiet();
+        var w = sim.World;
+        var yard = Home(sim);
+        w.Orders.Clear();
+        foreach (var p in Budget.Of(w, Side.Player).Pots) p.Saved = 500;
+        Economy.Of(w, Side.Player).Industry = 3000;
+        var f = AtYard(sim, "gun-frigate", "gun-frigate", "gun-frigate");
+        foreach (var (s, hull) in w.ShipsOf(f).Zip(new[] { 0.7, 0.6, 0.5 })) Hurt(w, s, hull);
+        Run(sim, 2);
+        sim.Issue(new QueueOrderCommand(Side.Player, OrderKind.Ship, "gun-frigate"));
+        sim.ApplyPending();
+        Run(sim, 1);
+        var slot = Assert.Single(YardPlan.Of(w, Side.Player));
+        Assert.True(slot.Order is { Paid: false, InLine: true } && slot.Known);
+        Assert.True(slot.Start > w.Hour + 48);
+        while (!slot.Order.Paid && w.Hour < slot.Start + 72) Run(sim, 1);
+        Assert.InRange(w.Hour, slot.Start - 3, slot.Start + 3);
+    }
+
+    [Fact]
     public void Light_damage_never_holds_up_a_hull_and_gets_only_a_spare_bay()
     {
         var sim = Quiet();

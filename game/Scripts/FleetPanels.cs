@@ -448,7 +448,7 @@ public partial class FleetPanel : PanelContainer
     /// <summary>Moves the rows made above into their folding sections, in the panel's order.</summary>
     private void Arrange(VBoxContainer box)
     {
-        _sectionBox = new VBoxContainer();
+        _sectionBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; // or a scroll container keeps it as narrow as its headers
         _sectionBox.AddThemeConstantOverride("separation", 2);
         FoldSection Make(string name, string tip, params Control[] rows)
         {
@@ -1288,7 +1288,8 @@ public partial class FleetPanel : PanelContainer
         var list = new List<string>();
         if (f.Refused != null && w.Hour - f.RefusedHour < 24) list.Add($"Can't: {f.Refused}");
         if (!Combat.RunningAway(f) && w.Loop && Repairs.Status(w, f) is string repairs) list.Add(repairs);
-        else if (f.RejoinFleetId is int backTo && f.RejoinWhen != RejoinWhen.Never && !f.HeldBack && w.FindFleet(backTo) is Fleet its)
+        else if (!(f.RejoinWhen == RejoinWhen.Mended && Repairs.Status(w, f) != null) // that line says which fleet it rejoins, too
+                 && f.RejoinFleetId is int backTo && f.RejoinWhen != RejoinWhen.Never && !f.HeldBack && w.FindFleet(backTo) is Fleet its)
             list.Add(f.RejoinWhen == RejoinWhen.Done ? $"Rejoins {its.Name} when done" : $"Rejoins {its.Name} once mended");
         list.AddRange(Operations.Status(w, f));
         list.AddRange(Transfers.Status(w, f));

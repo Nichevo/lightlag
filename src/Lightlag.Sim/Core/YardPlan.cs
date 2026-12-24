@@ -22,7 +22,9 @@ public static class YardPlan
         var berths = Yards.All(w, side);
         var stopped = Yards.Stopped(w, side);
         var opens = Math.Max(w.Hour, stopped != null ? Economy.Of(w, side).YardsStoppedUntilHour : 0);
-        var free = berths.ToDictionary(b => (b.Body.Id, b.Key), _ => opens);
+        // Ships in for repair may have every bay of a yard: its ground slip waits for one, or goes at half pace.
+        var pace = berths.ToDictionary(b => (b.Body.Id, b.Key), b => b.Orbit || Repairs.BuildPace(w, side, b.Body) is not (> 0 and var slow) ? 1 : slow);
+        var free = berths.ToDictionary(b => (b.Body.Id, b.Key), b => b.Orbit ? opens : Math.Max(opens, Repairs.SlipFree(w, side, b.Body)));
         var last = new Dictionary<(int, string), YardSlot>();
         foreach (var o in queue.Where(o => o.Paid))
         {
@@ -30,18 +32,11 @@ public static class YardPlan
             var held = stopped ?? (o.Blockaded ? "the yard is blockaded" : o.Waiting);
             var start = w.Hour - (o.TotalHours - o.HoursLeft);
             if (berth == null) { plan.Add(new YardSlot(o, null, 0, null, start, w.Hour + o.HoursLeft, held, false)); continue; }
-            var from = opens;
-            var pace = 1.0;
-            if (!berth.Orbit && Repairs.BuildPace(w, side, berth.Body) is < 1 and var slow)
-            {
-                // Ships in for repair have the bays: the hull waits (or goes at half pace) until the first is out.
-                if (slow <= 0) from = Math.Max(from, Repairs.Plan(w, side, berth.Body).Where(e => e.InBay).Select(e => e.Out).DefaultIfEmpty(opens).Min());
-                else pace = slow;
-            }
-            var slot = new YardSlot(o, berth, 0, null, start, from + o.HoursLeft / Math.Max(0.05, berth.Rate * pace), held, !o.Blockaded);
+            var key = (berth.Body.Id, berth.Key);
+            var slot = new YardSlot(o, berth, 0, null, start, free[key] + o.HoursLeft / Math.Max(0.05, berth.Rate * pace[key]), held, !o.Blockaded);
             plan.Add(slot);
-            free[(berth.Body.Id, berth.Key)] = slot.Finish;
-            last[(berth.Body.Id, berth.Key)] = slot;
+            free[key] = slot.Finish;
+            last[key] = slot;
         }
         var spent = new Dictionary<Pot, double>(); // what the orders before this one take from their pot
         foreach (var o in queue.Where(o => !o.Paid))
