@@ -316,7 +316,7 @@ public partial class EmpirePanel : PanelContainer
             down.CustomMinimumSize = new Vector2(30, 26);
             row.AddChild(down);
         }
-        var cancel = Ui.SmallButton("✕", () => _screen.CancelOrder(id), "Cancel (a started order gives its Industry back)");
+        var cancel = Ui.SmallButton("✕", () => _screen.CancelOrder(id), "Cancel (a started order gives its Industry and materials back)");
         cancel.CustomMinimumSize = new Vector2(32, 26);
         row.AddChild(cancel);
     }

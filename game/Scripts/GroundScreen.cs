@@ -43,7 +43,7 @@ public partial class GroundScreen : PanelContainer
         var body = _screen.GroundScreenId is int id ? w.FindBody(id) : null;
         if (body?.Board == null) { _screen.GroundScreenId = null; return; }
         var f = body.Front;
-        var shape = $"{body.Id}|{f != null}|{f?.Plan}|{f?.PlanByHand}|{string.Join(",", f?.Calls.Select(c => $"{c.Id}{c.Picked}") ?? Array.Empty<string>())}|{f?.Notes.Count}|{body.Pieces.Count}";
+        var shape = $"{body.Id}|{f != null}|{f?.Plan}|{f?.PlanByHand}|{string.Join(",", f?.Calls.Select(c => $"{c.Id}{c.Picked}/{c.AutoPick}") ?? Array.Empty<string>())}|{f?.Notes.Count}|{body.Pieces.Count}";
         if (shape != _shape && !Ui.MouseHeld)
         {
             _shape = shape;
@@ -136,6 +136,7 @@ public partial class GroundScreen : PanelContainer
                 var callId = c.Id;
                 var button = Ui.SmallButton(c.Options[i], () => _screen.IssueNow(new GroundCallCommand(Side.Player, id, callId, option), "ground call"),
                     (i < c.Effects.Count ? c.Effects[i] : "") + (i == c.AutoPick ? " (Auto's pick)" : ""));
+                if (Ground.CallProblem(w, b, c, option) is string cant) { button.Disabled = true; button.TooltipText = cant; }
                 options.AddChild(button);
             }
             right.AddChild(options);

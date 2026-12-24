@@ -107,7 +107,7 @@ public static class SupplyChain
     {
         var w = sim.World;
         if (Book(w, s.Side).Routes.Find(r => r.FromBodyId == s.FromBodyId && r.ToBodyId == s.ToBodyId) is not RouteSetting route) return;
-        if (route.ViaBodyId is int via && w.FindBody(via) is Body v && v.Owner == s.Side) s.ViaBodyId = via;
+        if (route.ViaBodyId is int via && w.FindBody(via) is Body v && v.Owner == s.Side && !Economy.Blockaded(w, v)) s.ViaBodyId = via; // not into the enemy's guns
         if (route.EscortFleetId is int e && w.FindFleet(e) is Fleet escort && escort.Side == s.Side && escort.Id != hauler.Id && escort.ShipIds.Count > 0
             && escort.Refit == null && !escort.Retreating)
         {

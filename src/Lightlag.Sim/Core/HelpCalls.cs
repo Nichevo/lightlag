@@ -155,12 +155,7 @@ public static class HelpCalls
     };
 
     /// <summary>A sighting's fighting value as its side judges it: by the classes seen, else by ship count.</summary>
-    public static double EnemyPower(Sighting s)
-    {
-        if (s.Classes.Count >= s.Ships && s.Ships > 0)
-            return s.Classes.Sum(c => GameData.ShipClasses.TryGetValue(c, out var k) ? (k.Railguns == 0 && k.Missiles == 0 ? 0.1 : 1) * k.Cost : GameData.Ai.EnemyShipValue);
-        return Autonomy.PowerOf(s);
-    }
+    public static double EnemyPower(Sighting s) => Autonomy.PowerOf(s);
 
     /// <summary>The side's latest sighting of an enemy fleet.</summary>
     public static Sighting? SightingOf(World w, Side side, int enemyFleetId) =>

@@ -95,8 +95,14 @@ public static class Autonomy
         return delay > 0;
     }
 
-    /// <summary>The fleet's own judgement of an enemy's strength, from the sighting alone.</summary>
-    public static double PowerOf(Sighting s) => s.Ships * GameData.Ai.EnemyShipValue;
+    /// <summary>
+    /// An enemy's strength judged from the sighting alone: by the ships' classes once they have been made out (unarmed ones
+    /// count for next to nothing), else by how many there are.
+    /// </summary>
+    public static double PowerOf(Sighting s) =>
+        s.Ships > 0 && s.Classes.Count >= s.Ships
+            ? s.Classes.Sum(c => GameData.ShipClasses.TryGetValue(c, out var k) ? (k.Railguns == 0 && k.Missiles == 0 ? 0.1 : 1) * k.Cost : GameData.Ai.EnemyShipValue)
+            : s.Ships * GameData.Ai.EnemyShipValue;
 
     // ---- Own choices -----------------------------------------------------------------------
 
@@ -120,7 +126,7 @@ public static class Autonomy
             if (eta is not double hours || hours > ThreatHours) continue;
             if (f.Autonomy == AutonomyLevel.Sensible && hours > 2 * delay + 1) continue;
             if (Combat.GoingHome(w, f)) return false;
-            Combat.Retreat(sim, f, $"runs from {s.Name} and heads home");
+            if (!Combat.Retreat(sim, f, $"runs from {s.Name} and heads home")) return true;
             Report(sim, f, $"{f.Name} saw {s.Name} ({s.Ships} ships) coming"
                 + (hours > 0 ? $", about {hours:0} h out" : " close by") + $"; outgunned about {PowerOf(s) / Math.Max(1e-9, own):0.#} to 1 and out of touch with command, "
                 + $"it is heading home ({f.Autonomy} standing orders: set Strict to stop this).");

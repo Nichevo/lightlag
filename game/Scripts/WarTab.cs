@@ -29,7 +29,7 @@ public sealed class WarTab
     /// <summary>Everything that changes which rows and buttons exist.</summary>
     public static string Shape(World w) =>
         string.Join(",", Boardings(w).Select(b => $"{b.Id}{b.Outcome}{string.Join("", b.Calls.Select(c => $"{c.Id}{c.Picked}"))}"))
-        + "|" + string.Join(",", Fronts(w).Select(b => $"{b.Id}{b.Front!.Plan}{b.Front.PlanByHand}{string.Join("", b.Front.Calls.Select(c => $"{c.Id}{c.Picked}"))}"))
+        + "|" + string.Join(",", Fronts(w).Select(b => $"{b.Id}{b.Front!.Plan}{b.Front.PlanByHand}{string.Join("", b.Front.Calls.Select(c => $"{c.Id}{c.Picked}/{c.AutoPick}"))}"))
         + "|" + string.Join(",", Aftermaths(w).Select(a => $"{a.Id}{a.Done}{a.Home}{string.Join("", a.Tasks.Select(t => $"{t.State}{t.On}"))}"))
         + "|" + string.Join(",", Adrift(w).Select(b => $"{b.Id}:{b.RescuerFleetId}"))
         + "|" + Economy.Of(w, Side.Player).ReserveCrews.Count + "|" + Economy.Of(w, Side.Player).Spoils.Notes.Count;
@@ -128,7 +128,7 @@ public sealed class WarTab
                 "Lift the troops off again (those near the landing zone get away)"));
         }
         row.AddChild(Small("Board ▸", () => _screen.GroundScreenId = id, "Open the planet board: who holds what, the front, troops and buildings"));
-        foreach (var c in f.Calls.Where(c => c.Open)) CallRow(w, c, ours, option => new GroundCallCommand(Side.Player, id, c.Id, option));
+        foreach (var c in f.Calls.Where(c => c.Open)) CallRow(w, c, ours, option => new GroundCallCommand(Side.Player, id, c.Id, option), option => Ground.CallProblem(w, body, c, option));
         if (f.Notes.Count > 0) Text(f.Notes[^1], 12);
     }
 
@@ -201,7 +201,7 @@ public sealed class WarTab
 
     // ---- Calls ----------------------------------------------------------------------------------
 
-    private void CallRow(World w, WarCall c, bool ours, Func<int, GameCommand> pick)
+    private void CallRow(World w, WarCall c, bool ours, Func<int, GameCommand> pick, Func<int, string?>? problem = null)
     {
         var text = Ui.Label($"⚑ {c.Text}", 13, Ui.Rival);
         text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -214,6 +214,7 @@ public sealed class WarTab
             var option = i;
             var b = Small(c.Options[i], () => _screen.IssueNow(pick(option), "war call"), i < c.Effects.Count ? c.Effects[i] : c.Options[i]);
             if (i == c.AutoPick) b.TooltipText += " (Auto's pick)";
+            if (problem?.Invoke(option) is string cant) { b.Disabled = true; b.TooltipText = cant; }
             row.AddChild(b);
         }
         row.AddChild(Small("Go with Auto", () => _screen.IssueNow(pick(c.AutoPick), "war call"), $"Auto picks: {c.Options[c.AutoPick]}"));

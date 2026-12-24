@@ -303,9 +303,15 @@ public static class Combat
             if (!f.Retreating && !GoingHome(w, f) && !(enemy != null && BattleRules.SentAfter(w, f, enemy)))
             {
                 if (f.Stance == Stance.ReturnHome && enemy != null)
-                { Retreat(sim, f, $"meets {enemy.Name} and breaks off for home"); StandingNote(sim, f, $"{f.Name} met {enemy.Name} and breaks off for home (standing order: Return home)"); }
+                {
+                    if (Retreat(sim, f, $"meets {enemy.Name} and breaks off for home"))
+                        StandingNote(sim, f, $"{f.Name} met {enemy.Name} and breaks off for home (standing order: Return home)");
+                }
                 else if (f.Stance == Stance.Avoid && Threat(w, f) is string threat)
-                { Retreat(sim, f, $"avoids {threat} and heads home"); StandingNote(sim, f, $"{f.Name} avoids {threat} and heads home (standing order: Avoid)"); }
+                {
+                    if (Retreat(sim, f, $"avoids {threat} and heads home"))
+                        StandingNote(sim, f, $"{f.Name} avoids {threat} and heads home (standing order: Avoid)");
+                }
             }
             if (f.Stance == Stance.HoldPosition && enemy != null && !f.Maneuvering && !f.Retreating
                 && (f.Flight != null || f.Velocity.Length > 1e-6))
@@ -855,9 +861,14 @@ public static class Combat
         return f.Flight?.TargetBodyId == home.Id || f.Flight == null && f.Hold == HoldStyle.Orbit && f.OrbitBodyId == home.Id;
     }
 
-    internal static void Retreat(Simulation sim, Fleet f, string why, Body? to = null, Vec2? point = null, double speed = 1.0)
+    /// <summary>
+    /// The fleet breaks off and flies home (or to the body or point given). False: it hasn't the fuel to get there, so it
+    /// stays where it is and says so; pulling back but not under way, it still defends itself (see RunningAway).
+    /// </summary>
+    internal static bool Retreat(Simulation sim, Fleet f, string why, Body? to = null, Vec2? point = null, double speed = 1.0)
     {
         var w = sim.World;
+        var already = f.Retreating;
         f.Retreating = true;
         f.PullUntilClear = false;
         f.Maneuvering = false;
@@ -872,11 +883,11 @@ public static class Combat
                 f.Flight = fa;
                 BattleRecords.Mark(w, f, MarkKind.Decision, $"{f.Name} {why}");
                 sim.Log.Info("combat", $"{f.Name} {why}", new { fleetId = f.Id, regroup = at, armour = ArmourShare(w, f) });
-                return;
+                return true;
             }
         }
         var home = to ?? Economy.HomeOf(w, f.Side);
-        if (home == null) return;
+        if (home == null) return false;
         var req = new FlightRequest(home.Id, home.Position, speed, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick);
         var plan = FlightPlanner.Plan(w, f, req);
         if (!plan.Ok)
@@ -889,11 +900,14 @@ public static class Combat
             f.Flight = flight;
             BattleRecords.Mark(w, f, MarkKind.Decision, $"{f.Name} {why}");
             sim.Log.Info("combat", $"{f.Name} {why}", new { fleetId = f.Id, home = home.Name, armour = ArmourShare(w, f), stance = f.Stance.ToString() });
+            return true;
         }
-        else
-        {
-            sim.Log.Info("combat", $"{f.Name} has no fuel to fly home", new { fleetId = f.Id, why });
-        }
+        if (Economy.InOrbitAt(f, home)) return true; // it is there
+        sim.Log.Info("combat", $"{f.Name} has no fuel to fly home", new { fleetId = f.Id, why });
+        f.Refused = $"pull back to {home.Name}: too little fuel to get there";
+        f.RefusedHour = w.Hour;
+        if (!already) StandingNote(sim, f, $"{f.Name} should pull back to {home.Name} but hasn't the fuel to get there: it stays and defends itself");
+        return false;
     }
 
     // ---- Surprise ------------------------------------------------------------------------

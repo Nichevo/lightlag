@@ -1238,8 +1238,9 @@ public partial class GameScreen : Node2D
     /// <summary>
     /// The nearest enemy to one of your fleets, or closing on a planet you hold, as the gap to it and how fast
     /// it is closing (Mm an hour); a gap of 0 when missiles are flying to or from you. Null: no fight of yours.
-    /// Other races fighting each other are not yours. With light lag, only what you could know: fleets within
-    /// command range, or the fleets of a battle of yours whose news has reached you.
+    /// Other races fighting each other are not yours. Only what you could know: enemies you can see or that are in a
+    /// battle of yours, and with light lag fleets within command range or a battle whose news has reached you. (The clock
+    /// used to slow down for fleets nobody had spotted, which gave them away.)
     /// </summary>
     private (double Gap, double Closing)? OwnThreat()
     {
@@ -1267,7 +1268,7 @@ public partial class GameScreen : Node2D
             if (d > zone && !(hours <= 2)) return;
             if (best == null || hours < bestHours) { best = (d, closing); bestHours = hours; }
         }
-        var enemies = w.Fleets.Where(e => e.Side != Side.Player && e.Position.IsFinite).ToList();
+        var enemies = w.Fleets.Where(e => e.Side != Side.Player && e.Position.IsFinite && (heardBattle?.Has(e) == true || Sensors.Sees(w, Side.Player, e))).ToList();
         if (enemies.Count == 0) return null;
         foreach (var mine in w.Fleets.Where(f => f.Side == Side.Player && f.Position.IsFinite && Known(f)))
         {
@@ -1576,8 +1577,9 @@ public partial class GameScreen : Node2D
         if (!w.Loop) return;
         var first = _researchSeen < 0;
         var me = Economy.Of(w, Side.Player);
+        // Two teams can finish in the same hour, and a gift can come with them: name every one.
         if (!first && me.Researched.Count > _researchSeen)
-            Alert(PauseEvent.ResearchDone, $"Research done: {GameData.Research(me.Researched[^1]).Name}", () => ShowResearch = true);
+            Alert(PauseEvent.ResearchDone, $"Research done: {string.Join(", ", me.Researched.Skip(_researchSeen).Select(id => GameData.Research(id).Name))}", () => ShowResearch = true);
         _researchSeen = me.Researched.Count;
 
         foreach (var s in w.Ships.Where(s => s.Side == Side.Player))

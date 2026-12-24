@@ -306,8 +306,8 @@ public static class BattleRules
         {
             SupplyLines.HandOver(w, f); // the first fuel across at once: a ship that ran dry couldn't set off
             f.PullReason = "towing a crippled ship home";
-            Combat.Retreat(sim, f, "tows the crippled home", yard, null, War.D.After.TowSpeed);
-            Combat.StandingNote(sim, f, $"{f.Name}: help has arrived and tows the crippled ship to {yard.Name}");
+            if (Combat.Retreat(sim, f, "tows the crippled home", yard, null, War.D.After.TowSpeed))
+                Combat.StandingNote(sim, f, $"{f.Name}: help has arrived and tows the crippled ship to {yard.Name}");
             return;
         }
         Combat.StandingNote(sim, f, Wounds.HasTender(w, f)
@@ -409,8 +409,8 @@ public static class BattleRules
         else if (rule.Action == PullAction.Regroup && rule.RegroupAt is Vec2 at) point = at;
         f.PullReason = why;
         f.HoldOn = false;
-        Combat.Retreat(sim, f, byHand ? $"pulls back now (by order)" : $"pulls back: {why}", to, point, speed);
-        Combat.StandingNote(sim, f, $"{f.Name} pulls back: {why} (rule: {PullRule.Name(rule.Preset)})");
+        if (Combat.Retreat(sim, f, byHand ? $"pulls back now (by order)" : $"pulls back: {why}", to, point, speed))
+            Combat.StandingNote(sim, f, $"{f.Name} pulls back: {why} (rule: {PullRule.Name(rule.Preset)})");
         if (w.Loop) Economy.Of(w, f.Side).Totals.PullBacks++;
         // Only a fleet of the battle withdraws from it: not one pulled back far away, nor a group that has just split off.
         if (w.ActiveBattle is Battle b && b.EndHour == null && b.Has(f))

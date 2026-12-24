@@ -1536,8 +1536,16 @@ public static class Colonies
             }
             if (s.ViaBodyId is int via && !s.ViaDone)
             {
-                if (w.FindBody(via) is not Body by || by.Owner != s.Side || Economy.InOrbitAt(fleet, by)) s.ViaDone = true;
-                else { Fly(sim, fleet, by); continue; }
+                var by = w.FindBody(via);
+                if (by != null && Economy.InOrbitAt(fleet, by)) s.ViaDone = true;
+                else if (ViaCut(w, s, fleet, by) is string cut)
+                {
+                    // No use going by there any more: straight on instead.
+                    if (AtRepairs(fleet) || !Fleets.FlyTo(w, fleet, to)) continue;
+                    s.ViaDone = true;
+                    Autonomy.Report(sim, fleet, $"{fleet.Name} goes straight to {to.Name}: {cut}", NoteKind.Supply);
+                }
+                else { Fly(sim, fleet, by!); continue; }
             }
             if (!Economy.InOrbitAt(fleet, to)) { Fly(sim, fleet, to); continue; }
             foreach (var (good, amount) in s.Cargo) to.Stock[good] = Held(to, good) + amount;
@@ -1563,6 +1571,12 @@ public static class Colonies
 
     /// <summary>A freighter bound for a planet the enemy blockades turns back when it is this close (hours).</summary>
     public const double TurnBackHours = 24;
+
+    /// <summary>Why a run no longer goes by the planet of its route setting (null: it does): the planet was lost, or an enemy holds its orbit and the freighter is about to set out or a day away.</summary>
+    private static string? ViaCut(World w, Shipment s, Fleet fleet, Body? by) =>
+        by == null || by.Owner != s.Side ? LostWhy(w, by)
+        : (fleet.Flight == null || fleet.Flight.ArriveHour - w.Hour < TurnBackHours) && Economy.Blockaded(w, by) ? $"{by.Name} is blockaded"
+        : null;
 
     private static string LostWhy(World w, Body? lost) =>
         lost == null ? "one end of it is gone" : lost.Owner is Side o ? $"{lost.Name} is now {Sides.Them(w, o)}'s" : $"{lost.Name} was lost";

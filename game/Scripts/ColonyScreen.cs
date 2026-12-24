@@ -645,7 +645,7 @@ public partial class ColonyScreen : PanelContainer
             {
                 _screen.IssueNow(new DemolishCommand(Side.Player, b.Id, p.Kind, p.Id), "call off");
                 if (_selectedPiece == p.Id) _selectedPiece = null;
-            }, p.Waiting ? "Take it out of the queue (nothing was paid yet)" : "Stop building it (no refund)"));
+            }, p.Waiting ? "Take it out of the queue (nothing was paid yet)" : "Stop building it: its Industry and materials come back"));
             col.AddChild(row);
         }
         return Box(col, 10);
@@ -688,7 +688,7 @@ public partial class ColonyScreen : PanelContainer
             {
                 _screen.IssueNow(new DemolishCommand(Side.Player, b.Id, p.Kind, p.Id), "demolish");
                 _selectedPiece = null;
-            }, p.Built ? "Take it down to free its tiles and people (no refund)" : "Stop building it (no refund)"));
+            }, p.Built ? "Take it down to free its tiles and people (no refund)" : p.Waiting ? "Nothing was paid for it yet" : "Stop building it: its Industry and materials come back"));
         return Box(col, 10);
     }
 

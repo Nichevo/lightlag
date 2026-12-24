@@ -487,6 +487,20 @@ public static class Economy
         }
     }
 
+    /// <summary>Materials back in the store, as far as it has room (work called off after it took them).</summary>
+    public static void ReturnMaterials(World w, Body store, Dictionary<string, double>? mats)
+    {
+        if (mats == null) return;
+        foreach (var (good, amount) in mats.OrderBy(m => m.Key, StringComparer.Ordinal))
+        {
+            var before = Colonies.Held(store, good);
+            var back = Math.Min(amount, Math.Max(0, Colonies.StoreCap(store, good) - before));
+            if (back <= 0) continue;
+            store.Stock[good] = before + back;
+            Ledger.In(w, store.Owner, good, back, "called off");
+        }
+    }
+
     public static double HoursFor(World w, Side side, OrderKind kind, string key) => kind == OrderKind.Ship
         ? GameData.ShipClass(key).Cost / (E.BuildIndustryPerDay * Tech.Factor(w, side, Tech.FastShipyard) * Tech.Factor(w, side, Tech.YardTooling)) * 24
         : Research.BaseHours(w, side, key);
@@ -1207,8 +1221,17 @@ public sealed record CancelOrderCommand(Side Side, int OrderId) : GameCommand
         world.Orders.Remove(order);
         if (order.Paid)
         {
-            Budget.Refund(world, Side, Budget.PotOf(order), Economy.CostOf(order));
-            Economy.Of(world, Side).Totals.IndustrySpent -= Economy.CostOf(order);
+            var cost = Economy.CostOf(order);
+            Budget.Refund(world, Side, Budget.PotOf(order), cost);
+            Economy.Of(world, Side).Totals.IndustrySpent -= cost;
+            // The alloys and electronics go back into the store they came from (and the biomass of a grown ship).
+            var ship = order.Kind == OrderKind.Ship;
+            if ((ship ? Economy.YardFor(world, order) : Economy.HomeOf(world, Side)) is Body store && store.Owner == Side)
+            {
+                Economy.ReturnMaterials(world, store, ship ? Races.Materials(world, Side, Economy.MaterialsOf(order)) : Economy.MaterialsOf(order));
+                if (ship && Races.BiomassFor(world, Side, cost) is var biomass and > 0)
+                    Economy.ReturnMaterials(world, store, new Dictionary<string, double> { [Colonies.Food] = biomass });
+            }
         }
         sim.Log.Info("economy", $"{Side} cancels {Economy.NameOf(order)}", new { side = Side.ToString(), OrderId, refunded = order.Paid, Source });
     }

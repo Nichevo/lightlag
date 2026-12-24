@@ -129,7 +129,7 @@ public class ReviewFleetTests
         var fleet = NewFleet(sim, Side.Player, home.Position, "gun-frigate", "gun-frigate", "supply-tender");
         Orbit(sim, fleet, home);
         fleet.LeaveSupportBehind = true;
-        fleet.Rule = PullRule.For(PullPreset.ToTheLast);
+        Order(sim, new SetPullRuleCommand(fleet.Id, PullPreset.ToTheLast)); // set by hand, so Auto leaves it alone
         var tender = w.ShipsOf(fleet).Last();
         var enemy = NewFleet(sim, Side.Rival, home.Position + Au(0, 0.3), "freighter");
         // An order it can't carry out (nobody has seen that fleet) leaves the fleet together.

@@ -1239,6 +1239,9 @@ public static class Planets
         if (b.Owner == f.Side) return "It is already yours";
         if (Starbases.CoverProblem(w, b, f.Side) is string covered) return covered;
         if (b.PopK <= 0 && b.Owner == null) return "Nobody there to fight: claim or settle it instead";
+        // With three races: a second landing used to make the first attacker's troops vanish without a fight.
+        if (b.LandingSide is Side other && other != f.Side)
+            return $"Troops of {Sides.Them(w, other)} are already fighting for it: wait until that is decided";
         if (w.Fleets.Any(o => o.Side != f.Side && Starbases.Besieging(o, b) && Combat.Armed(w, o))) return "Enemy warships hold orbit here";
         // A held world must first be cut off for a while (its holder gets time to send relief); more troops may
         // join a landing already fighting there.
@@ -1341,7 +1344,10 @@ public sealed record BuildOnPlanetCommand(Side Side, int BodyId, string Kind, in
     }
 }
 
-/// <summary>Take down a building (to free its tiles and its people), or call off one being built: by piece, or the last of a kind.</summary>
+/// <summary>
+/// Take down a building (to free its tiles and its people; nothing comes back), or call off one being built (its Industry
+/// and materials come back): by piece, or the last of a kind.
+/// </summary>
 public sealed record DemolishCommand(Side Side, int BodyId, string Kind, int? PieceId = null) : GameCommand
 {
     /// <summary>A home order: at once, even while paused, so calling off a queued building is immediate.</summary>
@@ -1358,7 +1364,15 @@ public sealed record DemolishCommand(Side Side, int BodyId, string Kind, int? Pi
         }
         b.Pieces.Remove(piece);
         Colonies.SyncBuildings(b);
-        sim.Log.Info("planets", $"{Side} takes down a {Kind} at {b.Name}", new { side = Side.ToString(), BodyId, Kind, Source });
+        // Called off before it was finished: what went into it comes back (one that stands is only taken down).
+        var calledOff = !piece.Built && !piece.Waiting;
+        if (calledOff && Planets.BuildingKind(piece.Kind) is BuildingData data)
+        {
+            Budget.Refund(world, Side, Pot.Buildings, data.Cost);
+            Economy.Of(world, Side).Totals.IndustrySpent -= data.Cost;
+            Economy.ReturnMaterials(world, b, data.Materials?.ToDictionary(m => m.Key, m => m.Value - (piece.MaterialsLeft?.GetValueOrDefault(m.Key) ?? 0)));
+        }
+        sim.Log.Info("planets", $"{Side} {(piece.Built ? "takes down" : "calls off")} {Wording.A(Kind)} at {b.Name}", new { side = Side.ToString(), BodyId, Kind, refunded = calledOff, Source });
     }
 }
 

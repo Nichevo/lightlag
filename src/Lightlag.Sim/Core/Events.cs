@@ -145,7 +145,7 @@ public static class Events
         var state = Economy.Of(w, side);
         foreach (var e in w.Events.Where(e => e.Side == side && !e.Done && !e.Hit && e.Kind == "flare").OrderBy(e => e.HitsHour))
             list.Add(new WideEvent($"flare-coming:{e.Id}", "Solar flare coming",
-                $"ships out of a planet's shadow take crew strain; all sensors dazzled for {E.FlareHours:0} h", e.HitsHour, true, null, e.Id));
+                $"its radiation makes crews ill and wears armour on ships out in space (a quarter of it in orbit); all sensors dazzled for {E.FlareHours:0} h", e.HitsHour, true, null, e.Id));
         if (w.Hour < w.FlareUntilHour)
         {
             var effect = $"every side's sensors see {E.FlareBlind:P0} as far";
@@ -289,10 +289,10 @@ public static class Events
         var at = hits ?? w.Hour + warn;
         var seen = Math.Max(0, at - w.Hour);
         var e = New(w, side, "flare", $"Solar flare in {seen:0} hours", at, seen, 0,
-            $"A solar flare in {seen:0} hours{(Tech.Has(w, side, SunWatch) ? " (the sun watch saw it coming)" : "")}. Ships out of a planet's shadow take crew strain; sensors are dazzled for {E.FlareHours:0} hours.",
-            ("Shelter", "Fleets not in battle turn their tanks to the sun: a quarter of the strain, but your sensors are blind while it lasts"),
-            ("Ride it out", "Ships out in space take the full strain; sensors only dazzled"),
-            ("Use it", "Your fleets hide in the glare (half their signature) while it lasts, and take the full strain"));
+            $"A solar flare in {seen:0} hours{(Tech.Has(w, side, SunWatch) ? " (the sun watch saw it coming)" : "")}. Its radiation makes crews ill and wears armour on ships out in space (a quarter of it on ships in orbit); sensors are dazzled for {E.FlareHours:0} hours.",
+            ("Shelter", $"Fleets not in battle turn their tanks to the sun: a quarter of the radiation, none in orbit. Your sensors see only {E.FlareShelterBlind:P0} as far while it lasts"),
+            ("Ride it out", $"Ships out in space take all of the radiation. Your sensors still see {E.FlareBlind:P0} as far"),
+            ("Use it", $"Your fleets hide in the glare ({E.FlareHideSignature:P0} of their signature) while it lasts, and take all of the radiation"));
         e.UntilHour = at + E.FlareHours;
         return e;
     }
@@ -474,7 +474,7 @@ public static class Events
                 if (pick == 0) state.BlindUntilHour = e.UntilHour;
                 if (pick == 2) state.HiddenUntilHour = e.UntilHour;
                 var strained = FlareStrain(sim, e.Side, shelter: pick == 0);
-                e.Outcome = $"{strained} ships took crew strain or wear";
+                e.Outcome = strained == 0 ? "None of your ships was hurt" : $"{strained} ship{(strained == 1 ? "" : "s")} took radiation: crews ill, armour worn";
                 Sparks.Fire(sim, e.Side, "flare");
                 break;
             case "derelict":
@@ -544,7 +544,7 @@ public static class Events
         Ledger.In(w, side, good, amount, why);
     }
 
-    /// <summary>A flare hits: crewed ships out of a planet's shadow take crew strain, AI ships wear. Returns how many were hurt.</summary>
+    /// <summary>A flare hits: its radiation lowers the Crew bar of crewed ships and wears every ship's defences, a quarter as much in orbit. Returns how many were hurt.</summary>
     private static int FlareStrain(Simulation sim, Side side, bool shelter)
     {
         var w = sim.World;
