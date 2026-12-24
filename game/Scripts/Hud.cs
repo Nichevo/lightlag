@@ -506,6 +506,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The tray's height this frame (0 while hidden), for the --tray-probe check.</summary>
     public float TrayHeight => _tray.Visible ? _tray.Size.Y : 0;
 
+    /// <summary>What the tray was last built to show and the room it has ("" while hidden), for the same check.</summary>
+    public string TrayRows => _tray.Visible ? $"{_tray.Shape}@{_tray.MaxHeight:0}" : "";
+
     /// <summary>The tray row the mouse is over (its pin rings), and the selected one (lit with its pin).</summary>
     public string? HoverNeed { get; set; }
     public string? SelectedNeed { get; set; }

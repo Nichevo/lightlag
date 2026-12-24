@@ -861,16 +861,7 @@ public partial class MapView : Node2D
             var at = ring.AroundMine ? me : them;
             var r = (float)ring.Mm * scale;
             if (EngagementRings.Status(at, r, view) != RingStatus.Shown) continue;
-            if (ring.Dashed)
-            {
-                var n = Math.Clamp((int)(r * Mathf.Tau / 12) / 2 * 2, 48, 4000); // dashes about 12 px long
-                for (var i = 0; i < n; i += 2)
-                {
-                    var a0 = Mathf.Tau * i / n;
-                    var a1 = Mathf.Tau * (i + 1) / n;
-                    DrawLine(at + new Vector2(Mathf.Cos(a0), Mathf.Sin(a0)) * r, at + new Vector2(Mathf.Cos(a1), Mathf.Sin(a1)) * r, new Color(ring.Color, 0.75f), ring.Width);
-                }
-            }
+            if (ring.Dashed) DrawDashes(at, r, new Color(ring.Color, 0.75f), ring.Width, Math.Clamp((int)(r * Mathf.Tau / 12), 48, 4000)); // dashes about 12 px long
             else
             {
                 var lit = BattleReach == ring.Color;

@@ -40,6 +40,7 @@ public partial class TitleBackdrop : Node2D
             Place(0);
             _map.DrawHour = _sim.World.Hour;
             _map.UpdatePositions();
+            _map.SyncSprites(); // the planets' and the star's pictures sit where this puts them
             // A dark veil so the menu reads over the moving map.
             AddChild(new ColorRect { Color = new Color(0.01f, 0.015f, 0.03f, 0.45f), MouseFilter = Control.MouseFilterEnum.Ignore, Size = _camera.ScreenSize, Name = "Veil" });
         }
@@ -87,6 +88,7 @@ public partial class TitleBackdrop : Node2D
             _map.TurnShips(delta);
             Place(delta);
             _map.UpdatePositions();
+            _map.SyncSprites();
             _map.QueueRedraw();
         }
         catch (Exception ex)

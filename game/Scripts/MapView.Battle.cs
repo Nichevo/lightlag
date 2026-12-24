@@ -44,7 +44,6 @@ public partial class MapView
     {
         var w = Sim.World;
         var rows = BattleRows.Count > 0 ? BattleRows : new List<EngagementInfo> { open };
-        const int steps = 40;
         var enemiesDrawn = new HashSet<int>();
         foreach (var e in rows)
         {
@@ -52,16 +51,17 @@ public partial class MapView
             // Your course: the planned route is drawn with the other routes; mark its flip and where it meets them.
             if (e.Mine.Flight is Flight flight && flight.Legs.Count > 0) MarkFlight(e, flight, lead);
             else
-                for (var i = 1; i <= steps; i++)
-                    DrawCircle(Camera.ToScreen(Combat.PredictFleet(w, e.Mine, w.Hour + e.LookAheadHours * i / steps)), 1.6f, new Color(Ui.Player, 0.6f));
+                foreach (var p in Ahead(e.Mine.Id, e.LookAheadHours, t => Combat.PredictFleet(w, e.Mine, t)).Skip(1))
+                    if (p is Vec2 at && Camera.ToScreen(at) is var dot && Camera.OnScreen(dot, 4)) DrawCircle(dot, 1.6f, new Color(Ui.Player, 0.6f));
 
             // Their predicted track, once per enemy: a dashed line.
             if (enemiesDrawn.Add(e.EnemyId))
             {
                 Vector2? last = null;
-                for (var i = 0; i <= steps; i++)
+                var track = Ahead(e.EnemyId, e.LookAheadHours, t => Sensors.Predict(w, Side.Player, e.EnemyId, t));
+                for (var i = 0; i < track.Length; i++)
                 {
-                    if (Sensors.Predict(w, Side.Player, e.EnemyId, w.Hour + e.LookAheadHours * i / steps) is not Vec2 p) continue;
+                    if (track[i] is not Vec2 p) continue;
                     var at = Camera.ToScreen(p);
                     if (last is Vector2 from && i % 2 == 1) DrawLine(from, at, new Color(Ui.Rival, 0.7f), 1.5f);
                     last = at;
@@ -90,6 +90,14 @@ public partial class MapView
             }
         }
     }
+
+    /// <summary>Where a fleet will be at 41 moments from now to the end of the look-ahead, worked out once per step (a redraw only moves them on screen).</summary>
+    private Vec2?[] Ahead(int fleetId, double hours, Func<double, Vec2?> where) => PerStep(fleetId, $"ahead {hours}", () =>
+    {
+        const int steps = 40;
+        var now = Sim.World.Hour;
+        return Enumerable.Range(0, steps + 1).Select(i => where(now + hours * i / steps)).ToArray();
+    });
 
     /// <summary>On a planned course: ◇ where the burn flips from speeding up to braking, and ✕ where a chase meets its quarry.</summary>
     private void MarkFlight(EngagementInfo e, Flight flight, bool lead)

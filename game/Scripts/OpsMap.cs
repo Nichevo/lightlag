@@ -52,7 +52,8 @@ public partial class OpsMap : Control
         if (IsVisibleInTree()) QueueRedraw();
     }
 
-    private Vector2 ToScreen(Vec2 p) => Size / 2 + _pan + new Vector2((float)((p.X - _centre.X) * _scale), (float)(-(p.Y - _centre.Y) * _scale));
+    /// <summary>A place in the system on this chart, the same way up as the system map.</summary>
+    private Vector2 ToScreen(Vec2 p) => Size / 2 + _pan + new Vector2((float)((p.X - _centre.X) * _scale), (float)((p.Y - _centre.Y) * _scale));
 
     public override void _GuiInput(InputEvent e)
     {

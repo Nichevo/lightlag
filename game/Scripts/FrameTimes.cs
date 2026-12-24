@@ -25,11 +25,25 @@ public static class FrameTimes
     private static double _lastZoom;
     private static readonly Queue<(double At, double Frame, double Screen, double Hud, double Draw, double RenderCpu, double Gpu, double Gc, int Calls, double Zoom, double ZoomChange)> Hitches = new();
 
-    /// <summary>One frame: its length (seconds) and the time spent deciding what to redraw and refreshing panels (ms).</summary>
-    public static void Note(double delta, double hudMs, double screenMs = 0, double zoom = 0)
+    private static (double Hud, double Screen, double Zoom)? _parts;
+
+    /// <summary>What this frame's update took (ms): deciding what to redraw and refreshing panels, and all of the game screen. Kept until the frame is over.</summary>
+    public static void Note(double hudMs, double screenMs, double zoom) => _parts = (hudMs, screenMs, zoom);
+
+    /// <summary>
+    /// The start of a frame. Godot hands over the length of the frame that just ended (seconds), so that one is written down
+    /// here, with the parts noted while it ran: a slow update or a slow drawing then sits on the row of the frame it held up.
+    /// </summary>
+    public static void Begin(double delta)
     {
-        Draw[_at] = _drawMs;
+        var drawMs = _drawMs;
         _drawMs = 0;
+        var pause = GC.GetTotalPauseDuration().TotalMilliseconds;
+        var gcMs = _gcPauseMs < 0 ? 0 : pause - _gcPauseMs;
+        _gcPauseMs = pause;
+        if (_parts is not var (hudMs, screenMs, zoom)) return;
+        _parts = null;
+        Draw[_at] = drawMs;
         Screen[_at] = screenMs;
         Frame[_at] = delta * 1000;
         Process[_at] = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000;
@@ -44,9 +58,7 @@ public static class FrameTimes
         }
         Gpu[_at] = _viewport.IsValid ? RenderingServer.ViewportGetMeasuredRenderTimeGpu(_viewport) : 0;
         RenderCpu[_at] = _viewport.IsValid ? RenderingServer.ViewportGetMeasuredRenderTimeCpu(_viewport) : 0;
-        var pause = GC.GetTotalPauseDuration().TotalMilliseconds;
-        Gc[_at] = _gcPauseMs < 0 ? 0 : pause - _gcPauseMs;
-        _gcPauseMs = pause;
+        Gc[_at] = gcMs;
         var gen2 = GC.CollectionCount(2);
         if (_gen2 >= 0 && gen2 > _gen2) _gen2Count += gen2 - _gen2;
         _gen2 = gen2;

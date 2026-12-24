@@ -190,54 +190,44 @@ public static class Engagement
         var weMissiles = ships.Any(x => x.Missiles > 0 && !x.Out(Module.Missiles));
         var weRails = ships.Any(x => Fitting.Spec(x).Railguns > 0 && !x.Out(Module.Railguns));
 
+        // The gap every 3 minutes of the next two days, worked out once: the closest pass and contact both read it.
+        const double step = 0.05;
+        var gaps = new double[961];
+        for (var i = 0; i < gaps.Length; i++) gaps[i] = GapAt(i * step);
+
         // Closest approach in the next two days, then a look-ahead that shows it with room either side.
-        var gap0 = GapAt(0);
+        var gap0 = gaps[0];
         double closestT = 0, closest = gap0;
-        for (var i = 1; i <= 960; i++)
-        {
-            var t = i * 0.05;
-            var g = GapAt(t);
-            if (g < closest) { closest = g; closestT = t; }
-        }
+        for (var i = 1; i < gaps.Length; i++)
+            if (gaps[i] < closest) { closest = gaps[i]; closestT = i * step; }
         // When the gap barely changes (matching speed at the end of a chase, say), take the first time it
         // gets that close, so the closest pass does not jump between nearly equal moments as time runs.
         var nearEnough = closest + Math.Max(0.05, closest * 0.02);
-        for (var i = 0; i <= 960; i++)
-        {
-            var t = i * 0.05;
-            if (t >= closestT) break;
-            var g = GapAt(t);
-            if (g <= nearEnough) { closest = g; closestT = t; break; }
-        }
+        for (var i = 0; i < gaps.Length && i * step < closestT; i++)
+            if (gaps[i] <= nearEnough) { closest = gaps[i]; closestT = i * step; break; }
         for (var i = -20; i <= 20; i++) // finer around it
         {
             var t = Math.Max(0, closestT + i * 0.0025);
             var g = GapAt(t);
             if (g < closest) { closest = g; closestT = t; }
         }
-        double? contactT = null;
-        for (var i = 0; i <= 960 && contactT == null; i++)
-            if (GapAt(i * 0.05) <= GameData.Combat.ContactRangeMm) contactT = i * 0.05;
+        var contactAt = Array.FindIndex(gaps, g => g <= GameData.Combat.ContactRangeMm);
+        double? contactT = contactAt >= 0 ? contactAt * step : null;
         // Rounded up to a fixed step so the timeline's scale holds still while time runs.
         var want = Math.Clamp(Math.Max(closestT * 1.6, closestT + 0.25), 0.25, 48);
         var ahead = new[] { 0.25, 0.5, 1, 2, 3, 6, 12, 24, 48 }.First(x => x >= want - 1e-9);
 
+        // The same for the look-ahead, in finer steps: every weapon's window reads these.
+        var shown = new double[481];
+        for (var i = 0; i < shown.Length; i++) shown[i] = GapAt(ahead * i / (shown.Length - 1));
         TimeWindow? Window(double range)
         {
-            const int n = 480;
-            double? from = null, to = null;
-            for (var i = 0; i <= n; i++)
-            {
-                var t = ahead * i / n;
-                if (GapAt(t) <= range)
-                {
-                    from ??= t;
-                    to = t;
-                }
-                else if (from != null) break;
-            }
-            if (from == null) return null;
-            return new TimeWindow(from.Value, to >= ahead - 1e-9 ? double.PositiveInfinity : to!.Value);
+            var from = Array.FindIndex(shown, g => g <= range);
+            if (from < 0) return null;
+            var to = from;
+            while (to + 1 < shown.Length && shown[to + 1] <= range) to++;
+            double At(int i) => ahead * i / (shown.Length - 1);
+            return new TimeWindow(At(from), At(to) >= ahead - 1e-9 ? double.PositiveInfinity : At(to));
         }
 
         var rel = s.Velocity - mine.Velocity;

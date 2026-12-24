@@ -727,6 +727,7 @@ public static class Stewards
                     ProblemKind.Short or ProblemKind.Soon => NeedLevel.Soon,
                     _ => NeedLevel.Advice,
                 };
+                if (p.Handled && level != NeedLevel.Urgent) continue; // Auto is about to ship it: listed for an hour or two, it only made the list jump
                 var area = p.Kind switch { ProblemKind.Short or ProblemKind.Stock => AutoArea.Transport, _ => AutoArea.Supply };
                 var item = Need(level, p.Key, $"{p.Title}. {p.Cause}", p.BodyId, p.FleetId, fix?.Command, fix?.Label, area);
                 // The next fix with an order is the second choice beside the act button.

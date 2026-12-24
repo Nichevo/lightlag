@@ -823,7 +823,8 @@ public partial class Main : Node
 
     /// <summary>
     /// --tray-probe: plays a new game at speed with the Needs you tray open and checks its height every frame.
-    /// A one-frame jump (taller for a single frame, then back) is the rebuild flicker; prints TRAY PROBE PASSED or FAILED.
+    /// A change of size with the same rows is the rebuild flicker (a frame drawn before the panel had settled); prints
+    /// TRAY PROBE PASSED or FAILED. Run it in a drawn window: with --headless sizes settle at once.
     /// </summary>
     private async Task TrayProbe()
     {
@@ -840,16 +841,18 @@ public partial class Main : Node
             if (game.Paused) game.TogglePause();
             game.SetSpeed(GameScreen.Speeds.Length - 1);
             game.Hud.TrayOpen = true;
-            var heights = new List<float>();
+            var frames = new List<(string Rows, float Height)>();
             for (var i = 0; i < 900; i++)
             {
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                heights.Add(game.Hud.TrayHeight);
+                frames.Add((game.Hud.TrayRows, game.Hud.TrayHeight));
             }
-            for (var i = 1; i + 1 < heights.Count; i++)
-                if (heights[i] > heights[i - 1] + 20 && heights[i] > heights[i + 1] + 20)
-                    failures.Add($"frame {i}: {heights[i - 1]:0} -> {heights[i]:0} -> {heights[i + 1]:0}");
-            GD.Print($"Tray probe: {heights.Count} frames, heights {heights.Min():0}-{heights.Max():0}, {failures.Count} one-frame jumps");
+            // An item that comes or goes may change the size. The same rows may not: that is the panel settling a frame late.
+            for (var i = 0; i + 1 < frames.Count; i++)
+                if (frames[i].Rows == frames[i + 1].Rows && Mathf.Abs(frames[i].Height - frames[i + 1].Height) > 10)
+                    failures.Add($"frame {i}: {frames[i].Height:0} -> {frames[i + 1].Height:0} with the same rows");
+            var drawn = DisplayServer.GetName() != "headless";
+            GD.Print($"Tray probe: {frames.Count} frames{(drawn ? "" : " (no window: sizes may not settle as they do on screen)")}, heights {frames.Min(f => f.Height):0}-{frames.Max(f => f.Height):0}, {failures.Count} jumps with the same rows");
         }
         catch (Exception e) { failures.Add(e.ToString()); }
         foreach (var f in failures.Take(10)) GD.Print("  " + f);

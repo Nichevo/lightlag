@@ -69,8 +69,9 @@ public sealed record RouteRow(string Key, string Name, int FromBodyId, int? ToBo
 public sealed record ChainFix(string Label, string Cost, GameCommand? Command = null, string? Ui = null);
 
 /// <summary>A problem in the supply chain, ranked by Auto (Short, Risk, Soon, Stock, then how bad).</summary>
+/// <param name="Handled">Auto transport ships it on its next round: listed on the Supply tab, but nothing the player needs to do.</param>
 public sealed record ChainProblem(ProblemKind Kind, string Key, string Title, string Cause, List<ChainFix> Fixes, double Severity,
-    int? BodyId = null, int? FleetId = null, string? Good = null);
+    int? BodyId = null, int? FleetId = null, string? Good = null, bool Handled = false);
 
 /// <summary>Freighters and tankers: how many, how many busy, the idle ones and where; losses in the last year.</summary>
 public sealed record HaulerUse(int Ships, int Busy, List<string> Idle, int LostShips, double LostCargo);
@@ -349,9 +350,18 @@ public static class SupplyChain
 
     // ---- Stock rules ----------------------------------------------------------------------------
 
-    /// <summary>Below this the planet asks for more: its import-below rule, else half its keep level.</summary>
-    public static double AskLine(Body b, string good) =>
-        Rule(b, good)?.ImportBelow ?? Colonies.Target(b, good) * Colonies.C.AskBelow;
+    /// <summary>
+    /// Below this the planet asks for more: its import-below rule, else half its keep level. A world that grows all its own
+    /// food asks later, at half of what it keeps when it feeds others: sharing its store out is not running short.
+    /// </summary>
+    public static double AskLine(Body b, string good)
+    {
+        if (Rule(b, good)?.ImportBelow is double below) return below;
+        var half = Colonies.Target(b, good) * Colonies.C.AskBelow;
+        if (good != Colonies.Food) return half;
+        var use = Colonies.UsePerDay(b, good);
+        return Colonies.MadePerDay(b, good) >= use ? Math.Min(half, FoodKeepDays / 2 * use) : half;
+    }
 
     /// <summary>Above this stock may be shipped away: its export-above rule (not under what is waited for), else its keep level.</summary>
     public static double ExportLine(Body b, string good) =>
@@ -432,26 +442,33 @@ public static class SupplyChain
                     ? FoodTitle(to, held, use - made)
                     : use > made + 0.05
                     ? FormattableString.Invariant($"{Colonies.GoodName(good)}: {to.Name} makes {made:0.#} a day but uses {use:0.#}")
-                    : FormattableString.Invariant($"{Colonies.GoodName(good)}: {to.Name} holds {held:0} of the {line:0} it asks for");
+                    : $"{Colonies.GoodName(good)}: {to.Name} {HoldsOf(held, line)} it asks for";
                 var fixes = new List<ChainFix>();
                 string cause;
+                var handled = false;
                 var source = w.Bodies.Where(b => b.Owner == side && b.Id != to.Id && (b.Board != null || b.Stock.Count > 0) && !Economy.Blockaded(w, b)
                                                  && Colonies.SpareOf(b, good) >= 1)
                     .OrderByDescending(b => Colonies.SpareOf(b, good)).ThenBy(b => b.Id).FirstOrDefault();
                 if (source != null)
                 {
                     var spare = Colonies.SpareOf(source, good);
-                    if (!state.AutoTransport)
+                    if (Economy.Blockaded(w, to))
+                        cause = FormattableString.Invariant($"{source.Name} has {spare:0} spare, but {to.Name} is blockaded: no freighter gets through until the enemy in orbit is gone.");
+                    else if (!state.AutoTransport)
                     {
                         cause = FormattableString.Invariant($"{source.Name} has {spare:0} spare but Auto transport is off.");
                         fixes.Add(new ChainFix("Auto transport on", "free", new SetAutoTransportCommand(side, true)));
                     }
                     else if (!free) cause = FormattableString.Invariant($"{source.Name} has {spare:0} spare but {NoneFree(w, side)}.");
-                    else cause = FormattableString.Invariant($"{source.Name} has {spare:0} spare: Auto ships it on its next round.");
-                    if (free)
+                    else
+                    {
+                        cause = FormattableString.Invariant($"{source.Name} has {spare:0} spare: Auto ships it on its next round.");
+                        handled = true;
+                    }
+                    if (free && !Economy.Blockaded(w, to))
                         fixes.Add(new ChainFix($"Ship from {source.Name}", "a free freighter",
                             new ShipGoodsCommand(side, source.Id, to.Id, good, Math.Max(20, Colonies.Target(to, good) * 1.5) - held)));
-                    else if (FreighterFix(w, side) is ChainFix build) fixes.Add(build);
+                    else if (!free && FreighterFix(w, side) is ChainFix build) fixes.Add(build);
                 }
                 else if (Underway(w, side, good) is string sorted)
                 {
@@ -477,7 +494,7 @@ public static class SupplyChain
                 fixes.Add(new ChainFix("Show chain", "", Ui: $"chain:{good}"));
                 var severity = ShortSeverity(to, good);
                 if (early) severity = Math.Max(severity, 1 - FoodLeftDays(to)!.Value / FoodWarnDays);
-                list.Add(new ChainProblem(ProblemKind.Short, $"chain:short:{to.Id}:{good}", title, cause, fixes, severity, to.Id, null, good));
+                list.Add(new ChainProblem(ProblemKind.Short, $"chain:short:{to.Id}:{good}", title, cause, fixes, severity, to.Id, null, good, handled));
             }
     }
 
@@ -495,6 +512,13 @@ public static class SupplyChain
     {
         var net = Colonies.UsePerDay(b, Colonies.Food) - Colonies.MadePerDay(b, Colonies.Food);
         return net > 1e-9 ? Colonies.Held(b, Colonies.Food) / net : null;
+    }
+
+    /// <summary>"holds 11 of the 16", or "holds 2.6 of the 3.1" when whole numbers would read the same.</summary>
+    private static string HoldsOf(double held, double line)
+    {
+        var digits = Math.Round(held) != Math.Round(line) ? "0" : Math.Round(held, 1) != Math.Round(line, 1) ? "0.#" : "0.##";
+        return $"holds {held.ToString(digits, System.Globalization.CultureInfo.InvariantCulture)} of the {line.ToString(digits, System.Globalization.CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>"Food runs out at Kesh in 6 days" (whole days, so the line changes once a day at most).</summary>

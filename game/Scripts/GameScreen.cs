@@ -503,12 +503,13 @@ public partial class GameScreen : Node2D
 
     public override void _Process(double delta)
     {
+        FrameTimes.Begin(delta);
         if (_main.Sim == null) return;
         _processClock.Restart();
         _hudMs = null;
         ProcessFrame(delta);
         BenchProbe.Add("SCREEN-PROCESS", _processClock.Elapsed.TotalMilliseconds);
-        if (_hudMs is double hud) FrameTimes.Note(delta, hud, _processClock.Elapsed.TotalMilliseconds, Camera.Scale);
+        if (_hudMs is double hud) FrameTimes.Note(hud, _processClock.Elapsed.TotalMilliseconds, Camera.Scale);
     }
 
     private void ProcessFrame(double delta)
@@ -919,7 +920,7 @@ public partial class GameScreen : Node2D
         _main.RunGuarded("engagement", () =>
         {
             EngagementNow = Engagement_.Of(w, mine, enemyId, EngagementBurn);
-            Engagements = Engagement_.All(w, Side.Player);
+            if (Engagements.Count == 0) Engagements = Engagement_.All(w, Side.Player); // else kept fresh with the contacts above
         });
         _map.Engagement = EngagementNow;
     }

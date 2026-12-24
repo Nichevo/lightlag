@@ -150,6 +150,9 @@ public partial class NeedsTray : PanelContainer
     private VBoxContainer _list = null!;
     private string _shape = "";
     private bool _adviceOpen, _autoOpen, _adviceTab;
+
+    /// <summary>What it was last built to show: its rows, their texts and which strips are open.</summary>
+    public string Shape => _shape;
     private readonly List<(Label Label, Func<World, string> Text)> _live = new();
     private readonly Dictionary<string, PanelContainer> _rows = new();
     private string? _styledSelected;
@@ -308,6 +311,10 @@ public partial class NeedsTray : PanelContainer
         title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         title.CustomMinimumSize = new Vector2(Width - 60, 0);
+        // The width it is about to get, before anything asks how tall it is: measured narrower, a long line wrapped once
+        // more in the first frame and the tray jumped (the same goes for the buttons at the end).
+        const float inside = Width - 12;
+        title.Size = new Vector2(inside - dot.GetCombinedMinimumSize().X - 6, 0);
         title.TooltipText = "If you do nothing: " + NeedKinds.Why(kind);
         title.MouseFilter = MouseFilterEnum.Pass;
         top.AddChild(title);
@@ -355,6 +362,7 @@ public partial class NeedsTray : PanelContainer
         }
         buttons.AddChild(NeedsUi.Menu("Snooze ▾", "Put it aside: an hour, a day, until it changes, or never for this kind", NeedsUi.SnoozeItems(_screen, n)));
         _list.AddChild(row);
+        Ui.FitFlow(buttons, inside);
     }
 
     private static HBoxContainer Divider(VBoxContainer root)
