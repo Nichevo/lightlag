@@ -21,6 +21,8 @@ public partial class Hud : CanvasLayer
     private ReportPanel _reportPanel = null!;
     private ReplayPanel _replayPanel = null!;
     private Button _battle = null!;
+    /// <summary>Watching the computers play: says so, with the Take over button.</summary>
+    private PanelContainer _watchBar = null!;
     private SidePanel _side = null!;
     private PopupMenu _news = null!;
     private readonly List<Action> _newsActions = new();
@@ -134,6 +136,21 @@ public partial class Hud : CanvasLayer
         _battle.GrowHorizontal = Control.GrowDirection.Both;
         AddChild(_battle);
 
+        var watchRow = new HBoxContainer();
+        watchRow.AddThemeConstantOverride("separation", 14);
+        var watchText = Ui.Label("Watching the computers play: they run both sides", 15, Ui.Warn);
+        watchText.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        watchRow.AddChild(watchText);
+        var takeOver = Ui.Button("Take over my side", () => _screen.TakeOver(), 15);
+        takeOver.TooltipText = "Stop watching and play on from here: your side's orders become yours, and the fog comes back";
+        watchRow.AddChild(takeOver);
+        _watchBar = Ui.Panel(watchRow, 8);
+        _watchBar.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom, Control.LayoutPresetMode.KeepSize, 60);
+        _watchBar.GrowHorizontal = Control.GrowDirection.Both;
+        _watchBar.GrowVertical = Control.GrowDirection.Begin;
+        _watchBar.Visible = false;
+        AddChild(_watchBar);
+
         _reportPanel = new ReportPanel(_screen);
         _reportPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center, Control.LayoutPresetMode.KeepSize);
         _reportPanel.GrowHorizontal = Control.GrowDirection.Both;
@@ -239,7 +256,8 @@ public partial class Hud : CanvasLayer
         BenchProbe.Start();
         _date.Text = _screen.InBattle ? GameTime.Format(sim.World.Hour) : GameTime.Format(sim.World.Tick);
         _battle.Text = (_screen.MyBattle ? _screen.BattleLine() : "")
-                       + (_screen.RevealAll ? (_screen.MyBattle ? "\n" : "") + "DEBUG: showing every fleet (F7)" : "");
+                       + (_screen.RevealAll && !_screen.Watching ? (_screen.MyBattle ? "\n" : "") + "DEBUG: showing every fleet (F7)" : "");
+        _watchBar.Visible = _screen.Watching && sim.World.Winner == null && !_screen.MenuOpen;
         _reportPanel.Visible = _screen.Report != null;
         if (_screen.Report != null) _reportPanel.Refresh(_screen.Report);
         _replayPanel.Visible = _screen.Replay != null;
@@ -315,7 +333,11 @@ public partial class Hud : CanvasLayer
         BenchProbe.Lap("empire-panel");
         var rivalMind = Mind.Of(w, Side.Rival);
         _mindPanel.Visible = _screen.RevealAll && rivalMind != null && !_empire.Visible;
-        if (_mindPanel.Visible) _mind.Text = MindText(w, rivalMind!);
+        // Watching the computers play: both minds, yours first (shorter, so the two fit).
+        if (_mindPanel.Visible)
+            _mind.Text = Mind.Of(w, Side.Player) is MindState yours
+                ? MindText(w, yours, 4) + "\n\n" + MindText(w, rivalMind!, 4)
+                : MindText(w, rivalMind!);
         _end.Visible = w.Winner != null && _screen.ShowEnd;
         if (_end.Visible) _end.Refresh(w);
         _terms.Visible = w.Winner == null && w.Endings.TermsTo == Side.Player && !_screen.MenuOpen;
@@ -424,11 +446,12 @@ public partial class Hud : CanvasLayer
     }
 
     /// <summary>Debug (F7): the rival's temperament, beliefs, jobs and latest thoughts.</summary>
-    private static string MindText(World w, MindState m)
+    private static string MindText(World w, MindState m, int thoughts = 8)
     {
         var lines = new List<string>
         {
-            $"RIVAL MIND (debug, F7) · {m.Personality} · {m.Difficulty}",
+            (m.Side == Side.Player ? "YOUR SIDE'S MIND (the computer plays it)" : Mind.Of(w, Side.Player) != null ? "RIVAL MIND" : "RIVAL MIND (debug, F7)")
+            + $" · {m.Personality} · {m.Difficulty}",
             $"Attack ratio {m.Ratio:0.00} (rolled {m.BaseRatio:0.00}) · first probe day {m.FirstProbeDay:0}",
             $"Power {m.OwnPower:0} · guesses yours at {m.EnemyPowerGuess:0}",
             $"Goal: {m.Goal}",
@@ -440,7 +463,7 @@ public partial class Hud : CanvasLayer
         lines.AddRange(Intel.BeliefVsTruth(w, Side.Player));
         lines.AddRange(Intel.BeliefVsTruth(w, m.Side).Take(3));
         lines.Add("");
-        foreach (var t in m.Thoughts.TakeLast(8).Reverse())
+        foreach (var t in m.Thoughts.TakeLast(thoughts).Reverse())
             lines.Add($"{GameTime.Format(t.Hour)}: {t.Text}");
         return string.Join("\n", lines);
     }
