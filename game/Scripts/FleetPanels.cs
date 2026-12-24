@@ -19,6 +19,7 @@ public partial class FleetPanel : PanelContainer
     private VBoxContainer _shipList = null!;
     private Button _splitHere = null!;
     private HBoxContainer _buttons = null!;
+    private RepairRow _repair = null!;
     private Button _split = null!;
     private Button _orbit = null!;
     private Button _drift = null!;
@@ -138,6 +139,8 @@ public partial class FleetPanel : PanelContainer
         _more.GetPopup().IdPressed += id => Main.Instance.RunGuarded("fleet menu", () => PickMore((int)id));
         _buttons.AddChild(_more);
         box.AddChild(_buttons);
+        _repair = new RepairRow(_screen);
+        box.AddChild(_repair);
 
         // Standing orders: what the fleet does when enemies come into contact.
         _orders = new HBoxContainer();
@@ -445,7 +448,7 @@ public partial class FleetPanel : PanelContainer
     /// <summary>Moves the rows made above into their folding sections, in the panel's order.</summary>
     private void Arrange(VBoxContainer box)
     {
-        _sectionBox = new VBoxContainer();
+        _sectionBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; // or a scroll container keeps it as narrow as its headers
         _sectionBox.AddThemeConstantOverride("separation", 2);
         FoldSection Make(string name, string tip, params Control[] rows)
         {
@@ -523,7 +526,7 @@ public partial class FleetPanel : PanelContainer
         {
             var moving = o.Velocity.Length > 1e-9 ? $", moving at {Format.Speed(o.Velocity.Length)}" : "";
             var locked = Transfers.LockProblem(w, o, f);
-            Add($"Join {o.Name} ({o.ShipIds.Count} ships), {Format.Distance(Vec2.Distance(o.Position, f.Position))} away{moving}" + (locked != null ? " (locked)" : ""),
+            Add($"Join {o.Name} ({Wording.Count(o.ShipIds.Count, "ship")}), {Format.Distance(Vec2.Distance(o.Position, f.Position))} away{moving}" + (locked != null ? " (locked)" : ""),
                 MoreJoin + o.Id, locked == null,
                 locked != null ? $"Can't: {locked}. Unlock it, or move single ships on the fleets screen (K)" : "Fly to it and merge: to where it will stop, or on intercept tracks if it is drifting on");
         }
@@ -547,11 +550,11 @@ public partial class FleetPanel : PanelContainer
         if (w.Loop) Add("Pull back now", MorePull, !f.Retreating, "Break off at once and head for safety");
         if (w.Loop)
         {
-            var hurt = w.ShipsOf(f).Count(s => BattleRules.Hurt(w, s));
+            var hurt = BattleRules.ForRepair(w, f).Count;
             var repairWhy = hurt == 0 ? "none of its ships is damaged" : BattleRules.RepairProblem(w, f);
             var where = BattleRules.RepairWhere(w, f);
             if (hurt < f.ShipIds.Count)
-                Add($"Send the {hurt} damaged ship{(hurt == 1 ? "" : "s")} for repair", MoreRepairHurt, repairWhy == null,
+                Add($"Send {(hurt == 1 ? "the damaged ship" : $"the {hurt} damaged ships")} for repair", MoreRepairHurt, repairWhy == null,
                     repairWhy != null ? $"Can't: {repairWhy}" : $"They split off and fly to the nearest repairs ({where}), stay until mended, then rejoin");
             Add("Whole fleet to repair", MoreRepairAll, repairWhy == null,
                 repairWhy != null ? $"Can't: {repairWhy}" : $"The fleet flies to the nearest repairs ({where}) and stays until mended");
@@ -606,7 +609,7 @@ public partial class FleetPanel : PanelContainer
             return (need.Text + (need.Act != null ? $": {need.ActLabel ?? "do it"}" : ""), need.Act != null ? need.Key : null, null, null);
         if (ships.FirstOrDefault(SupplyLines.Hungry) is Ship hungry) return ($"{hungry.Name} is out of food: send a freighter or bring it home", null, null, "Supply");
         if (ships.FirstOrDefault(s => s.Crippled) is Ship crippled && !f.Retreating)
-            return ($"{crippled.Name} is crippled: click to send it for repair ({BattleRules.RepairWhere(w, f)}), or More ▸ Send help to tow it", null, crippled.Id, RepairSection);
+            return ($"{crippled.Name} is crippled: click to send it for repair ({BattleRules.RepairWhere(w, f)}), or More ▸ Send help to tow it home", null, crippled.Id, RepairSection);
         var fuel = ships.Count == 0 ? 1 : ships.Min(s => s.Supplies / Math.Max(1e-9, Fitting.MaxSupplies(w, s)));
         if (fuel < 0.25 && !f.Resupplying) return ($"Fuel at {fuel:P0}: head for a planet you hold or call a tanker", null, null, "Supply");
         foreach (var s in ships)
@@ -619,7 +622,7 @@ public partial class FleetPanel : PanelContainer
         if (armed.Count > 0 && armed.All(s => s.Ammo <= 0)) return ("Out of railgun ammunition: rearm at a yard or call a tanker", null, null, "Supply");
         if (ships.Any(s => Tech.Racks(w, s) > 0) && ships.Where(s => Tech.Racks(w, s) > 0).All(s => s.Missiles <= 0))
             return ("Out of missiles: reload at a shipyard or dry dock, or send a tanker or supply run", null, null, "Supply");
-        if (ships.FirstOrDefault(s => s.Overheated) is Ship hot) return ($"{hot.Name} has overheated: pull the fleet back or eject heat sinks", null, null, "Orders");
+        if (ships.FirstOrDefault(s => s.Overheated) is Ship hot) return ($"{hot.Name} has overheated: {(f.Retreating ? "" : "pull the fleet back or ")}eject heat sinks", null, null, "Orders");
         if (need != null && need.Level == NeedLevel.Advice) return (need.Text, need.Act != null ? need.Key : null, null, null);
         return null;
     }
@@ -1030,7 +1033,7 @@ public partial class FleetPanel : PanelContainer
                 row.AddChild(card);
                 if (mine && w.Loop)
                 {
-                    var fix = new Button { Text = "🔧", Flat = true, FocusMode = FocusModeEnum.None, Visible = false,
+                    var fix = new Button { Text = "🔧 Repair", Flat = true, FocusMode = FocusModeEnum.None, Visible = false,
                         TooltipText = "Send this ship for repair: it flies to the nearest shipyard, dry dock or starbase, stays until mended, then rejoins" };
                     fix.Pressed += () => { if (_screen.SelectedFleet is Fleet sf) _screen.IssueNow(new SendForRepairCommand(sf.Id, new List<int> { cardId }), "sending a ship for repair"); };
                     row.AddChild(fix);
@@ -1054,7 +1057,8 @@ public partial class FleetPanel : PanelContainer
             if (_repairButtons.TryGetValue(s.Id, out var fixB))
             {
                 fixB.Visible = BattleRules.Hurt(w, s) && !f.Retreating;
-                if (fixB.Visible) fixB.TooltipText = $"Send {s.Name} for repair: {BattleRules.RepairWhere(w, f)}; it stays until mended, then rejoins";
+                if (fixB.Visible) fixB.TooltipText = BattleRules.RepairProblem(w, f) is string cant ? $"Can't send {s.Name} for repair: {cant}"
+                    : $"{RepairRow.Offer(w, f, new[] { s }, BattleRules.NearestYard(w, f.Side, f.Position)!)}{(ships.Count > 1 ? $", then rejoins {f.Name}" : "")}";
             }
             var cls = Fitting.Spec(s);
             var share = s.Supplies / Math.Max(1e-9, Fitting.MaxSupplies(w, s));
@@ -1093,6 +1097,7 @@ public partial class FleetPanel : PanelContainer
             if (s.Crippled) alerts.Add("CRIPPLED");
             if (Boarders.BeingBoarded(w, s.Id)) alerts.Add("BOARDED");
             if (w.Loop && Crews.Crewed(s) && Crews.RankOf(s) >= Rank.Seasoned) alerts.Add(Crews.RankOf(s).ToString().ToUpperInvariant()[..3]);
+            if (mine && s.NeedsYard && !s.Crippled) alerts.Add("NEEDS A YARD");
             if (s.Disabled is Module dm) alerts.Add($"{Combat.ModuleName(dm)} out");
             if (cls.Missiles > 0) alerts.Add(s.Missiles <= 0 ? "NO MISSILES" : $"{s.Missiles}/{Tech.Racks(w, s)}m");
             row.Supplies.Text = string.Join(" ", alerts);
@@ -1112,6 +1117,7 @@ public partial class FleetPanel : PanelContainer
         _tuckButton.SetPressedNoSignal(_tucked);
         _tuckButton.Text = _tucked ? "▸ Open" : "◂ Tuck";
         _buttons.Visible = mine && open;
+        _repair.Refresh(w, f, mine && open);
         if (mine && sim.World.Loop) _rules.Refresh(sim.World, f);
         _engagementButton.Visible = mine && open && Lightlag.Sim.Core.Engagement.EnemyFor(sim.World, f) != null;
         _planetRow.Visible &= open;
@@ -1205,7 +1211,7 @@ public partial class FleetPanel : PanelContainer
         foreach (var b in w.Bodies.Where(b => b.Owner is Side o && o != f.Side).OrderBy(b => Vec2.Distance(b.Position, f.Position)))
             popup.AddItem($"Raid {b.Name}", RaidBase + b.Id);
         foreach (var o in w.Fleets.Where(o => o.Side == f.Side && o.Id != f.Id).OrderBy(o => Vec2.Distance(o.Position, f.Position)))
-            popup.AddItem($"Escort {o.Name} ({o.ShipIds.Count} ships)", EscortBase + o.Id);
+            popup.AddItem($"Escort {o.Name} ({Wording.Count(o.ShipIds.Count, "ship")})", EscortBase + o.Id);
     }
 
     private void PickMission(int id)
@@ -1281,9 +1287,14 @@ public partial class FleetPanel : PanelContainer
     {
         var list = new List<string>();
         if (f.Refused != null && w.Hour - f.RefusedHour < 24) list.Add($"Can't: {f.Refused}");
+        if (!Combat.RunningAway(f) && w.Loop && Repairs.Status(w, f) is string repairs) list.Add(repairs);
+        else if (!(f.RejoinWhen == RejoinWhen.Mended && Repairs.Status(w, f) != null) // that line says which fleet it rejoins, too
+                 && f.RejoinFleetId is int backTo && f.RejoinWhen != RejoinWhen.Never && !f.HeldBack && w.FindFleet(backTo) is Fleet its)
+            list.Add(f.RejoinWhen == RejoinWhen.Done ? $"Rejoins {its.Name} when done" : $"Rejoins {its.Name} once mended");
         list.AddRange(Operations.Status(w, f));
         list.AddRange(Transfers.Status(w, f));
         if (HelpCalls.WatchStatus(w, f) is string watch) list.Add(watch);
+        if (Posts.Status(w, f) is string back) list.Add(back);
         if (Prizes.FleetStatus(w, f) is string prize) list.Add(prize);
         if (Sails.Status(w, f) is string sails) list.Add(sails);
         if (Colonies.LoadStatus(w, f) is string load) list.Add(load);
@@ -1301,6 +1312,7 @@ public partial class FleetPanel : PanelContainer
     internal static string DoingNow(World w, Fleet f)
     {
         string? Name(int? id) => id is int b ? w.FindBody(b)?.Name : null;
+        if (Combat.RunningAway(f) && w.Loop && f.Flight!.TargetBodyId != null && Repairs.Status(w, f) is string repairs) return repairs;
         if (Combat.RunningAway(f))
             return $"Pulling back to {Name(f.Flight!.TargetBodyId) ?? "a point in open space"}, arrives {GameTime.Format(f.Flight.ArriveHour)}";
         // A scout on its role says where it is going and why (survey, a look at an enemy world, lying low).
@@ -1441,7 +1453,7 @@ public partial class GroupPanel : PanelContainer
         {
             var where = f == into ? "the others join it" : Fleets.CanJoin(f, into) ? "close by: merges at once"
                 : $"{Format.Distance(Vec2.Distance(f.Position, into.Position))} away: flies there, then merges";
-            return $"{f.Name} ({f.ShipIds.Count} ships): {where}";
+            return $"{f.Name} ({Wording.Count(f.ShipIds.Count, "ship")}): {where}";
         }));
     }
 }
@@ -1589,11 +1601,41 @@ public partial class PlannerPanel : PanelContainer
         _go.CustomMinimumSize = new Vector2(90, 32);
         var cancel = Ui.SmallButton("Cancel", () => _screen.CancelPlanning(), "Close the planner (Esc)");
         cancel.CustomMinimumSize = new Vector2(90, 32);
+        _repairHere = Ui.SmallButton("🔧 Go here and repair", () => RepairHere(false), "");
+        _repairSome = Ui.SmallButton("🔧 Only the damaged ships", () => RepairHere(true), "");
+        _repairRow = new HBoxContainer { Visible = false };
+        _repairRow.AddThemeConstantOverride("separation", 6);
+        _repairRow.AddChild(_repairHere);
+        _repairRow.AddChild(_repairSome);
+        box.AddChild(_repairRow);
         var actions = new HBoxContainer();
         actions.AddThemeConstantOverride("separation", 6);
         actions.AddChild(_go);
         actions.AddChild(cancel);
         box.AddChild(actions);
+    }
+
+    private HBoxContainer _repairRow = null!;
+    private Button _repairHere = null!, _repairSome = null!;
+
+    /// <summary>Right-clicked a yard of ours with a damaged fleet picked: it can go there and stay until it is mended.</summary>
+    private void RefreshRepair(World w, Fleet? f, PlannerState p)
+    {
+        var yard = p.TargetBodyId is int id ? w.FindBody(id) : null;
+        var hurt = w.Loop && f != null ? BattleRules.ForRepair(w, f) : new List<Ship>();
+        _repairRow.Visible = f != null && yard != null && hurt.Count > 0 && Colonies.RepairsHere(w, yard, f.Side) && BattleRules.RepairProblem(w, f, yard) == null;
+        if (!_repairRow.Visible) return;
+        var offer = RepairRow.Offer(w, f!, hurt, yard!);
+        _repairHere.TooltipText = $"{offer}. The whole fleet goes, and stays until it is mended";
+        _repairSome.Visible = hurt.Count < f!.ShipIds.Count;
+        _repairSome.TooltipText = $"{offer}. {string.Join(", ", hurt.Select(s => s.Name))} split off, and rejoin {f.Name} once mended";
+    }
+
+    private void RepairHere(bool hurtOnly)
+    {
+        if (_screen.Planner is not { TargetBodyId: int yard } p) return;
+        _screen.IssueNow(new SendForRepairCommand(p.FleetId, null, HurtOnly: hurtOnly, YardBodyId: yard), "sending ships for repair");
+        _screen.CancelPlanning();
     }
 
     private static string ChaseLabel(ChaseMode mode) => mode switch
@@ -1793,6 +1835,7 @@ public partial class PlannerPanel : PanelContainer
 
         var plan = p.Plan;
         _go.Disabled = plan is not { Ok: true };
+        RefreshRepair(w, fleet, p);
         if (chasing && p.Meet is MeetPreview meet && !s.ChaseGoNow)
         {
             // The quarry passes one of our planets: wait for it there rather than burn out to match its speed.

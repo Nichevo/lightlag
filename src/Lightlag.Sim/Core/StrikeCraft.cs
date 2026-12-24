@@ -73,10 +73,10 @@ public static class StrikeCraft
         var lostF = 0;
         var lostB = 0;
         var dealt = 0.0;
-        var battle = w.ActiveBattle;
+        var battle = w.BattleOf(target);
         Economy.Of(w, owner).Totals.Sorties++;
         if (battle != null) battle.For(owner).Sorties++;
-        sim.AddEffect(new CombatEffect(w.Hour, EffectKind.Sortie, b.Position, target.Position, owner));
+        sim.AddEffect(new CombatEffect(w.Hour, EffectKind.Sortie, b.Position, target.Position, owner), battle);
         for (var i = 0; i < bombers + fighters; i++)
         {
             var bomber = i < bombers;

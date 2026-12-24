@@ -53,7 +53,7 @@ public static class BattleRecords
         var near = GameData.Combat.ContactRangeMm * 1.5;
         foreach (var f in w.Fleets)
         {
-            var inBattle = battle.Has(f) || Vec2.Distance(f.Position, battle.Where) <= near && battle.Roster.Any(r => r.Fleet == f.Name);
+            var inBattle = f.BattleId == battle.Id || Vec2.Distance(f.Position, battle.Where) <= near && battle.Roster.Any(r => r.Fleet == f.Name);
             if (!inBattle) continue;
             foreach (var s in w.Ships.Where(s => s.FleetId == f.Id))
             {
@@ -70,9 +70,9 @@ public static class BattleRecords
         foreach (var side in Sides.InPlay(w))
         {
             if (battle.For(side).Fleets.Count > 0 || battle.SeenBy.Contains(side)) continue;
-            if (w.Fleets.Any(f => battle.Has(f) && Sensors.Find(w, side, f.Id, seat: side == Side.Player)?.Visible == true)) battle.SeenBy.Add(side);
+            if (w.Fleets.Any(f => f.BattleId == battle.Id && Sensors.Find(w, side, f.Id, seat: side == Side.Player)?.Visible == true)) battle.SeenBy.Add(side);
         }
-        foreach (var m in w.Missiles) frame.Missiles.Add(new FrameMissile(m.Side, Round(m.Position.X), Round(m.Position.Y)));
+        foreach (var m in w.Missiles.Where(m => m.BattleId == battle.Id)) frame.Missiles.Add(new FrameMissile(m.Side, Round(m.Position.X), Round(m.Position.Y)));
         battle.Frames.Add(frame);
 
         // A long battle: keep every other frame and record half as often.
@@ -90,10 +90,10 @@ public static class BattleRecords
         foreach (var f in battle.Frames) if (f.Shots.Count > D.MaxShotsPerFrame) f.Shots.RemoveRange(D.MaxShotsPerFrame, f.Shots.Count - D.MaxShotsPerFrame);
     }
 
-    /// <summary>A shot or hit worth drawing in the recording of the battle being fought.</summary>
-    public static void Shot(World w, CombatEffect e)
+    /// <summary>A shot or hit worth drawing in the recording of the battle it belongs to.</summary>
+    public static void Shot(Battle b, CombatEffect e)
     {
-        if (w.ActiveBattle is not Battle b || e.Kind == EffectKind.RailMiss || e.Kind == EffectKind.RailHit) return;
+        if (e.Kind == EffectKind.RailMiss || e.Kind == EffectKind.RailHit) return;
         if (b.PendingShots.Count >= D.MaxShotsPerFrame) return;
         b.PendingShots.Add(new FrameShot(e.Kind, e.Side, Round(e.From.X), Round(e.From.Y), Round(e.To.X), Round(e.To.Y)));
     }
@@ -101,7 +101,7 @@ public static class BattleRecords
     /// <summary>Marks a moment on the timeline of the battle a fleet is fighting in, if it is in one.</summary>
     public static void Mark(World w, Fleet f, MarkKind kind, string text)
     {
-        if (w.ActiveBattle is not Battle b || !b.Has(f)) return;
+        if (w.BattleOf(f) is not Battle b) return;
         Mark(w, b, f.Side, kind, text);
     }
 
@@ -120,14 +120,54 @@ public static class BattleRecords
         while (w.Battles.Count > D.KeepReports)
         {
             var i = w.Battles.FindIndex(b => b.EndHour != null && !b.Fought);
-            w.Battles.RemoveAt(i >= 0 && i < w.Battles.Count - 1 ? i : 0);
+            if (i < 0 || i >= w.Battles.Count - 1) i = w.Battles.FindIndex(b => b.EndHour != null);
+            if (i < 0) break; // never one that is still being fought
+            w.Battles.RemoveAt(i);
         }
         var keep = D.KeepBattles;
         for (var i = 0; i < w.Battles.Count - keep; i++)
         {
+            if (w.Battles[i].EndHour == null) continue;
             w.Battles[i].Frames.Clear();
             w.Battles[i].PendingShots.Clear();
         }
+    }
+
+    /// <summary>
+    /// Battles that ended after this hour, in the order they ended (several can go on at once, so their numbers don't say).
+    /// A save from when there was one at a time has no hour yet, only the number of the last battle looked at.
+    /// </summary>
+    public static List<Battle> EndedSince(World w, double? hour, int lastId) =>
+        w.Battles.Where(b => b.EndHour is double end && (hour is double from ? end > from : b.Id > lastId)).OrderBy(b => b.EndHour).ThenBy(b => b.Id).ToList();
+
+    /// <summary>
+    /// The recording of a battle that ran into this one goes into this one's: its ships and missiles show in the frames of
+    /// the time both went on, its shots in the frame they fell in.
+    /// </summary>
+    public static void Take(Battle into, Battle other)
+    {
+        foreach (var r in other.Roster) if (into.Roster.All(x => x.Id != r.Id)) into.Roster.Add(r);
+        foreach (var (id, armour) in other.EndArmour) into.EndArmour[id] = armour;
+        into.Marks = into.Marks.Concat(other.Marks).OrderBy(m => m.Hour).Take(D.MaxMarks).ToList();
+        foreach (var side in other.SeenBy) if (!into.SeenBy.Contains(side)) into.SeenBy.Add(side);
+        into.PendingShots.AddRange(other.PendingShots);
+        if (into.Frames.Count == 0) { into.Frames = other.Frames; return; }
+        // What was filmed of the other one before this one began goes in front.
+        var first = into.Frames[0].Hour;
+        var next = 0;
+        BattleFrame? latest = null;
+        foreach (var frame in into.Frames)
+        {
+            for (; next < other.Frames.Count && other.Frames[next].Hour <= frame.Hour + 1e-9; next++)
+            {
+                latest = other.Frames[next];
+                if (latest.Hour >= first) frame.Shots.AddRange(latest.Shots);
+            }
+            if (latest == null) continue;
+            frame.Ships.AddRange(latest.Ships.Where(s => frame.Ships.All(x => x.Id != s.Id)).ToList());
+            frame.Missiles.AddRange(latest.Missiles);
+        }
+        into.Frames.InsertRange(0, other.Frames.Where(f => f.Hour < first - 1e-9));
     }
 
     /// <summary>Can this battle be watched yet by this side? Only once the light of its first frame has reached the flagship.</summary>

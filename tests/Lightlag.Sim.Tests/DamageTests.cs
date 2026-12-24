@@ -28,7 +28,7 @@ public class DamageTests
     private static Battle Fight(Simulation sim, int maxHours = 72)
     {
         var end = sim.World.Tick + maxHours;
-        while (sim.World.Tick < end && (sim.World.Battles.Count == 0 || sim.World.ActiveBattle != null)) sim.Step();
+        while (sim.World.Tick < end && (sim.World.Battles.Count == 0 || sim.World.OpenBattles.Any())) sim.Step();
         Assert.NotEmpty(sim.World.Battles);
         return sim.World.Battles[0];
     }

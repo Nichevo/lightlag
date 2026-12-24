@@ -191,6 +191,7 @@ public class SupplyChainTests
         var verdant = BodyNamed(sim, "verdant");
         var kesh = Colony(sim, "kesh", 4);
         kesh.Stock["rare-earths"] = 40;
+        foreach (var b in sim.World.Bodies.Where(b => b.Owner == Side.Player)) b.FoodStock = 5000; // else another freighter sets out with food
         var f = FreighterAt(sim, kesh);
         Apply(sim, new FixedRunCommand(Side.Player, kesh.Id, verdant.Id, "rare-earths", 20));
         for (var hour = 0; hour < 24 * 20 && !sim.World.Shipments.Any(s => s.Loaded); hour++) sim.StepMany(GameTime.TicksPerDay / 24);

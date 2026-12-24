@@ -283,6 +283,7 @@ public static class Prizes
             .FirstOrDefault(n => !ShipNames.Taken(w, n)) ?? ShipNames.Bare(ship.Name);
         ship.Name = $"Prize {name}";
         ship.Armour *= D.DerelictArmour;
+        Wounds.Mark(w, ship);
         ship.Supplies *= D.DerelictSupplies;
         ship.Missiles = 0;
         if (Crews.Crewed(ship)) ship.Crew = War.D.Boarding.PrizeCrew;

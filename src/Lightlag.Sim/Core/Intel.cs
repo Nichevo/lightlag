@@ -78,6 +78,11 @@ public sealed class IntelFile
     /// <summary>Personality tells, each with how often it was seen (keys in Intel.HabitText).</summary>
     public Dictionary<string, int> Habits { get; set; } = new();
     public List<IntelNote> Notes { get; set; } = new();
+
+    /// <summary>Battles that ended up to this hour have been looked at.</summary>
+    public double? BattlesUpToHour { get; set; }
+
+    /// <summary>Saves from before battles could overlap: the last one looked at.</summary>
     public int LastBattleId { get; set; }
     public int LossSpotsSeen { get; set; }
     public double SalvagedSeen { get; set; }
@@ -407,9 +412,8 @@ public static class Intel
             f.Tech.RemoveAll(t => Sure(w, t.Hour, TechForgetDays) <= 0);
 
             // Battles that ended: what the rival used, how it fought.
-            foreach (var b in w.Battles.Where(b => b.Id > f.LastBattleId && b.EndHour != null).OrderBy(b => b.Id).ToList())
+            foreach (var b in BattleRecords.EndedSince(w, f.BattlesUpToHour, f.LastBattleId))
             {
-                f.LastBattleId = b.Id;
                 var them = b.For(rival);
                 var us = b.For(side);
                 if (them.ShipsIn == 0 || us.ShipsIn == 0) continue;
@@ -444,7 +448,7 @@ public static class Intel
                 RivalTech.FromBattle(sim, side, b, shown, rival);
                 RivalTech.NoteReach(w, side, b, rival);
             }
-            if (w.Battles.Count > 0 && w.Battles[^1].EndHour != null) f.LastBattleId = Math.Max(f.LastBattleId, w.Battles[^1].Id);
+            f.BattlesUpToHour = w.Hour;
 
             // Cargo lost to raiders, salvage taken, planets the rival started to claim.
             var losses = w.LossSpots.Count(l => l.Side == side);

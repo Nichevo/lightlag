@@ -427,7 +427,7 @@ public class WarTests
     public void Auto_picks_a_way_home_from_the_damage()
     {
         var sim = NewGame();
-        var f = NewFleet(sim, Side.Player, BodyNamed(sim, "vela").Position + new Vec2(500, 0), "gun-frigate", "gun-frigate", "gun-frigate");
+        var f = NewFleet(sim, Side.Player, BodyNamed(sim, "verdant").Position + new Vec2(4000, 0), "gun-frigate", "gun-frigate", "gun-frigate");
         var ships = sim.World.ShipsOf(f).ToList();
         Assert.Equal(HomeChoice.Nothing, AfterBattle.AutoPick(sim.World, f).Choice);
         ships[0].Weapons = 0.8;
@@ -435,6 +435,10 @@ public class WarTests
         ships[1].Crippled = true;
         ships[1].Armour = 0;
         Assert.Equal(HomeChoice.SendDamagedHome, AfterBattle.AutoPick(sim.World, f).Choice);
+        // Weeks from a yard at its own speed, or with its engines out: a healthy ship tows it.
+        f.Position += new Vec2(1.5 * Physics.MmPerAu, 0);
+        Assert.Equal(HomeChoice.Tow, AfterBattle.AutoPick(sim.World, f).Choice);
+        f.Position -= new Vec2(1.5 * Physics.MmPerAu, 0);
         ships[1].Knocked.Add(Module.Engines);
         Assert.Equal(HomeChoice.Tow, AfterBattle.AutoPick(sim.World, f).Choice);
     }
@@ -444,7 +448,7 @@ public class WarTests
     {
         var sim = NewGame();
         ClearSide(sim, Side.Rival);
-        var f = NewFleet(sim, Side.Player, BodyNamed(sim, "vela").Position + new Vec2(500, 0), "gun-frigate", "gun-frigate", "gun-frigate");
+        var f = NewFleet(sim, Side.Player, BodyNamed(sim, "verdant").Position + new Vec2(4000, 0), "gun-frigate", "gun-frigate", "gun-frigate");
         var hurt = sim.World.ShipsOf(f).First();
         hurt.Crippled = true;
         hurt.Armour = 0;
@@ -499,11 +503,11 @@ public class WarTests
     }
 
     [Fact]
-    public void A_crippled_ship_far_from_a_yard_shows_in_Needs_you()
+    public void A_crippled_ship_away_from_a_yard_shows_in_Needs_you()
     {
         var sim = NewGame();
         ClearSide(sim, Side.Rival);
-        var f = NewFleet(sim, Side.Player, BodyNamed(sim, "vela").Position + new Vec2(500, 0), "gun-frigate");
+        var f = NewFleet(sim, Side.Player, BodyNamed(sim, "verdant").Position + new Vec2(4000, 0), "gun-frigate");
         var s = sim.World.ShipsOf(f).Single();
         s.Crippled = true;
         s.Armour = 0;

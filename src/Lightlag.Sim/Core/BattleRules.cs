@@ -126,7 +126,7 @@ public static class BattleRules
         }
         if (f.HoldOn)
         {
-            if (w.ActiveBattle is Battle held && held.Has(f)) held.For(f.Side).HeldOn = true;
+            if (w.BattleOf(f) is Battle held) held.For(f.Side).HeldOn = true;
             return;
         }
         // Already in orbit where it would pull back to (its yard): there is nowhere further to go, so it stays.
@@ -135,15 +135,26 @@ public static class BattleRules
         // one guarding home or set to fight to the last stays, and so does one sent after this enemy: it was
         // ordered to fight, so it gets its shots in and the usual rules (losses, ammunition) decide when it goes.
         if (w.Loop && enemy != null && f.ShipIds.Count <= Combat.SmallGroup && rule.Preset != PullPreset.ToTheLast && !f.Retreating
-            && !SentAfter(w, f, enemy)
-            && w.Fleets.Where(e => e.Side == enemy.Side && Vec2.Distance(e.Position, f.Position) <= GameData.Combat.ContactRangeMm).Sum(e => Strength(w, e))
-               > OutgunnedRatio * Math.Max(1e-9, Strength(w, f)))
+            && !SentAfter(w, f, enemy) && Outgunned(w, f, enemy.Side))
         {
             PullBack(sim, f, "is outgunned and slips away");
             return;
         }
         if (Trigger(w, f, rule) is string why) PullBack(sim, f, why);
     }
+
+    /// <summary>That side's ships within contact range are far stronger than this fleet (see OutgunnedRatio).</summary>
+    private static bool Outgunned(World w, Fleet f, Side enemy) =>
+        w.Fleets.Where(e => e.Side == enemy && Vec2.Distance(e.Position, f.Position) <= GameData.Combat.ContactRangeMm).Sum(e => Strength(w, e))
+        > OutgunnedRatio * Math.Max(1e-9, Strength(w, f));
+
+    /// <summary>
+    /// The enemy waiting right outside that this small fleet would slip away from as soon as it left (null: none). A freighter
+    /// next to a rival fleet used to set out and pull back every hour for weeks.
+    /// </summary>
+    public static Fleet? KeptIn(World w, Fleet f) =>
+        w.Loop && f.ShipIds.Count <= Combat.SmallGroup && Effective(f).Preset != PullPreset.ToTheLast
+        && Combat.NearestEnemyFleet(w, f, GameData.Combat.ContactRangeMm) is Fleet enemy && Outgunned(w, f, enemy.Side) ? enemy : null;
 
     /// <summary>Was this fleet sent after that enemy (chasing it or flying to it), or after a fleet of its side close by?</summary>
     public static bool SentAfter(World w, Fleet f, Fleet enemy)
@@ -245,14 +256,22 @@ public static class BattleRules
     }
 
     /// <summary>A ship worth sending for repair: crippled, or any bar (hull, weapons, engines, defence, crew) under 90 %.</summary>
-    public static bool Hurt(World w, Ship s) => s.Crippled || Wounds.Worst(w, s) < 0.9;
+    public static bool Hurt(World w, Ship s) => s.NeedsYard || s.Crippled || Wounds.Worst(w, s) < 0.9;
+
+    /// <summary>The damaged ships of a fleet to send for repair: those that need a yard; with none, those with light damage.</summary>
+    public static List<Ship> ForRepair(World w, Fleet f)
+    {
+        var ships = w.ShipsOf(f).OrderBy(s => s.Id).ToList();
+        var bad = ships.Where(s => s.NeedsYard).ToList();
+        return bad.Count > 0 ? bad : ships.Where(s => Hurt(w, s)).ToList();
+    }
 
     /// <summary>Why a fleet's ships can't be sent for repair now (null: they can).</summary>
-    public static string? RepairProblem(World w, Fleet f)
+    public static string? RepairProblem(World w, Fleet f, Body? at = null)
     {
-        var yard = NearestYard(w, f.Side, f.Position);
+        var yard = at ?? NearestYard(w, f.Side, f.Position);
         if (yard == null || !Colonies.RepairsHere(w, yard, f.Side)) return "you hold no shipyard, dry dock or starbase that repairs ships";
-        if (Economy.InOrbitAt(f, yard) && f.Flight == null) return $"it is already at {yard.Name}, where it is being repaired";
+        if (Economy.InOrbitAt(f, yard) && f.Flight == null) return $"it is already at {yard.Name}, where its ships are mended";
         return null;
     }
 
@@ -261,13 +280,13 @@ public static class BattleRules
     {
         if (NearestYard(w, f.Side, f.Position) is not Body yard || !Colonies.RepairsHere(w, yard, f.Side)) return "no shipyard, dry dock or starbase of yours repairs ships";
         if (Economy.InOrbitAt(f, yard)) return $"being repaired at {yard.Name} while it holds orbit there";
-        var speed = Math.Max(1e-9, w.ShipsOf(f).Select(Fleets.ShipSpeed).DefaultIfEmpty(0).Min() * 0.5);
+        var speed = Math.Max(1e-9, Tows.Speed(w.ShipsOf(f).ToList()) * 0.5);
         var days = Vec2.Distance(yard.Position, f.Position) / speed / 24;
         return $"nearest repairs at {yard.Name}, about {Math.Max(0.1, days):0.#} d away at cruise";
     }
 
     /// <summary>A ship that can't get home on its own: crippled, or its engines out.</summary>
-    public static bool NeedsTow(Ship s) => s.Crippled || s.Out(Module.Engines);
+    public static bool NeedsTow(Ship s) => Tows.Needs(s);
 
     /// <summary>The ship Send help would send: the nearest free ship of the side (a supply ship first, else the smallest
     /// warship) in a fleet that is stopped, out of battle and not locked, never the last ship of a fleet on a job.</summary>
@@ -311,7 +330,7 @@ public static class BattleRules
             return;
         }
         Combat.StandingNote(sim, f, Wounds.HasTender(w, f)
-            ? $"{f.Name}: a tender has arrived and helps mend the damage here (up to {Wounds.D.MendBarsTo:P0})"
+            ? $"{f.Name}: a tender has arrived and helps mend the light damage here"
             : $"{f.Name}: help has arrived");
     }
 
@@ -328,7 +347,7 @@ public static class BattleRules
             if (w.FleetOf(ship) is not Fleet g || g.Id == from.Id) return "the helper could not split off";
             helper = g;
         }
-        if (Fleets.FlyToJoin(w, helper, hurt, 1.0) is string cant)
+        if (Fleets.FlyToJoin(w, helper, hurt, 1.0, onTheWay: Tows.Limping(w, hurt)) is string cant)
         {
             if (helper.Id != from.Id) Fleets.Absorb(w, from, helper); // it stays where it was
             return cant;
@@ -336,24 +355,24 @@ public static class BattleRules
         helper.JoinFleetId = hurt.Id;
         helper.Helper = true;
         sim.Log.Info("fleet", "Helper sent to a damaged fleet", new { fleetId = hurt.Id, helperId = helper.Id, shipId = ship.Id });
-        Combat.StandingNote(sim, hurt, $"{ship.Name} is on its way to help {hurt.Name}");
+        Combat.StandingNote(sim, hurt, $"{ship.Name} is on its way to {(w.ShipsOf(hurt).Any(NeedsTow) && !w.ShipsOf(hurt).Any(Tows.Can) ? "tow" : "help")} {hurt.Name}");
         return null;
     }
 
     /// <summary>The ships split off (unless they are the whole fleet), fly to the nearest yard, and rejoin once mended.</summary>
-    public static void SendForRepair(Simulation sim, Fleet f, List<Ship> ships)
+    public static void SendForRepair(Simulation sim, Fleet f, List<Ship> ships, Body? yard = null)
     {
         var w = sim.World;
         var names = string.Join(", ", ships.Select(s => s.Name));
         if (ships.Count >= f.ShipIds.Count)
         {
-            PullBack(sim, f, "sent for repair", toYard: true, alone: true, byHand: true);
+            PullBack(sim, f, "sent for repair", toYard: true, alone: true, byHand: true, yard: yard);
             sim.Log.Info("fleet", "Fleet sent for repair", new { fleetId = f.Id, ships = ships.Select(s => s.Id).ToList() });
             return;
         }
         if (Split(sim, f, ships) is not Fleet g) return;
         g.RejoinFleetId = f.Id;
-        PullBack(sim, g, ships.Count == 1 ? $"{names} sent for repair" : $"sent for repair ({names})", toYard: true, alone: true, byHand: true);
+        PullBack(sim, g, ships.Count == 1 ? $"{names} sent for repair" : $"sent for repair ({names})", toYard: true, alone: true, byHand: true, yard: yard);
         sim.Log.Info("fleet", "Ships sent for repair", new { fleetId = f.Id, groupId = g.Id, ships = ships.Select(s => s.Id).ToList() });
     }
 
@@ -386,7 +405,7 @@ public static class BattleRules
         return true;
     }
 
-    public static void PullBack(Simulation sim, Fleet f, string why, bool toYard = false, bool alone = false, bool byHand = false)
+    public static void PullBack(Simulation sim, Fleet f, string why, bool toYard = false, bool alone = false, bool byHand = false, Body? yard = null)
     {
         var w = sim.World;
         var rule = Effective(f);
@@ -403,7 +422,7 @@ public static class BattleRules
         Body? to = null;
         Vec2? point = null;
         var speed = 0.5; // cruise: saves fuel, and the other side lets it go
-        if (toYard || w.ShipsOf(f).Any(s => s.Crippled)) to = NearestYard(w, f.Side, f.Position);
+        if (toYard || w.ShipsOf(f).Any(s => s.Crippled)) to = yard ?? NearestYard(w, f.Side, f.Position);
         else if (rule.Action == PullAction.NearestPlanet)
             to = w.Bodies.Where(b => b.Owner == f.Side).OrderBy(b => Vec2.Distance(b.Position, f.Position)).ThenBy(b => b.Id).FirstOrDefault();
         else if (rule.Action == PullAction.Regroup && rule.RegroupAt is Vec2 at) point = at;
@@ -412,8 +431,8 @@ public static class BattleRules
         if (Combat.Retreat(sim, f, byHand ? $"pulls back now (by order)" : $"pulls back: {why}", to, point, speed))
             Combat.StandingNote(sim, f, $"{f.Name} pulls back: {why} (rule: {PullRule.Name(rule.Preset)})");
         if (w.Loop) Economy.Of(w, f.Side).Totals.PullBacks++;
-        // Only a fleet of the battle withdraws from it: not one pulled back far away, nor a group that has just split off.
-        if (w.ActiveBattle is Battle b && b.EndHour == null && b.Has(f))
+        // Only a fleet in a battle withdraws from it: not one pulled back far away, nor a group that has just split off.
+        if (w.BattleOf(f) is Battle b)
         {
             var side = b.For(f.Side);
             side.Withdrew = true;
@@ -481,6 +500,7 @@ public static class BattleRules
         foreach (var g in w.Fleets.Where(g => g.ShipIds.Count > 0 && !AfterBattle.Busy(w, g) && !Boarders.Grappled(w, g)).OrderBy(g => g.Id).ToList())
         {
             EndPullBack(sim, g);
+            if (g.Towing && !w.ShipsOf(g).Any(Tows.Needs)) g.Towing = false;
             // Support ships held back from a fight: rejoin once that fleet is out of battle and no longer going in.
             if (g.HeldBack && g.RejoinFleetId is int heldFor && g.Flight == null && !Heat.InBattle(w, g))
             {
@@ -501,9 +521,13 @@ public static class BattleRules
                 continue;
             }
             if (g.RejoinFleetId is int id && g.RejoinWhen == RejoinWhen.Mended && g.Flight == null && !g.Retreating && !Heat.InBattle(w, g)
-                && w.Hour >= g.RejoinTryHour && w.ShipsOf(g).All(s => Wounds.Worst(w, s) >= 0.95 && !s.Crippled))
+                && w.Hour >= g.RejoinTryHour && w.ShipsOf(g).All(s => Wounds.Worst(w, s) >= 0.95 && !s.NeedsYard))
             {
-                if (w.FindFleet(id) is not Fleet target || target.Side != g.Side || target.ShipIds.Count == 0) g.RejoinFleetId = null;
+                if (w.FindFleet(id) is not Fleet target || target.Side != g.Side || target.ShipIds.Count == 0)
+                {
+                    g.RejoinFleetId = null;
+                    Autonomy.Report(sim, g, $"{g.Name} is mended, but the fleet it was to rejoin is gone. It waits here.", NoteKind.StandingOrder);
+                }
                 else if (Fleets.FlyToJoin(w, g, target, 1.0) is string cant)
                 {
                     // Its fleet is off too fast or too far just now: it tries again every day (it used to forget it).
@@ -521,6 +545,13 @@ public static class BattleRules
             if (w.ShipsOf(g).Any(s => s.Crippled) && !g.Retreating && g.Flight == null && g.FightPower <= 0
                 && NearestYard(w, g.Side, g.Position) is Body yard && !(Economy.InOrbitAt(g, yard) && Colonies.RepairsHere(w, yard, g.Side)))
                 Combat.Retreat(sim, g, "has crippled ships and heads for a yard", yard, null, 0.5);
+            // A computer player sends the ships its crews can't mend in space to a yard, from a fleet that has nothing else on.
+            else if (w.Tick % GameTime.TicksPerDay == 0 && w.Minds.Exists(m => m.Side == g.Side) && g.Flight == null && !g.Retreating && g.Refit == null
+                     && g.FightPower <= 0 && !Heat.InBattle(w, g) && (g.OrbitBodyId is not int o || w.FindBody(o)?.Owner == g.Side)
+                     && RepairProblem(w, g) == null && w.ShipsOf(g).Where(s => s.NeedsYard).OrderBy(s => s.Id).ToList() is { Count: > 0 } bad)
+                SendForRepair(sim, g, bad);
+            // ...and a tow to the ones that would take months to limp home.
+            else if (w.Tick % GameTime.TicksPerDay == 0 && w.Minds.Exists(m => m.Side == g.Side) && Tows.For(w, g) != null) SendHelp(sim, g);
         }
     }
 
@@ -643,26 +674,33 @@ public sealed record PullBackNowCommand(int FleetId) : GameCommand, IFleetComman
 }
 
 /// <summary>
-/// Send ships for repair: the picked ships (all of them when none are named, or every hurt one with HurtOnly) split off,
-/// fly to the nearest yard or dry dock and stay until mended, then rejoin the fleet. The whole fleet goes when every ship is sent.
+/// Send ships for repair: the picked ships (all of them when none are named, or the damaged ones with HurtOnly) split off,
+/// fly to the yard named (else the nearest) and stay until mended, then rejoin the fleet. The whole fleet goes when every ship is sent.
 /// </summary>
-public sealed record SendForRepairCommand(int FleetId, List<int>? ShipIds = null, bool HurtOnly = false) : GameCommand, IFleetCommand
+public sealed record SendForRepairCommand(int FleetId, List<int>? ShipIds = null, bool HurtOnly = false, int? YardBodyId = null) : GameCommand, IFleetCommand
 {
     public override void Apply(World world, Simulation sim)
     {
         if (GetFleet(world, sim, FleetId, "Repair order") is not Fleet f || f.ShipIds.Count == 0) return;
-        var ships = world.ShipsOf(f).Where(s => ShipIds == null ? !HurtOnly || BattleRules.Hurt(world, s) : ShipIds.Contains(s.Id)).OrderBy(s => s.Id).ToList();
+        var ships = ShipIds == null && HurtOnly ? BattleRules.ForRepair(world, f)
+            : world.ShipsOf(f).Where(s => ShipIds == null || ShipIds.Contains(s.Id)).OrderBy(s => s.Id).ToList();
         if (ships.Count == 0)
         {
             Refuse(world, sim, f, "send ships for repair: none of them is damaged", new { FleetId, Source });
             return;
         }
-        if (BattleRules.RepairProblem(world, f) is string problem)
+        var yard = YardBodyId is int id ? world.FindBody(id) : null;
+        if (yard != null && !Colonies.RepairsHere(world, yard, f.Side))
+        {
+            Refuse(world, sim, f, $"send ships for repair: nothing at {yard.Name} repairs ships", new { FleetId, Source });
+            return;
+        }
+        if (BattleRules.RepairProblem(world, f, yard) is string problem)
         {
             Refuse(world, sim, f, $"send ships for repair: {problem}", new { FleetId, Source });
             return;
         }
-        BattleRules.SendForRepair(sim, f, ships);
+        BattleRules.SendForRepair(sim, f, ships, yard);
     }
 }
 

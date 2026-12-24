@@ -46,7 +46,7 @@ public class LostContactTests
         Sensors.Reveal(w, Side.Player, theirs);
         var start = w.Hour;
         while (w.Hour < start + 3) sim.Step();
-        var stats = (w.Battles.LastOrDefault() ?? w.ActiveBattle)!.For(Side.Player);
+        var stats = (w.Battles.LastOrDefault() ?? w.OpenBattles.LastOrDefault())!.For(Side.Player);
         Assert.True(stats.MissilesFired > 0);
         Assert.True(stats.MissileHits > 0, $"fired {stats.MissilesFired}, hits {stats.MissileHits}, dry {stats.RanDry}");
     }

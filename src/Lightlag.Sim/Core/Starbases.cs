@@ -689,6 +689,7 @@ public static class Starbases
             var prize = Economy.NewShip(w, captor.Side, slip.Key, b, null);
             prize.Armour = Math.Max(1, Tech.MaxArmour(w, prize) * share);
             prize.Crew = 0.2;
+            Wounds.Mark(w, prize);
             var fleet = Fleets.Create(w, captor.Side, new[] { prize }, captor.Position + new Vec2(2, 2));
             fleet.Hold = captor.Hold;
             fleet.OrbitBodyId = captor.OrbitBodyId;

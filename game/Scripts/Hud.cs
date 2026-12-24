@@ -82,6 +82,7 @@ public partial class Hud : CanvasLayer
         _status.Position += new Vector2(0, 40); // under the top bar, which can reach the right edge
         _status.GrowHorizontal = Control.GrowDirection.Begin;
         _status.HorizontalAlignment = HorizontalAlignment.Right;
+        _status.ZIndex = -1; // behind the panels: a wide one (the shipyard) reaches this corner
         AddChild(_status);
 
         _scaleBar = new ScaleBar { Camera = _screen.Camera };
@@ -443,9 +444,24 @@ public partial class Hud : CanvasLayer
 
     public void TickShip(int shipId) => _fleetPanel.TickOnly(shipId);
 
+    /// <summary>Where the lines and banners in the middle under the top bar end: messages come below them (see ToastStack).</summary>
+    public static float CentreBottom { get; private set; } = 108;
+
+    private float FindCentreBottom()
+    {
+        if (_battleScreen.Visible) return _battleScreen.HeadBottom;
+        var bottom = ContentTop;
+        if (_battle is { Visible: true, Text.Length: > 0 }) bottom = Mathf.Max(bottom, _battle.Position.Y + _battle.Size.Y);
+        foreach (var p in new Control[] { _eventBanner, _cards })
+            if (p.Visible) bottom = Mathf.Max(bottom, p.Position.Y + p.Size.Y);
+        return bottom;
+    }
+
     /// <summary>Panels that open under the top bar follow its height (the menu bar can be hidden or slid away).</summary>
     private void PlaceUnderBars()
     {
+        CentreBottom = FindCentreBottom();
+        ToastStack.Most = _battleScreen.Visible ? 2 : 4;
         var top = ContentTop + 8;
         _side.Position = new Vector2(16, top);
         var view = GetViewport().GetVisibleRect().Size;

@@ -24,8 +24,13 @@ public sealed class ChronicleState
     /// <summary>Each claimable body's holder at the last look (body id to side number, -1 for nobody).</summary>
     public Dictionary<int, int> Owners { get; set; } = new();
 
-    /// <summary>The last battle already looked at, the side in the lead at the last daily look (-1: none yet), sides that have tipped the game.</summary>
+    /// <summary>Battles that ended up to this hour have been looked at.</summary>
+    public double? BattlesUpToHour { get; set; }
+
+    /// <summary>Saves from before battles could overlap: the last one looked at.</summary>
     public int LastBattleId { get; set; }
+
+    /// <summary>The side in the lead at the last daily look (-1: none yet), sides that have tipped the game.</summary>
     public int Leader { get; set; } = -1;
     public List<Side> Tipped { get; set; } = new();
     public double LastTermsHour { get; set; } = -1;
@@ -79,7 +84,7 @@ public static class Chronicle
         c.Started = true;
         c.FromHour = w.Hour;
         foreach (var b in Economy.Claimable(w)) c.Owners[b.Id] = b.Owner is Side s ? (int)s : -1;
-        c.LastBattleId = w.Battles.Count > 0 ? w.Battles.Max(b => b.Id) : 0;
+        c.BattlesUpToHour = w.Hour;
         c.MindsUpToHour = w.Hour;
         c.Tipped = Sides.InPlay(w).Where(s => Planets.Tipped(w, s)).ToList();
         c.LastTermsHour = w.Endings.TermsTo != null ? w.Endings.TermsHour : -1;
@@ -142,20 +147,18 @@ public static class Chronicle
 
     private static void BattlesEnded(World w, ChronicleState c)
     {
-        foreach (var b in w.Battles)
+        foreach (var b in BattleRecords.EndedSince(w, c.BattlesUpToHour, c.LastBattleId))
         {
-            if (b.Id <= c.LastBattleId) continue;
-            if (b.EndHour == null) break; // battles are listed in order: wait for this one to end before looking past it
-            c.LastBattleId = b.Id;
             var sides = Sides.InPlay(w).Where(s => b.For(s).Fleets.Count > 0).ToList();
             var lost = sides.Sum(s => b.For(s).ShipsLost.Count);
             if (!b.Fought || lost == 0 || sides.Count < 2) continue;
             var parts = sides.Select(s => $"{Who(w, s).ToLowerInvariant()} lost {b.For(s).ShipsLost.Count}");
             var best = sides.OrderBy(s => b.For(s).ShipsLost.Count).ThenBy(s => (int)s).First();
             var even = sides.Select(s => b.For(s).ShipsLost.Count).Distinct().Count() == 1;
-            c.Moments.Add(new Moment(b.EndHour.Value, "battle", $"Battle near {NearestName(w, b.Where)}: {string.Join(", ", parts)}",
+            c.Moments.Add(new Moment(b.EndHour!.Value, "battle", $"Battle near {NearestName(w, b.Where)}: {string.Join(", ", parts)}",
                 even ? null : best, Math.Min(6, lost)));
         }
+        c.BattlesUpToHour = w.Hour;
     }
 
     private static void Terms(World w, ChronicleState c)

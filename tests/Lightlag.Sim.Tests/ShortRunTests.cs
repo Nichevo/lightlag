@@ -127,7 +127,7 @@ public class ShortRunTests
         var goods = SupplyChain.Book(w, Side.Player).Deliveries.Where(d => d.ToBodyId == moon.Id).Select(d => d.Good).Distinct().ToList();
         Assert.Contains("iron", goods);
         Assert.Contains("copper", goods);
-        Assert.True(delivered.Count > 0 || goods.Count == 2);
+        Assert.True(delivered.Count > 0 || goods.Count >= 2); // (other goods it asks for may come along)
     }
 
     [Fact]

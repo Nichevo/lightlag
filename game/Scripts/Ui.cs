@@ -147,18 +147,55 @@ public static class Ui
     }
 }
 
-/// <summary>A short message at the top of the screen that fades away. Click it to open the folder it mentions.</summary>
-public partial class Toast : Control
+/// <summary>
+/// The short messages that come and go: under the top bar, the battle line and the event banner, never over them, newest
+/// at the bottom. A message that comes again only stays longer, and with more than a few up the oldest goes.
+/// </summary>
+public partial class ToastStack : VBoxContainer
 {
-    private readonly string _text;
+    /// <summary>How many are up at most (fewer in the battle view, which they would cover).</summary>
+    public static int Most { get; set; } = 4;
+    private const float Wide = 500;
+
+    public ToastStack()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        MouseFilter = MouseFilterEnum.Ignore;
+        AddThemeConstantOverride("separation", 6);
+    }
+
+    public void Say(string text, string? folder = null, Action? onClick = null)
+    {
+        var up = GetChildren().OfType<Toast>().Where(t => !t.IsQueuedForDeletion()).ToList();
+        foreach (var again in up.Where(t => t.Text == text)) { up = up.Where(t => t != again).ToList(); again.QueueFree(); }
+        foreach (var old in up.Take(Math.Max(0, up.Count - Most + 1))) old.QueueFree();
+        AddChild(new Toast(text, folder, onClick));
+    }
+
+    /// <summary>Kept under whatever is at the top of the screen now (worked out from the window, so it never slides off the edge).</summary>
+    public override void _Process(double delta)
+    {
+        if (GetChildCount() == 0) return;
+        var view = GetViewportRect().Size;
+        var width = Mathf.Min(Wide, view.X - 32);
+        Size = new Vector2(width, 0);
+        Position = new Vector2((view.X - width) / 2, Main.Instance.Sim != null ? Hud.CentreBottom + 6 : 24);
+    }
+}
+
+/// <summary>One message of the stack: it fades by itself, and a click opens its folder or goes to what it is about.</summary>
+public partial class Toast : PanelContainer
+{
     private readonly string? _folder;
     private readonly Action? _onClick;
+
+    public string Text { get; }
 
     public Toast() : this("") { }
 
     public Toast(string text, string? folder = null, Action? onClick = null)
     {
-        _text = text;
+        Text = text;
         _folder = folder;
         _onClick = onClick;
         ProcessMode = ProcessModeEnum.Always;
@@ -166,23 +203,18 @@ public partial class Toast : Control
 
     public override void _Ready()
     {
-        // Centred at the top of the window (worked out from the window, so it never slides off the left edge).
-        Position = new Vector2(GetViewportRect().Size.X / 2, 0);
-        var label = Ui.Label(_folder != null ? $"{_text}  (click to open)" : _onClick != null ? $"{_text}  (click to go there)" : _text, 18);
-        var panel = Ui.Panel(label, 12);
-        panel.Position = new Vector2(-250, 24);
-        panel.CustomMinimumSize = new Vector2(500, 0);
+        var label = Ui.Label(_folder != null ? $"{Text}  (click to open)" : _onClick != null ? $"{Text}  (click to go there)" : Text, 16);
         label.HorizontalAlignment = HorizontalAlignment.Center;
-        if (_folder != null)
-            panel.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true }) OS.ShellOpen(_folder); };
-        if (_onClick != null)
-            panel.GuiInput += e =>
-            {
-                if (e is not InputEventMouseButton { Pressed: true }) return;
-                Main.Instance.RunGuarded("toast click", _onClick);
-                QueueFree();
-            };
-        AddChild(panel);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        Ui.StylePanel(this, 10);
+        AddChild(label);
+        GuiInput += e =>
+        {
+            if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) return;
+            if (_folder != null) OS.ShellOpen(_folder);
+            if (_onClick != null) Main.Instance.RunGuarded("toast click", _onClick);
+            QueueFree(); // a click also just puts it away
+        };
         var tween = CreateTween();
         tween.TweenInterval(_onClick != null ? 8.0 : 4.0);
         tween.TweenProperty(this, "modulate:a", 0.0, 1.0);

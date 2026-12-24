@@ -80,7 +80,7 @@ public static class Beams
         target.LastTargetedHour = t1;
         stats.Note(Secrecy.ShownKey, LanceIdea);
         stats.LanceReach = Math.Max(stats.LanceReach, d);
-        sim.AddEffect(new CombatEffect(t1, EffectKind.Beam, ship.Position, target.Position, ship.Side));
+        sim.AddEffect(new CombatEffect(t1, EffectKind.Beam, ship.Position, target.Position, ship.Side), battle);
         for (var i = 0; i < cls.Lances; i++)
         {
             stats.LanceShots++;
@@ -184,15 +184,15 @@ public static class Secrecy
     public static bool HeavyWarheads(World w, Fleet f) => Tech.Has(w, f.Side, "heavy-warheads") && !Quiet(w, f, "heavy-warheads");
 
     /// <summary>
-    /// Every battle step, for fleets in the battle: decide whether a fleet holding back brings its advanced
+    /// Every battle step, for fleets in a battle: decide whether a fleet holding back brings its advanced
     /// weapons out, and put them away again once it is out of the fight.
     /// </summary>
-    public static void Check(Simulation sim, Battle battle)
+    public static void Check(Simulation sim)
     {
         var w = sim.World;
         foreach (var f in w.Fleets)
         {
-            if (!Heat.InBattle(w, f))
+            if (w.BattleOf(f) is not Battle battle)
             {
                 if (f.AdvancedOut || f.FightEnemyFleets > 0) { f.AdvancedOut = false; f.FightEnemyFleets = 0; }
                 continue;

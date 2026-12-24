@@ -231,11 +231,11 @@ public class ColonyTests
         Fleets.EnterOrbit(f, kesh);
         freighter.Position = f.Position + freighter.FormationOffset;
         sim.Issue(new FixedRunCommand(Side.Player, kesh.Id, verdant.Id, "rare-earths", 20));
-        for (var hour = 0; hour < 24 * 20 && !sim.World.Shipments.Any(s => s.Loaded); hour++) Hours(sim, 1);
-        Assert.Contains(sim.World.Shipments, s => s.Loaded);
+        for (var hour = 0; hour < 24 * 20 && !sim.World.Shipments.Any(s => s.Loaded && s.FleetId == f.Id); hour++) Hours(sim, 1);
+        Assert.Contains(sim.World.Shipments, s => s.Loaded && s.FleetId == f.Id);
         Combat.Destroy(sim, freighter);
         Hours(sim, 1);
-        Assert.Empty(sim.World.Shipments);
+        Assert.DoesNotContain(sim.World.Shipments, s => s.FleetId == f.Id); // (Auto transport has food runs of its own under way)
         Assert.Equal(1, Economy.Of(sim.World, Side.Player).CargoLost);
         Assert.True(Colonies.Held(verdant, "rare-earths") < 1);
         Assert.Contains(sim.World.Light.Notes, n => n.Text.Contains("lost with its cargo"));

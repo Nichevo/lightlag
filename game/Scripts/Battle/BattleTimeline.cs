@@ -14,6 +14,10 @@ public partial class BattleTimeline : Control
     /// <summary>One row per fleet, in tab order.</summary>
     public List<EngagementInfo> Rows = new();
 
+    /// <summary>Fleets of yours that are only there: one thin row for all of them, showing when the enemy's weapons can reach any.</summary>
+    public List<EngagementInfo> Also = new();
+    public int AlsoFleets;
+
     /// <summary>The fleet on the chosen tab (its row is lit; null: all fleets).</summary>
     public int? Lit;
 
@@ -26,17 +30,17 @@ public partial class BattleTimeline : Control
     private Font _font = null!;
     private readonly List<(Vector2 At, double Hour, string Label)> _marks = new();
 
-    public const float LabelW = 200, Top = 2, RowH = 22, Foot = 14;
+    public const float LabelW = 200, Top = 2, RowH = 22, AlsoH = 13, Foot = 14;
 
     /// <summary>What the marks mean (the "?" beside the panel's title line).</summary>
     public const string Legend = "When things arrive, if nobody changes course. Each fleet's row, top lane to bottom: your guns, your missiles, their guns, their missiles. "
-        + "Gold dashes: closest pass · dots: missiles land · green: you spot them. Click a mark to pause the game there (click it again to cancel).";
+        + "The thin row is your fleets that are only there: when their guns and missiles can reach one of them. Gold dashes: closest pass · dots: missiles land · green: you spot them. Click a mark to pause the game there (click it again to cancel).";
 
     /// <summary>The title line for the panel (drawn there, not on the timeline).</summary>
     public string Title => Rows.Count == 0 ? "When things arrive: no enemy in sight or on record"
         : Rows.All(r => r.InSight) ? "When things arrive, if nobody changes course · click a mark to pause there"
         : "When things arrive: GUESS (enemy out of sight, where it should be if it kept going)";
-    public float WantHeight => Top + Math.Max(1, Rows.Count) * RowH + Foot;
+    public float WantHeight => Top + Math.Max(1, Rows.Count) * RowH + (AlsoFleets > 0 ? AlsoH : 0) + Foot;
 
     public override void _Ready()
     {
@@ -91,7 +95,7 @@ public partial class BattleTimeline : Control
         var span = Span;
         var right = Size.X - 8;
         if (Rows.Count == 0) return;
-        var bottom = Top + Rows.Count * RowH;
+        var bottom = Top + Rows.Count * RowH + (AlsoFleets > 0 ? AlsoH : 0);
 
         // Time ticks across all rows.
         for (var i = 0; i <= 4; i++)
@@ -110,8 +114,9 @@ public partial class BattleTimeline : Control
             var lit = Lit == null || Lit == e.Mine.Id;
             if (Lit == e.Mine.Id) DrawRect(new Rect2(0, y, right, RowH - 2), new Color(Ui.Player, 0.07f));
             // One line: the fleet, then the first thing that happens.
-            var nameW = Math.Min(_font.GetStringSize(e.Mine.Name, HorizontalAlignment.Left, -1, 12).X, LabelW * 0.6f);
-            DrawString(_font, new Vector2(4, y + 15), e.Mine.Name, HorizontalAlignment.Left, LabelW * 0.6f, 12, lit ? Ui.Player : new Color(Ui.Player, 0.6f));
+            if (FleetTags.Of(e.Mine.Id) is Color tag) FleetTags.Draw(this, new Vector2(8, y + 11), 8, new Color(tag, lit ? 1 : 0.6f), true);
+            var nameW = Math.Min(_font.GetStringSize(e.Mine.Name, HorizontalAlignment.Left, -1, 12).X, LabelW * 0.6f) + 12;
+            DrawString(_font, new Vector2(16, y + 15), e.Mine.Name, HorizontalAlignment.Left, LabelW * 0.6f, 12, lit ? Ui.Player : new Color(Ui.Player, 0.6f));
             DrawString(_font, new Vector2(10 + nameW, y + 15), Summary(e), HorizontalAlignment.Left, LabelW - 16 - nameW, 10, Ui.Dim);
 
             var bar = new Rect2(LabelW, y + 2, right - LabelW, 18);
@@ -149,6 +154,22 @@ public partial class BattleTimeline : Control
                 DrawCircle(at, 4, sv.Ours ? Ui.Player : Ui.Danger);
                 _marks.Add((at, sv.ImpactHours, $"{sv.Count} missiles {(sv.Ours ? "of yours land" : "land on you")} in {SimEngagement.Duration(sv.ImpactHours)}"));
             }
+        }
+
+        if (AlsoFleets > 0)
+        {
+            var y = Top + Rows.Count * RowH;
+            DrawString(_font, new Vector2(16, y + 9), $"Also here: {AlsoFleets} fleet{(AlsoFleets == 1 ? "" : "s")}", HorizontalAlignment.Left, LabelW - 20, 10, Ui.Dim);
+            DrawRect(new Rect2(LabelW, y + 1, right - LabelW, AlsoH - 4), new Color(Ui.Dim, 0.08f));
+            foreach (var (windows, lane, what) in new[] { (Also.Select(e => (e.Mine.Name, Win: e.TheirRailguns)), 0, "their guns reach"), (Also.Select(e => (e.Mine.Name, Win: e.TheirMissiles)), 1, "their missiles reach") })
+                foreach (var (name, win) in windows)
+                {
+                    if (win == null) continue;
+                    var x0 = X(win.From);
+                    var x1 = double.IsPositiveInfinity(win.To) ? right : X(win.To);
+                    DrawRect(new Rect2(x0, y + 2 + lane * 4, Math.Max(3, x1 - x0), 3), new Color(Ui.Rival, lane == 0 ? 0.9f : 0.55f));
+                    if (win.From > 1e-3) _marks.Add((new Vector2(x0, y + 4 + lane * 4), win.From, $"{name}: {what} in {SimEngagement.Duration(win.From)}"));
+                }
         }
 
         // The pause mark.

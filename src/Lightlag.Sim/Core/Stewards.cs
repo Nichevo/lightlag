@@ -675,20 +675,41 @@ public static class Stewards
                 if (near == null) continue;
                 // A role fleet already on it within its rules: still listed, but not urgent.
                 var on = HelpCalls.HandledBy(_w, _side, s.FleetId);
+                if (HelpCalls.SightingOf(_w, _side, s.FleetId) is Sighting seen && Lanes.TroopSighting(seen))
+                {
+                    Need(on != null ? NeedLevel.Info : NeedLevel.Soon, $"troops-near:{near.Id}",
+                        $"Troops near {near.Name}: {Wording.Count(s.Ships, "unarmed ship")}" + (on != null ? $", and {on.Name} is dealing with it" : ""), near.Id);
+                    continue;
+                }
                 Need(on != null ? NeedLevel.Info : NeedLevel.Urgent, $"enemy-near:{near.Id}",
-                    $"Enemy fleet ({s.Ships} ships) near {near.Name}" + (on != null ? $": {on.Name} is dealing with it" : ""), near.Id);
+                    $"Enemy fleet ({Wording.Count(s.Ships, "ship")}) near {near.Name}" + (on != null ? $": {on.Name} is dealing with it" : ""), near.Id);
             }
+            // A crippled ship with months of limping ahead of it: offer the tow, rather than leave it to be found in a menu.
+            foreach (var f in _w.Fleets.Where(f => f.Side == _side && f.ShipIds.Count > 0).OrderBy(f => f.Id))
+                if (Tows.For(_w, f) is Tows.Offer tow)
+                    Need(NeedLevel.Soon, $"tow:{f.Id}", Tows.Text(_w, f, tow), fleetId: f.Id, act: new SendHelpCommand(f.Id), label: "Send a tow");
             foreach (var (enemy, from, to) in Lanes.RaidersNearRuns(_w, _side))
             {
                 var on = HelpCalls.HandledBy(_w, _side, enemy.FleetId);
                 Need(on != null ? NeedLevel.Info : NeedLevel.Urgent, $"raiders:{from.Id}:{to.Id}",
-                    $"Raiders ({enemy.Ships} ships) near the {from.Name}–{to.Name} run" + (on != null ? $": {on.Name} is dealing with it" : ""), to.Id);
+                    $"Raiders ({Wording.Count(enemy.Ships, "ship")}) near the {from.Name}–{to.Name} run" + (on != null ? $": {on.Name} is dealing with it" : ""), to.Id);
             }
             // Who covers what: a planet or moons of ours that nobody would answer for (thin places are not listed).
             Coverage.Needs(_w, _side, (key, text, bodyId, fleetId, act, label) => Need(NeedLevel.Advice, key, text, bodyId, fleetId, act, label));
-            foreach (var o in _w.Orders.Where(o => o.Side == _side && o.Waiting != null && !o.Waiting.Contains("Industry")).OrderBy(o => o.Id))
+            foreach (var g in _w.Orders.Where(o => o.Side == _side && o.Waiting != null && !o.InLine && !o.Waiting.Contains("Industry"))
+                         .OrderBy(o => o.Id).GroupBy(o => (o.Kind, At: o.YardBodyId ?? _home.Id, o.Waiting)))
+            {
+                // Several held up by the same thing are one line. A ship that only waits its turn is no problem at all (YardPlan).
+                var o = g.First();
                 Need(o.Kind == OrderKind.Ship ? NeedLevel.Urgent : NeedLevel.Soon, $"waiting:{o.Id}",
-                    $"{Economy.NameOf(o)} waits: {o.Waiting}", o.YardBodyId ?? _home.Id);
+                    g.Count() == 1 ? $"{Economy.NameOf(o)} waits: {o.Waiting}" : $"{Economy.NameOf(o)} and {g.Count() - 1} more wait: {o.Waiting}", g.Key.At);
+            }
+            // In line at a yard picked by hand while another yard could start it days sooner.
+            if (_w.Orders.Any(o => o.Side == _side && o.InLine && o.YardPinned))
+                foreach (var slot in YardPlan.Of(_w, _side).Where(s => s.Order.InLine))
+                    if (YardPlan.Sooner(_w, slot) is ({ } yard, var start) && YardPlan.Line(_w, slot) is string line)
+                        Need(NeedLevel.Info, $"sooner:{slot.Order.Id}", $"{Economy.NameOf(slot.Order)}: {line}. {yard.Name} could start it about {Wording.Day(start)}", yard.Id,
+                            act: new SetOrderYardCommand(_side, slot.Order.Id, yard.Id), label: $"Build at {yard.Name} instead");
             foreach (var b in mine)
                 foreach (var p in b.Pieces.Where(p => p.MaterialsLeft is { Count: > 0 } && !p.Built))
                     if (Colonies.MaterialShort(b, p) is string why)

@@ -24,15 +24,15 @@ public class ReviewFleetTests
         // Who it is and where it is going (a split copies the flight and the chase itself).
         "Id", "Name", "NamedByPlayer", "Side", "ShipIds", "Position", "Flight", "Chase",
         // The fight in hand, and pulling back from it.
-        "LastVolley", "LastVolleyHour", "FightPower", "FightShips", "FightLost", "FightPulledPower", "FightLastHour", "FightEnemyFleets",
+        "LastVolley", "LastVolleyHour", "FightPower", "FightShips", "FightLost", "FightPulledPower", "FightLastHour", "FightEnemyFleets", "BattleId",
         "PullReason", "Retreating", "PullUntilClear", "AutoRuleHour", "HeldBack", "CombatBurning", "SteerThrust", "HardApproach",
         "OrbitSlide", "OrbitSlideFromId", "OrbitSlideSince", "OrbitSlideStartGap", "OrbitSlideRestUntil", "OrbitSlideEndHour", "LostContact",
         // The shape it was last laid out in.
         "LaidProtect", "LaidShape", "LaidFront", "LaidCount",
         // Errands and jobs.
-        "Refit", "Rescue", "RejoinFleetId", "RejoinWhen", "RejoinTryHour", "ZoneId", "NextRoamHour", "ZoneBurnHours", "JoinFleetId", "Helper", "WatchPoint", "WatchUntilHour",
+        "Refit", "Rescue", "RejoinFleetId", "RejoinWhen", "RejoinTryHour", "ZoneId", "NextRoamHour", "ZoneBurnHours", "JoinFleetId", "Helper", "Towing", "WatchPoint", "WatchUntilHour",
         "Mission", "MissionBodyId", "MissionFleetId", "MissionLeg", "MissionUntil", "Loop", "Strike", "CoverKey", "CoverName", "Bombing", "PeopleRun",
-        "AnsweringCallId", "PostBodyId", "PostMission", "PostMissionBodyId", "PostMissionLeg", "GuardPosting",
+        "AnsweringCallId", "PostBodyId", "PostMission", "PostMissionBodyId", "PostMissionLeg", "GuardPosting", "BackToBodyId", "BackSinceHour", "BackProblem",
         "Resupplying", "StrandedHour", "RefillHeldHour", "AutoRun", "SupplyRunFor", "SupplyRunByRole", "SupplyRunProblem", "SupplyRunLastCargo", "SupplyRunFuelSince", "SupplyMeetAt", "TenderOf",
         "Locked", "Roster", "Transfers", "TransferTo", "YardPoolBodyId", "PlaceBodyId", "Refused", "RefusedHour",
     };
@@ -382,11 +382,11 @@ public class ReviewFleetTests
         mine.HoldOn = theirs.HoldOn = true;
         var far = NewFleet(sim, Side.Player, Home(sim).Position + Au(0, 1), "gun-frigate");
         Run(sim, 0.2);
-        Assert.NotNull(w.ActiveBattle);
+        Assert.NotNull(w.OpenBattles.LastOrDefault());
         Order(sim, new PullBackNowCommand(far.Id));
-        Assert.False(w.ActiveBattle!.For(Side.Player).Withdrew);
+        Assert.False(w.OpenBattles.Last().For(Side.Player).Withdrew);
         Order(sim, new PullBackNowCommand(mine.Id));
-        Assert.True(w.ActiveBattle!.For(Side.Player).Withdrew);
+        Assert.True(w.OpenBattles.Last().For(Side.Player).Withdrew);
     }
 
     // ---- Sliding round an orbit -----------------------------------------------------------------
@@ -480,6 +480,7 @@ public class ReviewFleetTests
         var fleet = NewFleet(sim, Side.Player, Home(sim).Position + Au(0, 0.5), "gun-frigate", "gun-frigate", "gun-frigate");
         var hurt = w.ShipsOf(fleet).ElementAt(1);
         hurt.Armour = Tech.MaxArmour(w, hurt) * 0.35;
+        Wounds.Mark(w, hurt);
         NeedItem? need = null;
         for (var h = 0; h < 30 && need == null; h++)
         {

@@ -170,14 +170,15 @@ public static class Supply
     /// fuel for any pace it goes to refill first, and one that is stranded waits for help: asking for the same trip hour
     /// after hour got it nowhere.
     /// </summary>
-    public static void SetOut(Simulation sim, Fleet f, Body goal)
+    public static void SetOut(Simulation sim, Fleet f, Body goal, bool hurry = false)
     {
         var w = sim.World;
         if (f.Flight != null || Stranded(f) || Economy.InOrbitAt(f, goal)) return;
+        if (AtOwnPlanet(w, f) && BattleRules.KeptIn(w, f) != null) return; // it waits in orbit until the enemy outside is gone
         var filling = Filling(w, f);
         if (filling) f.SupplyRunFuelSince ??= w.Hour;
         var patient = filling && w.Hour - f.SupplyRunFuelSince!.Value < SupplyLines.FuelWaitHours;
-        if (Fleets.FlyTo(w, f, goal, usualPace: patient)) f.SupplyRunFuelSince = null;
+        if (Fleets.FlyTo(w, f, goal, usualPace: patient, hurry: hurry)) f.SupplyRunFuelSince = null;
         else if (!AtOwnPlanet(w, f) && !f.Resupplying) GoRefill(sim, f);
     }
 

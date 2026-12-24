@@ -349,7 +349,8 @@ public static class Planets
     /// </summary>
     public static IEnumerable<Body> RefugeWorlds(World w, Body from, Side side) =>
         w.Bodies.Where(o => o.Owner == side && o.Id != from.Id && o.PopK > 0 && !o.Abandoned && !Economy.Blockaded(w, o) && Cap(o) > o.PopK + 1e-6)
-            .OrderBy(o => !o.Hungry ? 0 : FoodMadePerDay(o) > FoodNeedPerDay(o) ? 1 : 2)
+            // One with food for a good while first: people who fled a hungry world for one about to run dry starved it sooner.
+            .OrderBy(o => o.Hungry ? FoodMadePerDay(o) > FoodNeedPerDay(o) ? 2 : 3 : Feeding.DaysLeft(o) < Feeding.MostLeadDays ? 1 : 0)
             .ThenBy(o => Vec2.Distance(o.Position, from.Position)).ThenBy(o => o.Id);
 
     /// <summary>Move up to this many thousand people from a planet to the side's refuge worlds. Returns how many moved.</summary>
@@ -1491,6 +1492,7 @@ public sealed record BoardSlipwayCommand(int FleetId) : GameCommand, IFleetComma
         Planets.TakeTroops(world, f, Planets.SlipwayTroopsK(world, f.Side));
         var ship = Economy.NewShip(world, f.Side, order.Key);
         ship.Armour = Math.Max(1, ship.Armour * (1 - order.HoursLeft / Math.Max(1, order.TotalHours)) * 0.5 + ship.Armour * 0.25);
+        Wounds.Mark(world, ship);
         ship.FleetId = f.Id;
         f.ShipIds.Add(ship.Id);
         Fleets.Arrange(world, f);

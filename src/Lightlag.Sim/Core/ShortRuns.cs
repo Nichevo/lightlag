@@ -17,8 +17,8 @@ public static class ShortRuns
 
     public const double MinEveryDays = 7, MaxEveryDays = 30;
 
-    /// <summary>Days of eating a food run fills a world's store to (as its store allows).</summary>
-    public const double FoodRunDays = 60;
+    /// <summary>With fewer days of food than this a food run's load is worth the trip, however near the world is.</summary>
+    public const double FoodLowFloor = 30;
 
     /// <summary>Days of food left at a run's world (infinite for a run of anything else, or a world that feeds itself).</summary>
     public static double FoodDaysAt(World w, FixedRun run)
@@ -28,13 +28,14 @@ public static class ShortRuns
         return net <= 1e-9 ? double.PositiveInfinity : Colonies.Held(to, Colonies.Food) / net;
     }
 
-    /// <summary>A food run's world is low enough for a load to be worth the trip (under half a run's fill).</summary>
-    public static bool FoodLow(World w, FixedRun run) => FoodDaysAt(w, run) < FoodRunDays / 2;
+    /// <summary>A food run's world is low enough for a load to be worth the trip: under FoodLowFloor, or sooner when loads take long to get there (Feeding.LeadDays).</summary>
+    public static bool FoodLow(World w, FixedRun run) => FoodDaysAt(w, run) < FoodLowDays(w, run);
 
-    /// <summary>A food run's world runs dry within FoodUrgentDays: its run goes before any other.</summary>
-    public static bool FoodUrgent(World w, FixedRun run) => FoodDaysAt(w, run) < FoodUrgentDays;
+    public static double FoodLowDays(World w, FixedRun run) =>
+        w.FindBody(run.ToBodyId) is Body to ? Math.Max(FoodLowFloor, Feeding.LeadDays(w, run.Side, to)) : FoodLowFloor;
 
-    public const double FoodUrgentDays = 10;
+    /// <summary>A food run's world would run dry before a later load got there: its run goes before any other.</summary>
+    public static bool FoodUrgent(World w, FixedRun run) => run.Good == Colonies.Food && w.FindBody(run.ToBodyId) is Body to && Feeding.Hungry(w, run.Side, to);
 
     /// <summary>
     /// How many worlds are about to run out of food with none on its way, while another has some to spare and Auto
@@ -44,7 +45,7 @@ public static class ShortRuns
     {
         var auto = Economy.Of(w, side).AutoTransport;
         return w.Bodies.Count(b => b.Owner == side && b.Board != null && b.PopK > 0
-            && NetUse(b, Colonies.Food) is var net && net > 1e-9 && Colonies.Held(b, Colonies.Food) / net < Colonies.RunOutDays
+            && Feeding.Hungry(w, side, b)
             && (auto || w.FixedRuns.Any(r => r.Side == side && r.ToBodyId == b.Id && r.Good is Colonies.Food or ""))
             && Colonies.ShipmentTo(w, side, b.Id, Colonies.Food) == null && !Economy.Blockaded(w, b)
             && w.Bodies.Any(o => o.Owner == side && o.Id != b.Id && Colonies.SpareOf(o, Colonies.Food) >= 1 && !Economy.Blockaded(w, o)));
@@ -103,8 +104,8 @@ public static class ShortRuns
     {
         Colonies.Asks(to, good, out var upTo);
         var line = Math.Max(upTo, Math.Max(0, NetUse(to, good)) * everyDays * 2);
-        // Food runs fill the store well (a world that runs dry goes hungry at once): FoodRunDays of eating, as room allows.
-        if (good == Colonies.Food) line = Math.Max(line, Math.Min(Colonies.StoreCap(to, good), NetUse(to, good) * FoodRunDays));
+        // Food runs fill the store well: a world that runs dry goes hungry at once.
+        if (good == Colonies.Food) line = Math.Max(line, Feeding.FillTo(to));
         return line;
     }
 
@@ -112,7 +113,8 @@ public static class ShortRuns
     public static double Room(World w, Side side, Body to, string good, double everyDays)
     {
         var coming = w.Shipments.Where(s => s.Side == side && s.ToBodyId == to.Id).Sum(s => s.Cargo.TryGetValue(good, out var v) ? v : 0);
-        return Math.Max(0, FillLine(to, good, everyDays) - Colonies.Held(to, good) - coming);
+        var room = Math.Max(0, FillLine(to, good, everyDays) - Colonies.Held(to, good) - coming);
+        return good == Colonies.Food ? Math.Max(room, Feeding.Room(w, side, to)) : room;
     }
 
     /// <summary>The best source for a run: a planet with a lasting spare (makes more than it uses, or holds a month's worth to spare); safest, then most to give.</summary>
@@ -169,7 +171,7 @@ public static class ShortRuns
         if (w.Hour >= run.NextHour)
         {
             if (run.Auto && run.Good == Colonies.Food && !FoodLow(w, run))
-                return $"waits: {w.FindBody(run.ToBodyId)?.Name} still has {FoodDaysAt(w, run):0} days of food (it loads below {FoodRunDays / 2:0})";
+                return $"waits: {w.FindBody(run.ToBodyId)?.Name} still has {FoodDaysAt(w, run):0} days of food (it loads below {FoodLowDays(w, run):0})";
             if (CutOff(w, run) is Body cut)
                 return $"WAITING: {cut.Name} is blockaded; it goes once the orbit is clear";
             if (Colonies.FreeHaulers(w, run.Side).Any()) return "due now";

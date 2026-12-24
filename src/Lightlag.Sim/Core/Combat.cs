@@ -21,6 +21,9 @@ public sealed class Missile
     /// <summary>Heavy warheads loaded (held back while a fleet keeps its tech secret), and a hijack already tried on it.</summary>
     public bool Heavy { get; set; }
     public bool HijackTried { get; set; }
+
+    /// <summary>The battle it was launched in: what becomes of it counts there.</summary>
+    public int BattleId { get; set; }
 }
 
 /// <summary>How one side did in a battle: the numbers behind the combat report.</summary>
@@ -98,6 +101,46 @@ public sealed class BattleSide
         if (!list.Contains(id)) list.Add(id);
     }
 
+    /// <summary>Adds another record to this one: counts summed, lists joined, reaches the longest.</summary>
+    public void Add(BattleSide other)
+    {
+        foreach (var p in typeof(BattleSide).GetProperties().Where(p => p.CanWrite))
+        {
+            object? v = p.GetValue(other), cur = p.GetValue(this);
+            if (v is int a) p.SetValue(this, (int)cur! + a);
+            else if (v is double d) p.SetValue(this, p.Name.EndsWith("Reach") || p.Name == nameof(LagHours) ? Math.Max((double)cur!, d) : (double)cur! + d);
+            else if (v is bool f) p.SetValue(this, (bool)cur! || f);
+            else if (v is List<string> l) ((List<string>)cur!).AddRange(l);
+            else if (v is List<int> ids) ((List<int>)cur!).AddRange(ids);
+            else if (v is Dictionary<string, List<string>> dict)
+                foreach (var (key, list) in dict)
+                    foreach (var id in list) Note(key, id);
+        }
+    }
+
+    /// <summary>Takes in the record of the same side from a battle that ran into this one: a fleet or ship in both counts once.</summary>
+    public void Take(BattleSide other)
+    {
+        for (var i = other.FleetIds.Count - 1; i >= 0; i--)
+        {
+            if (!FleetIds.Contains(other.FleetIds[i])) continue;
+            other.FleetIds.RemoveAt(i);
+            foreach (var list in new[] { other.Rules, other.Formations, other.Missions }) if (i < list.Count) list.RemoveAt(i);
+        }
+        var ships = other.ShipIds.Count;
+        for (var i = ships - 1; i >= 0; i--)
+        {
+            if (!ShipIds.Contains(other.ShipIds[i])) continue;
+            other.ShipIds.RemoveAt(i);
+            if (i < other.Makeup.Count) other.Makeup.RemoveAt(i);
+            other.ShipsIn--;
+            other.PowerIn *= 1 - 1.0 / (other.ShipIds.Count + 1);
+        }
+        Add(other);
+        Fleets = Fleets.Distinct().ToList();
+        KnownKit = KnownKit.Distinct().ToList();
+    }
+
     public IReadOnlyList<string> Notes(string key) => Ideas.TryGetValue(key, out var list) ? list : Array.Empty<string>();
 
     /// <summary>Light lag from this side's flagship to the battle when it started (hours), and whether the flagship's fleet fought.</summary>
@@ -105,7 +148,7 @@ public sealed class BattleSide
     public bool Flagship { get; set; }
 }
 
-/// <summary>A battle: from first contact until no enemies are in contact and no missiles fly.</summary>
+/// <summary>A battle: from first contact until none of its fleets are in contact with an enemy and none of its missiles fly.</summary>
 public sealed class Battle
 {
     public int Id { get; set; }
@@ -146,10 +189,10 @@ public sealed class Battle
 
     public BattleSide For(Side s) => Sides[(int)s];
 
-    /// <summary>Is this fleet in the battle? (By name only for a battle from an older save, which kept no ids.)</summary>
+    /// <summary>Was this fleet in the battle at any time? World.BattleOf says which one it is in now. (By name only for a battle from an older save, which kept no ids.)</summary>
     public bool Has(Fleet f) => For(f.Side) is var s && (s.FleetIds.Count > 0 ? s.FleetIds.Contains(f.Id) : s.Fleets.Contains(f.Name));
 
-    /// <summary>Is the fleet with this id in the battle, whichever side it is on?</summary>
+    /// <summary>Was the fleet with this id in the battle, whichever side it is on?</summary>
     public bool Has(int fleetId) => Sides.Any(s => s.FleetIds.Contains(fleetId));
 
     /// <summary>
@@ -187,19 +230,19 @@ public sealed class Battle
         if (others.Count == 0) return For(s == Side.Player ? Side.Rival : Side.Player);
         if (others.Count == 1) return Sides[others[0]];
         var m = new BattleSide();
-        foreach (var p in typeof(BattleSide).GetProperties().Where(p => p.CanWrite))
-            foreach (var i in others)
-            {
-                object? v = p.GetValue(Sides[i]), cur = p.GetValue(m);
-                if (v is int a) p.SetValue(m, (int)cur! + a);
-                else if (v is double d) p.SetValue(m, p.Name.EndsWith("Reach") || p.Name == "LagHours" ? Math.Max((double)cur!, d) : (double)cur! + d);
-                else if (v is bool f) p.SetValue(m, (bool)cur! || f);
-                else if (v is List<string> l) ((List<string>)cur!).AddRange(l);
-                else if (v is List<int> ids) ((List<int>)cur!).AddRange(ids);
-                else if (v is Dictionary<string, List<string>> dict)
-                    foreach (var kv in dict) ((Dictionary<string, List<string>>)cur!)[kv.Key] = kv.Value.ToList();
-            }
+        foreach (var i in others) m.Add(Sides[i]);
         return m;
+    }
+
+    /// <summary>Another battle has run into this one: its records become part of this one's (and it is no more).</summary>
+    public void Take(Battle other)
+    {
+        for (var i = 0; i < Sides.Length && i < other.Sides.Length; i++) Sides[i].Take(other.Sides[i]);
+        StartHour = Math.Min(StartHour, other.StartHour);
+        LastActionHour = Math.Max(LastActionHour, other.LastActionHour);
+        FightingSinceHour = Math.Max(FightingSinceHour, other.FightingSinceHour);
+        LastArmedHour = Math.Max(LastArmedHour, other.LastArmedHour);
+        BattleRecords.Take(this, other);
     }
 
     /// <summary>The other side in the battle with the most ships in it (with two sides, simply the other).</summary>
@@ -238,8 +281,7 @@ public static class Combat
     public static bool BattlePossible(World w)
     {
         if (w.Missiles.Count > 0 || DroppedMissiles.MayWake(w)) return true;
-        var standoff = Standoff(w);
-        if (w.ActiveBattle != null && !standoff) return true;
+        if (w.OpenBattles.Any(b => !Standoff(w, b))) return true;
         return PossibleMeeting(w) != null;
     }
 
@@ -880,6 +922,7 @@ public static class Combat
         f.PullUntilClear = false;
         f.Maneuvering = false;
         f.Chase = null;
+        Tows.Start(w, f); // out of battle its healthy ships take the crippled ones on the line
         if (point is Vec2 at && to == null)
         {
             var reqAt = new FlightRequest(null, at, speed, ArrivalStyle.Brake, HoldStyle.Drift, w.Tick);
@@ -943,7 +986,7 @@ public static class Combat
         if (target.SurprisedUntilHour is double before && t1 - before < 24) return; // already caught once lately
         if (Sensors.Sees(w, target.Side, shooter)) return;
         target.SurprisedUntilHour = t1 + SurpriseHours;
-        if (w.ActiveBattle is Battle b) b.For(shooter.Side).Ambushes++;
+        if (w.BattleOf(shooter) is Battle b) b.For(shooter.Side).Ambushes++;
         sim.Log.Info("combat", $"{target.Name} is caught unawares", new { fleetId = target.Id, by = shooter.Id, minutes = SurpriseHours * 60 });
     }
 
@@ -953,14 +996,14 @@ public static class Combat
     {
         var w = sim.World;
         UpdateContacts(sim, t1);
-        var battle = w.ActiveBattle;
-        if (battle == null) return;
-        BattleRecords.Record(sim, battle, t1);
-        Secrecy.Check(sim, battle);
+        Secrecy.Check(sim);
+        var open = w.OpenBattles.ToDictionary(b => b.Id);
+        if (open.Count == 0) return;
+        foreach (var b in open.Values) BattleRecords.Record(sim, b, t1);
 
         foreach (var ship in w.Ships.ToList())
         {
-            if (w.FleetOf(ship) is not Fleet fleet) continue;
+            if (w.FleetOf(ship) is not Fleet { BattleId: int id } fleet || !open.TryGetValue(id, out var battle)) continue;
             if (Surprised(w, fleet)) continue; // caught unawares: the crews are still scrambling
             var cls = Fitting.Spec(ship);
             if (cls.Railguns > 0 && !ship.Out(Module.Railguns) && !ship.Overheated && !CoastingToRefill(fleet) && t1 >= ship.RailsReadyHour)
@@ -971,7 +1014,7 @@ public static class Combat
                 LaunchSalvo(sim, battle, ship, fleet, t1);
         }
 
-        MoveMissiles(sim, battle, t0, t1);
+        MoveMissiles(sim, open, t0, t1);
     }
 
     private static void FireRailguns(Simulation sim, Battle battle, Ship ship, Fleet fleet, ShipClass cls, double t1)
@@ -1022,7 +1065,7 @@ public static class Combat
         fleet.LastVolley = mode;
         fleet.LastVolleyHour = t1;
         var fan = (spread == null ? 0.6 : mode == FireMode.Spread ? spread.FanMm : spread.FocusFanMm);
-        sim.AddEffect(new CombatEffect(t1, EffectKind.Volley, ship.Position, target.Position, ship.Side, fan));
+        sim.AddEffect(new CombatEffect(t1, EffectKind.Volley, ship.Position, target.Position, ship.Side, fan), battle);
         if (Designer.Hidden(ship)) Designer.Revealed(sim, ship, target.Side);
         var side = (target.Position - ship.Position).Normalized();
         side = new Vec2(-side.Y, side.X);
@@ -1060,7 +1103,7 @@ public static class Combat
             }
             // Misses are drawn landing a little off the target, on a fixed pattern (no extra dice).
             var off = side * (fan * 0.5 * DetMath.Sin(i * 2.1 + t1 * 977));
-            sim.AddEffect(new CombatEffect(t1, hit ? EffectKind.RailHit : EffectKind.RailMiss, ship.Position, target.Position + (hit ? Vec2.Zero : off), ship.Side));
+            sim.AddEffect(new CombatEffect(t1, hit ? EffectKind.RailHit : EffectKind.RailMiss, ship.Position, target.Position + (hit ? Vec2.Zero : off), ship.Side), battle);
             if (hit)
             {
                 stats.RailHits++;
@@ -1107,7 +1150,7 @@ public static class Combat
             var spread = new Vec2(sim.Rng.Range(-0.2, 0.2), sim.Rng.Range(-0.2, 0.2));
             w.Missiles.Add(new Missile
             {
-                Id = w.NextId++, Side = ship.Side, TargetShipId = target.Id, FromShipId = ship.Id,
+                Id = w.NextId++, Side = ship.Side, TargetShipId = target.Id, FromShipId = ship.Id, BattleId = battle.Id,
                 // Game rule: a launched missile starts in its target's frame (the launch boost is not counted against its fuel),
                 // so the fleet's own chase speed is not left for the missile to burn off.
                 Position = ship.Position + spread, Velocity = w.FleetOf(target)?.Velocity ?? fleet.Velocity, DeltaVLeft = m.DeltaV,
@@ -1120,13 +1163,14 @@ public static class Combat
     /// <summary>How fast a missile likes to close on its target (Mm/h) before it stops burning.</summary>
     private const double MissileClosingSpeed = 400;
 
-    private static void MoveMissiles(Simulation sim, Battle battle, double t0, double t1)
+    private static void MoveMissiles(Simulation sim, Dictionary<int, Battle> open, double t0, double t1)
     {
         var w = sim.World;
         var m = C.Missile;
         var dt = t1 - t0;
         foreach (var missile in w.Missiles.ToList())
         {
+            var battle = open[missile.BattleId];
             var stats = battle.For(missile.Side);
             var target = w.FindShip(missile.TargetShipId);
             // Brain 2 missiles sent at a guessed flagship turn onto the real one once it is confirmed.
@@ -1224,7 +1268,7 @@ public static class Combat
             }
             var gunner = w.ShipsOf(targetFleet).Where(s => Fitting.Spec(s).PointDefence > 0 && !s.Out(Module.PointDefence))
                 .OrderBy(s => Vec2.Distance(s.Position, missile.Position)).FirstOrDefault();
-            sim.AddEffect(new CombatEffect(w.Hour, EffectKind.PointDefenceKill, gunner?.Position ?? target.Position, missile.Position, targetFleet.Side));
+            sim.AddEffect(new CombatEffect(w.Hour, EffectKind.PointDefenceKill, gunner?.Position ?? target.Position, missile.Position, targetFleet.Side), battle);
             return;
         }
         // A missile launched close still has most of its fuel at the end: it follows a dodge.
@@ -1256,7 +1300,7 @@ public static class Combat
             return;
         }
         stats.MissileHits++;
-        sim.AddEffect(new CombatEffect(w.Hour, EffectKind.MissileHit, missile.Position, target.Position, missile.Side));
+        sim.AddEffect(new CombatEffect(w.Hour, EffectKind.MissileHit, missile.Position, target.Position, missile.Side), battle);
         var warhead = GameData.Combat.Missile.Damage * (missile.Heavy || missile.WakeHour > 0 && Tech.Has(w, missile.Side, "heavy-warheads") ? Tech.Factor(w, missile.Side, "heavy-warheads") : 1);
         Damage(sim, battle, target, warhead, missile.Side, missile: true);
     }
@@ -1278,10 +1322,10 @@ public static class Combat
         return result * (1 - frac * (1 - b));
     }
 
-    /// <summary>Damage from outside a gun duel (mines, bombers): through shields and the damage bars, counted in the battle if one is on.</summary>
+    /// <summary>Damage from outside a gun duel (mines, bombers): through shields and the damage bars, counted in the battle its fleet is in.</summary>
     public static void Strike(Simulation sim, Ship target, double amount, Side by, bool missile = true)
     {
-        if (sim.World.ActiveBattle is Battle battle) { Damage(sim, battle, target, amount, by, missile); return; }
+        if (sim.World.FleetOf(target) is Fleet fleet && sim.World.BattleOf(fleet) is Battle battle) { Damage(sim, battle, target, amount, by, missile); return; }
         amount = Heat.Absorb(target, amount, missile, new Battle());
         Wounds.Hit(sim, null, target, amount, by, missile, false);
     }
@@ -1343,8 +1387,10 @@ public static class Combat
     /// A battle where nothing has happened for an hour: the fleets are in contact but out of reach of
     /// each other's weapons, or out of ammunition. Time runs at normal speed until someone moves in.
     /// </summary>
-    public static bool Standoff(World w) =>
-        w.ActiveBattle is { } b && w.Missiles.Count == 0 && w.Hour - b.LastActionHour >= 1;
+    public static bool Standoff(World w, Battle b) => w.Hour - b.LastActionHour >= 1 && !Fights.HasMissiles(w, b);
+
+    /// <summary>There are battles, and every one of them is a standoff.</summary>
+    public static bool Standoff(World w) => w.OpenBattles.Any() && w.OpenBattles.All(b => Standoff(w, b));
 
     /// <summary>
     /// Fleets heading toward each other come into contact this many times further out than contact range, so a
@@ -1376,10 +1422,10 @@ public static class Combat
     }
 
     /// <summary>
-    /// Is this fleet in a fight now: in the battle, and something happened in it within the last hour? A fleet in a
+    /// Is this fleet in a fight now: in a battle, and something happened in it within the last hour? A fleet in a
     /// standoff isn't, so at its own planet it can take on fuel and ammunition and be mended.
     /// </summary>
-    public static bool InFight(World w, Fleet f) => Heat.InBattle(w, f) && !Standoff(w);
+    public static bool InFight(World w, Fleet f) => w.BattleOf(f) is Battle b && !Standoff(w, b);
 
     /// <summary>
     /// Could these two fight at all? At least one of them needs a working weapon: two unarmed fleets passing each
@@ -1387,34 +1433,29 @@ public static class Combat
     /// </summary>
     public static bool CouldFight(World w, Fleet a, Fleet b) => Armed(w, a) || Armed(w, b);
 
-    /// <summary>Starts, updates or ends the battle from who is in contact with whom.</summary>
+    /// <summary>Starts, updates or ends the battles from who is in contact with whom.</summary>
     public static void UpdateContacts(Simulation sim, double t1)
     {
         var w = sim.World;
         var inContact = new List<(Fleet A, Fleet B)>();
-        // Contact needs someone to see someone: a fleet that slips in cold is not in the battle until spotted.
+        // Contact needs someone to see someone: a fleet that slips in cold is in no battle until spotted.
         foreach (var a in w.Fleets)
             foreach (var b in w.Fleets.Where(f => f.Side > a.Side))
                 if (InContactRange(w, a, b) && CouldFight(w, a, b) && !Boarders.Grappled(w, a) && !Boarders.Grappled(w, b)
                     && (Sensors.Sees(w, a.Side, b) || Sensors.Sees(w, b.Side, a)))
                     inContact.Add((a, b));
 
-        var battle = w.ActiveBattle;
-        if (battle == null && inContact.Count > 0)
-        {
-            battle = new Battle { Id = w.NextId++, StartHour = t1, LastActionHour = t1, FightingSinceHour = t1, Where = inContact[0].A.Position };
-            w.Battles.Add(battle);
-            BattleRecords.Trim(w);
-            foreach (var side in Sides.InPlay(w)) battle.For(side).LagHours = Light.DelayHours(w, side, battle.Where);
-            sim.Log.Info("combat", $"Contact: {inContact[0].A.Name} and {inContact[0].B.Name}", new
-            {
-                battleId = battle.Id, a = inContact[0].A.Id, b = inContact[0].B.Id,
-                distance = Vec2.Distance(inContact[0].A.Position, inContact[0].B.Position),
-            });
-        }
-        if (battle == null) return;
+        Fights.Sort(sim, inContact, t1);
+        foreach (var battle in w.OpenBattles.ToList()) UpdateBattle(sim, battle, inContact.Where(p => p.A.BattleId == battle.Id).ToList(), t1);
+    }
+
+    /// <summary>One battle: counts who is in contact in it, and ends it when nobody is and none of its missiles fly.</summary>
+    private static void UpdateBattle(Simulation sim, Battle battle, List<(Fleet A, Fleet B)> inContact, double t1)
+    {
+        var w = sim.World;
+        var missiles = Fights.HasMissiles(w, battle);
         if (inContact.Any(p => Armed(w, p.A) || Armed(w, p.B))) battle.LastArmedHour = t1;
-        if (w.Missiles.Count > 0 || inContact.Any(p => p.A.Maneuvering || p.B.Maneuvering || p.A.OrbitSlide != 0 || p.B.OrbitSlide != 0)) battle.Action(t1);
+        if (missiles || inContact.Any(p => p.A.Maneuvering || p.B.Maneuvering || p.A.OrbitSlide != 0 || p.B.OrbitSlide != 0)) battle.Action(t1);
         foreach (var (a, b) in inContact)
         {
             foreach (var f in new[] { a, b }) battle.Count(w, f);
@@ -1425,10 +1466,11 @@ public static class Combat
                     sim.Log.Info("combat", $"{f.Side} flagship in battle", new { battleId = battle.Id, fleetId = f.Id, shipId = flag.Id });
                 }
         }
-        if (inContact.Count == 0 && w.Missiles.Count == 0)
+        if (inContact.Count == 0 && !missiles)
         {
             BattleRecords.Record(sim, battle, t1, force: true);
             battle.EndHour = t1;
+            foreach (var f in w.Fleets.Where(f => f.BattleId == battle.Id)) f.BattleId = null;
             // A contact where nobody fired (or pulled back) is counted as a contact, not a battle.
             var fought = battle.Sides.Any(s => s.RailShots + s.MissilesFired > 0 || s.Withdrew);
             if (w.Loop)
@@ -1599,14 +1641,16 @@ public static class Combat
     }
 
     /// <summary>
-    /// At the shipyard or a dry dock: hull and the other damage bars mend (for materials: see Wounds.YardRepair), knocked-out parts are fixed, missiles are reloaded. A
-    /// missile takes one ammunition from the planet's store (or, with none, supplies at half the pace).
+    /// At a yard: the ships in its repair bays mend (see Repairs and Wounds.YardRepair; in the battle sandbox every ship does),
+    /// and every ship's missiles are reloaded. A missile takes one ammunition from the planet's store (or, with none,
+    /// supplies at half the pace). At is the planet whose store pays: null over a planet that is not ours.
     /// </summary>
-    public static void RepairAtHome(World w, Fleet f, double hours, Body? at = null)
+    public static void RepairAtHome(World w, Fleet f, double hours, Body yard, Body? at = null)
     {
+        var pace = w.Loop ? Repairs.RepairPace(w, f.Side, yard) : 1;
         foreach (var s in w.ShipsOf(f))
         {
-            Wounds.YardRepair(w, s, hours, at);
+            if (!w.Loop || Repairs.InBay(s, yard.Id)) Wounds.YardRepair(w, s, hours * pace, at);
             Heat.Restock(s);
             // At a yard the racks are reloaded with what the side's plants make (older missiles go back to store).
             if (w.Loop && at != null && at.Owner == s.Side && Colonies.Held(at, "ammunition") >= 1) s.MissileGrade = Munitions.Made(w, s.Side).Missile;

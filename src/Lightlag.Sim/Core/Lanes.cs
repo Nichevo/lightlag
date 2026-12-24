@@ -106,6 +106,9 @@ public static class Lanes
     public static bool CargoSighting(Sighting s) =>
         s.Ships > 0 && s.Classes.Count >= s.Ships && s.Classes.All(c => GameData.ShipClasses.TryGetValue(c, out var k) && k.Cargo > 0 && k.Railguns == 0 && k.Missiles == 0);
 
+    /// <summary>Unarmed ships with troops among them: no danger to a fleet, but they can take a planet.</summary>
+    public static bool TroopSighting(Sighting s) => CargoSighting(s) && s.Classes.Any(c => GameData.ShipClass(c).CargoKind == "troops");
+
     public static double Confidence(World w, Lane l) =>
         Math.Clamp(Math.Min(1, l.Seen / 4.0) * (1 - (w.Hour - l.LastHour) / (ForgetDays * 24)), 0, 1);
 
@@ -420,7 +423,7 @@ public static class Lanes
         var t = Economy.Of(w, raider.Side).Totals;
         t.AmbushCatches++;
         Choices.Note(w, raider.Side, "raid", $"caught a {what}", "", $"ships {raider.ShipIds.Count}");
-        if (w.ActiveBattle is Battle fight && fight.Has(raider)) fight.For(raider.Side).CargoCaught++;
+        if (w.BattleOf(raider) is Battle fight) fight.For(raider.Side).CargoCaught++;
         if (raider.ZoneId is int zid && w.Zones.Find(z => z.Id == zid) is Zone zone) zone.Catches++;
         if (cargo != null && w.Bodies.Where(b => b.Owner == raider.Side && b.Board != null).OrderBy(b => Vec2.Distance(b.Position, at)).ThenBy(b => b.Id).FirstOrDefault() is Body store)
         {

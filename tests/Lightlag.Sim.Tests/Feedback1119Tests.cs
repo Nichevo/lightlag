@@ -99,7 +99,7 @@ public class Feedback1119Tests
         // A tender's crew patch the hull until the ship can move again.
         for (var h = 0; h < 24 * 6 && lame.Crippled; h++) Wounds.TenderPatch(w, lame, Wounds.D.TenderHullPerDay);
         Assert.False(lame.Crippled);
-        Assert.True(lame.Armour <= Tech.MaxArmour(w, lame) * Wounds.D.MendBarsTo + 1e-6);
+        Assert.True(lame.Armour <= Tech.MaxArmour(w, lame) * Wounds.D.TenderHullTo + 1e-6);
     }
 
     [Fact]

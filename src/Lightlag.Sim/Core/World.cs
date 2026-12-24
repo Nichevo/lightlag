@@ -81,6 +81,9 @@ public sealed class World
     /// <summary>Ships being built and upgrades being researched, in queue order (see Economy).</summary>
     public List<WorkOrder> Orders { get; set; } = new();
 
+    /// <summary>What was chosen for the repair bays at a yard: who comes first, and the ships' order by hand (see Repairs).</summary>
+    public List<RepairLine> RepairLines { get; set; } = new();
+
     /// <summary>Messenger drones in flight (see Drones).</summary>
     public List<Drone> Drones { get; set; } = new();
 
@@ -147,7 +150,18 @@ public sealed class World
     /// <summary>The game time in hours, including battle-time steps within the hour.</summary>
     public double Hour => Tick + (double)Sub / GameTime.SubSteps;
 
-    public Battle? ActiveBattle => Battles.Count > 0 && Battles[^1].EndHour == null ? Battles[^1] : null;
+    /// <summary>The battles being fought now, oldest first (see Fights): each fight on the map is its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<Battle> OpenBattles => Battles.Where(b => b.EndHour == null);
+
+    /// <summary>The battle this fleet is in now, if it is in one.</summary>
+    public Battle? BattleOf(Fleet f)
+    {
+        if (f.BattleId is not int id) return null;
+        for (var i = Battles.Count - 1; i >= 0; i--)
+            if (Battles[i].Id == id) return Battles[i].EndHour == null ? Battles[i] : null;
+        return null;
+    }
 
     // Plain loops rather than List.Find with a lambda: these are called all the time (the flight planner
     // alone asks for bodies thousands of times a plan), and the lambda cost an allocation each call.
@@ -529,10 +543,21 @@ public sealed class Ship
     public bool Crippled { get; set; }
     public double CrippleLeft { get; set; }
 
+    /// <summary>
+    /// Heavy damage: the hull went under Wounds.D.MinorHull, it was crippled, or a part was knocked out. Its crew can't put
+    /// that right in space, only a yard can (see Repairs).
+    /// </summary>
+    public bool NeedsYard { get; set; }
+
+    /// <summary>The planet where it is in a repair bay (null: in none), the hours that repair was to take when it went in, and whether it went in with heavy damage.</summary>
+    public int? RepairBodyId { get; set; }
+    public double RepairHours { get; set; }
+    public bool RepairHeavy { get; set; }
+
     /// <summary>Hours left of its refit in a yard bay (0: not in a bay).</summary>
     public double RefitHoursLeft { get; set; }
 
-    /// <summary>Parts knocked out in battle (any number), until repaired (damage control or a yard).</summary>
+    /// <summary>Parts knocked out in battle (any number), until a yard repairs them.</summary>
     public List<Module> Knocked { get; set; } = new();
 
     /// <summary>The first part knocked out (older code and tests set one part this way).</summary>

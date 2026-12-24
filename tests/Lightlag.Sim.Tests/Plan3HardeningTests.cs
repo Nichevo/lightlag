@@ -28,8 +28,8 @@ public class Plan3HardeningTests
         Assert.False(Combat.WouldEngage(w, mine, theirs));
         // Neither side can shoot: after the first contact the battle goes quiet (a standoff), not an endless fight.
         while (w.Hour < 6) sim.Step();
-        Assert.True(w.ActiveBattle == null || Combat.Standoff(w), $"missiles {w.Missiles.Count}, maneuvering {mine.Maneuvering}/{theirs.Maneuvering}, last action {w.ActiveBattle?.LastActionHour} now {w.Hour}, my missiles {w.ShipsOf(mine).Sum(s => s.Missiles)}");
-        Assert.Equal(0, (w.ActiveBattle ?? w.Battles.Last()).For(Side.Player).RailShots);
+        Assert.True(!w.OpenBattles.Any() || Combat.Standoff(w), $"missiles {w.Missiles.Count}, maneuvering {mine.Maneuvering}/{theirs.Maneuvering}, last action {w.OpenBattles.LastOrDefault()?.LastActionHour} now {w.Hour}, my missiles {w.ShipsOf(mine).Sum(s => s.Missiles)}");
+        Assert.Equal(0, (w.OpenBattles.LastOrDefault() ?? w.Battles.Last()).For(Side.Player).RailShots);
     }
 
     [Fact]

@@ -67,7 +67,7 @@ public partial class MapView
         if (f.Side != Side.Player || f.Maneuvering) return false;
         if (w.Light.Notes.Any(n => n.FleetId == f.Id && n.ArriveHour > w.Hour)) return false;
         if (w.Light.InTransit.Any(t => t.Command is IFleetCommand fc && fc.FleetId == f.Id)) return false;
-        if (w.ActiveBattle is Battle b && b.Has(f)) return false;
+        if (f.BattleId != null) return false;
         return true;
     }
 

@@ -127,7 +127,7 @@ public sealed class AfterData
     public int SendEveryTicks { get; set; } = 6;
     public double RescueSpeed { get; set; } = 0.7;
     /// <summary>A towed crippled ship and its tow crawl at this share of full speed.</summary>
-    public double TowSpeed { get; set; } = 0.3;
+    public double TowSpeed { get; set; } = 0.6;
     /// <summary>Prisoners (k) per scrap of intel.</summary>
     public double PrisonersPerScrapK { get; set; } = 0.05;
 }

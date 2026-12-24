@@ -41,6 +41,7 @@ public partial class Main : Node
 
     private Node? _screen;
     private CanvasLayer _overlay = null!;
+    private readonly ToastStack _toasts = new();
     private ReportDialog? _report;
     private bool _crashing;
 
@@ -69,9 +70,10 @@ public partial class Main : Node
 
         _overlay = new CanvasLayer { Layer = 100 };
         AddChild(_overlay);
+        _overlay.AddChild(_toasts);
         Graphics.Load(this, Paths.Root);
         var args = OS.GetCmdlineUserArgs();
-        Display.Load(this, Paths.Root, applyWindow: !args.Contains("--smoke-test") && !args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--bar-shots=") || a.StartsWith("--budget-shots=") || a.StartsWith("--fix-shots=") || a.StartsWith("--map-shots=")) && !args.Contains("--tray-probe"));
+        Display.Load(this, Paths.Root, applyWindow: !args.Contains("--smoke-test") && !args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--bar-shots=") || a.StartsWith("--budget-shots=") || a.StartsWith("--fix-shots=") || a.StartsWith("--fight-shots=") || a.StartsWith("--yard-shots=") || a.StartsWith("--map-shots=")) && !args.Contains("--tray-probe"));
         PlayerInfo.Load(Paths.Root);
         PauseSettings.Load(Paths.Root);
         RivalAdvisor.Load(Paths.Root);
@@ -111,6 +113,16 @@ public partial class Main : Node
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--fix-shots=")) is string fixShots)
         {
             _ = TakeShots(fixShots["--fix-shots=".Length..].Trim('"'), ShootFixes);
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--fight-shots=")) is string fightShots)
+        {
+            _ = TakeShots(fightShots["--fight-shots=".Length..].Trim('"'), ShootFights);
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--yard-shots=")) is string yardShots)
+        {
+            _ = TakeShots(yardShots["--yard-shots=".Length..].Trim('"'), ShootYards);
             return;
         }
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--screenshots=")) is string shots)
@@ -405,7 +417,7 @@ public partial class Main : Node
 
     public void Toast(string text, string? folderToOpen = null, Action? onClick = null, bool addNews = true)
     {
-        _overlay.AddChild(new Toast(text, folderToOpen, onClick));
+        _toasts.Say(text, folderToOpen, onClick);
         if (Sim == null || folderToOpen != null || !addNews) return;
         AddNews(text, onClick);
     }
@@ -731,6 +743,123 @@ public partial class Main : Node
     }
 
     /// <summary>Playtest fixes (--fix-shots=DIR): the research screen with every team slot filled, web open and closed.</summary>
+    /// <summary>A battle with fleets that are only close by: who is in the fight, who is also here, and the colour tags.</summary>
+    private async Task ShootFights(Func<string, Task> shoot)
+    {
+        StartSandbox(new SandboxSetup(3, 1, 2, 2, DistanceMm: 45), 7);
+        var game = (GameScreen)_screen!;
+        var w = Sim!.World;
+        var (us, them) = (Lightlag.Sim.Core.Side.Player, Lightlag.Sim.Core.Side.Rival);
+        var mine = w.Fleets.First(f => f.Side == us);
+        var theirs = w.Fleets.First(f => f.Side == them);
+        Fleet Add(Lightlag.Sim.Core.Side side, string name, Vec2 at, params string[] classes)
+        {
+            var f = Fleets.Create(w, side, classes.Select(c => Economy.NewShip(w, side, c)).ToList(), at);
+            f.Name = name;
+            f.Stance = Stance.Hold;
+            f.Velocity = (side == us ? mine : theirs).Velocity;
+            return f;
+        }
+        var away = (mine.Position - theirs.Position).Normalized();
+        Add(us, "Second squadron", mine.Position + new Vec2(-away.Y, away.X) * 14, "gun-frigate", "missile-destroyer").Stance = Stance.Engage;
+        var supply = Add(us, "Supply 2", mine.Position + away * 40, "supply-tender");
+        Add(them, "Rival troops", theirs.Position - away * 38, "troop-ship");
+        mine.Stance = theirs.Stance = Stance.Engage;
+        for (var i = 0; i < 20000 && w.Missiles.Count < 4; i++) Sim.Step();
+        if (!game.Paused) game.TogglePause();
+        game.OpenEngagement(mine.Id, theirs.Id);
+        game.Camera.FitRadius(90, instant: true);
+        await shoot("21b-battle-also-here");
+        PlayerInfo.SetOpen("battle-also-ours", true);
+        PlayerInfo.SetOpen("battle-also-theirs", true);
+        game.ChooseBattleTab(supply.Id);
+        game.Camera.FitRadius(90, instant: true);
+        MessagesForShots();
+        await shoot("21c-battle-also-here-open");
+        PlayerInfo.SetOpen("battle-also-ours", false);
+        PlayerInfo.SetOpen("battle-also-theirs", false);
+    }
+
+    /// <summary>The Shipyard drop-down with ships building, in line and in for repair, and the repair orders on a damaged fleet and in the planner.</summary>
+    private async Task ShootYards(Func<string, Task> shoot)
+    {
+        BudgetChoice = true;
+        StartNewGame(9);
+        var game = (GameScreen)_screen!;
+        var me = Lightlag.Sim.Core.Side.Player;
+        var w = Sim!.World;
+        Sim.StepMany(20 * GameTime.TicksPerDay);
+        var home = Economy.HomeOf(w, me)!;
+        foreach (var good in new[] { "alloys", "electronics" }) home.Stock[good] = 300;
+        foreach (var p in Budget.Of(w, me).Pots.Where(p => p.Name is "Ships")) { Economy.Of(w, me).Industry += 260; p.Saved += 260; }
+        foreach (var cls in new[] { "missile-destroyer", "gun-frigate", "supply-tender", "gun-frigate" }) Sim.Issue(new QueueOrderCommand(me, OrderKind.Ship, cls));
+        Sim.StepMany(4 * GameTime.TicksPerDay);
+        void Hurt(Ship s, double hull, Module? part = null)
+        {
+            s.Armour = Tech.MaxArmour(w, s) * hull;
+            if (part is Module m) s.Knocked.Add(m);
+            Wounds.Mark(w, s);
+        }
+        Fleet Add(string name, Vec2 at, params string[] classes)
+        {
+            var f = Fleets.Create(w, me, classes.Select(c => Economy.NewShip(w, me, c)).ToList(), at);
+            f.Name = name;
+            f.NamedByPlayer = true;
+            return f;
+        }
+        var guard = Add("Home guard", home.Position + new Vec2(6, 0), "gun-frigate", "missile-destroyer", "gun-frigate");
+        Fleets.EnterOrbit(guard, home);
+        foreach (var (s, hull) in w.ShipsOf(guard).Zip(new[] { 0.55, 0.35, 0.2 })) Hurt(s, hull);
+        var out1 = Add("Second squadron", home.Position + new Vec2(Physics.MmPerAu * 0.12, 0), "gun-frigate", "gun-frigate", "missile-destroyer");
+        Sim.StepMany(2 * GameTime.TicksPerDay);
+        var first = w.ShipsOf(out1).First();
+        Hurt(first, 0.45);
+        Sim.Issue(new SendForRepairCommand(out1.Id, null, HurtOnly: true));
+        Sim.ApplyPending();
+        Hurt(w.ShipsOf(out1).Last(), 0.6, Module.Engines);
+        Sim.StepMany(3);
+        if (!game.Paused) game.TogglePause();
+        game.EmpireTabWanted = EmpirePanel.Tab.Shipyard;
+        game.ShowEmpire = true;
+        await shoot("30-shipyard");
+        Sim.Issue(new SetRepairPriorityCommand(me, home.Id, RepairPriority.BuildFirst));
+        Sim.ApplyPending();
+        Sim.StepMany(1);
+        EmpirePanel.ScrollForShots = 1200;
+        await shoot("30b-shipyard-add-a-ship");
+        game.ShowEmpire = false;
+        game.Select(out1.Id);
+        game.Camera.FitRadius(Physics.MmPerAu * 0.3, instant: true);
+        await shoot("31-repair-on-the-fleet");
+        game.StartPlanning(home.Id, home.Position);
+        await shoot("32-repair-in-the-planner");
+        game.CancelPlanning();
+        game.ShipCardId = w.ShipsOf(out1).Last().Id;
+        await shoot("33-ship-card");
+        game.ShipCardId = null;
+        var lost = Add("Long Watch", home.Position + new Vec2(Physics.MmPerAu * 1.1, 0), "gun-frigate");
+        var lame = w.ShipsOf(lost).Single();
+        lame.Crippled = true;
+        lame.CrippleLeft = 20;
+        Hurt(lame, 0.05, Module.Engines);
+        Sim.StepMany(3);
+        game.Select(lost.Id);
+        await shoot("35-offer-of-a-tow");
+        Sim.Issue(new SendHelpCommand(lost.Id));
+        Sim.StepMany(3);
+        await shoot("36-tow-on-its-way");
+        MessagesForShots();
+        await shoot("34-messages");
+    }
+
+    /// <summary>A few messages at once, one of them long and one said twice.</summary>
+    private void MessagesForShots()
+    {
+        foreach (var text in new[] { "Saved: Day 22, 03:00", "Enemy fleet (3 ships) near Pale. Paused.", "Saved: Day 22, 03:00",
+                     "Second squadron can't reach Verdant in time: it would take 14 days at cruise, and the enemy is there in 9. Pick a faster trip or another fleet" })
+            Toast(text, onClick: text.StartsWith("Enemy") ? () => { } : null, addNews: false);
+    }
+
     private async Task ShootFixes(Func<string, Task> shoot)
     {
         BudgetChoice = false;
@@ -1144,7 +1273,7 @@ public partial class Main : Node
                 // Screenshot only: pretend the rival fleet was just seen by the home planet.
                 Sim.World.HelpCalls.Add(new HelpCall { Id = Sim.World.NextId++, Side = Lightlag.Sim.Core.Side.Player, Reasons = CallReason.EnemyNear, BodyId = homeWorld.Id,
                     EnemyFleetId = seen.FleetId, EnemyName = seen.Name, EnemyShips = seen.Ships, Position = homeWorld.Position, RaisedHour = Sim.World.Hour, LastHour = Sim.World.Hour,
-                    Text = $"{homeWorld.Name} sees {seen.Name} ({seen.Ships} ships) close by" });
+                    Text = $"{homeWorld.Name} sees {seen.Name} ({Wording.Count(seen.Ships, "ship")}) close by" });
             }
             minds.FleetScreenId = own.Id;
             minds.ShowFleets = true;
@@ -1225,7 +1354,7 @@ public partial class Main : Node
             await Shoot("22-railgun-fans");
             battle.CloseBattle();
             var end = Sim.World.Tick + 72;
-            while ((Sim.World.ActiveBattle != null || Sim.World.Sub != 0) && Sim.World.Tick < end) Sim.Step();
+            while ((Sim.World.OpenBattles.Any() || Sim.World.Sub != 0) && Sim.World.Tick < end) Sim.Step();
             battle.ShowLastReport();
             await Shoot("13-combat-report");
             // The replay of that battle, a third of the way in, with its moments listed.

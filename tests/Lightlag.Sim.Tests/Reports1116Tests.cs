@@ -63,8 +63,8 @@ public class Reports1116Tests
         var mine = w.Fleets.First(f => f.Side == Side.Player);
         var theirs = w.Fleets.First(f => f.Side == Side.Rival);
         theirs.LongShots = false;
-        for (var i = 0; i < 400 && w.ActiveBattle == null; i++) sim.Step();
-        Assert.NotNull(w.ActiveBattle);
+        for (var i = 0; i < 400 && !w.OpenBattles.Any(); i++) sim.Step();
+        Assert.NotNull(w.OpenBattles.LastOrDefault());
         Assert.True(Heat.InBattle(w, mine));
         var reach = Secrecy.RailRange(w, theirs) * Heat.UnderFireMargin;
         var gap = Vec2.Distance(mine.Position, theirs.Position);
@@ -122,8 +122,8 @@ public class Reports1116Tests
     {
         var sim = Sandbox(new SandboxSetup(DistanceMm: 30));
         var w = sim.World;
-        for (var i = 0; i < 400 && w.ActiveBattle == null; i++) sim.Step();
-        var battle = w.ActiveBattle!;
+        for (var i = 0; i < 400 && !w.OpenBattles.Any(); i++) sim.Step();
+        var battle = w.OpenBattles.Last();
         var theirs = w.Fleets.First(f => f.Side == Side.Rival && battle.Foes(Side.Player).Fleets.Contains(f.Name));
         var ship = w.ShipsOf(theirs).First(s => s.HeatSinks > 0);
         var before = battle.For(Side.Rival).SinksThrown;

@@ -49,7 +49,7 @@ public static class Formations
     /// <summary>The nearest enemy fleet in contact range (what the front faces in a fight), if any.</summary>
     public static Fleet? NearestEnemy(World w, Fleet f)
     {
-        if (w.ActiveBattle == null) return null;
+        if (f.BattleId == null) return null;
         Fleet? best = null;
         var bestD = GameData.Combat.ContactRangeMm * 1.5; // long railgun shots reach past contact range
         foreach (var e in w.Fleets)

@@ -41,7 +41,7 @@ public class ReviewBattleTests
                     s.Ammo = SupplyLines.MaxAmmo(s);
                 }
             });
-            Assert.Equal(fight, w.ActiveBattle != null);
+            Assert.Equal(fight, w.OpenBattles.Any());
             Assert.Equal(fight, Combat.InFight(w, mine));
             Assert.False(Combat.InFight(w, safe));
             return (Combat.SupplyShare(w, safe), hurt.Armour, empty.Missiles);
@@ -86,6 +86,7 @@ public class ReviewBattleTests
         var battle = new Battle { Id = w.NextId++, StartHour = 1, FightingSinceHour = 1, LastActionHour = w.Hour };
         battle.Count(w, f);
         w.Battles.Add(battle);
+        f.BattleId = battle.Id;
         Assert.True(Heat.InBattle(w, f) && Combat.InFight(w, f));
         battle.LastActionHour = w.Hour - 1.5;
         Assert.True(Heat.InBattle(w, f) && Combat.Standoff(w) && !Combat.InFight(w, f));
@@ -209,7 +210,7 @@ public class ReviewBattleTests
         Sensors.Update(sim);
         Assert.True(Sensors.Sees(w, Side.Rival, ours));
         Combat.UpdateContacts(sim, w.Hour);
-        var battle = Assert.IsType<Battle>(w.ActiveBattle);
+        var battle = Assert.IsType<Battle>(w.OpenBattles.LastOrDefault());
         battle.LastActionHour = w.Hour - 5; // nobody has fired for hours
         // The warship goes after the tender on its own: the battle hears of the new fleet at the next step.
         var gun = w.ShipsOf(theirs).Single(s => s.ClassId == "gun-frigate");
@@ -223,6 +224,6 @@ public class ReviewBattleTests
         w.Fleets.Remove(w.FleetOf(gun)!);
         w.Ships.Remove(gun);
         Combat.UpdateContacts(sim, w.Hour);
-        Assert.Null(w.ActiveBattle);
+        Assert.Null(w.OpenBattles.LastOrDefault());
     }
 }

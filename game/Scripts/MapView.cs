@@ -641,7 +641,9 @@ public partial class MapView : Node2D
         if (!_drawn.TryGetValue(f.Id, out var world) || !world.IsFinite) return;
         var at = Camera.ToScreen(world);
         if (!Camera.OnScreen(at, 400)) return;
-        var color = Ui.SideColor(f.Side);
+        var onlyThere = OnlyThere.Contains(f.Id) && f.Id != SelectedId && f.Id != HoverId;
+        var color = new Color(Ui.SideColor(f.Side), onlyThere ? 0.45f : 1);
+        var nameSize = onlyThere ? 10 : 12;
         var heading = (float)(_shownFacing.TryGetValue(f.Id, out var shown) ? shown : f.Facing);
         var apart = ShipsApart;
         var ships = Sim.World.ShipsOf(f).ToList();
@@ -656,7 +658,7 @@ public partial class MapView : Node2D
                 if (Quiet) continue;
                 if (known && !CloseUp) DrawDamageStrip(p + new Vector2(-8, -16), new[] { s });
                 if (Camera.Scale > 0.05 || f.Id == SelectedId)
-                    DrawString(_font, p + new Vector2(12, -8), known ? s.Name : "unknown ship", HorizontalAlignment.Left, -1, 12, color);
+                    DrawString(_font, p + new Vector2(12, -8), known ? s.Name : "unknown ship", HorizontalAlignment.Left, -1, nameSize, color);
             }
         }
         else
@@ -672,15 +674,17 @@ public partial class MapView : Node2D
                 DrawString(_font, at + new Vector2(-4, 26), $"+{ships.Count - count}", HorizontalAlignment.Left, -1, 11, color);
         }
         if (Quiet) return;
+        if (FleetTags.Of(f.Id) is Color tagged)
+            FleetTags.Draw(this, at + new Vector2(-16, apart ? 18 : -12), onlyThere ? 7 : 10, new Color(tagged, onlyThere ? 0.6f : 1), f.Side == Side.Player);
         if (apart && SpeedTag(f) is { Length: > 0 } tag)
-            DrawString(_font, at + new Vector2(12, 22), $"{f.Name}{tag}", HorizontalAlignment.Left, -1, 12, color);
+            DrawString(_font, at + new Vector2(12, 22), $"{f.Name}{tag}", HorizontalAlignment.Left, -1, nameSize, color);
         if (!apart)
         {
             // Zoomed out: the fleet is one icon with a count.
             var label = (ships.Count > 1 ? $"{f.Name} ({ships.Count} ships)" : $"{f.Name}: {(known ? ships.FirstOrDefault()?.Name : "1 ship")}") + SpeedTag(f)
                         + (f.Side != Side.Player ? AgeTag(f) : "");
             if (f.Id == SelectedId || f.Id == HoverId || Camera.Scale > 0.01)
-                DrawString(_font, at + new Vector2(12, -8), label, HorizontalAlignment.Left, -1, 12, color);
+                DrawString(_font, at + new Vector2(12, -8), label, HorizontalAlignment.Left, -1, nameSize, color);
         }
         if (f.Side == Side.Player) DrawHeat(f, ships, at);
         // A stuck or refused order shows under the name, so it is seen without opening the fleet.
@@ -983,7 +987,7 @@ public partial class MapView : Node2D
                 DrawLine(at + new Vector2(-4, 4), at + new Vector2(4, -4), faint, 1);
                 if (s.FleetId == SelectedId || s.FleetId == HoverId)
                 {
-                    DrawString(_font, at + new Vector2(10, -6), $"{s.Name} ({s.Ships} ships): last seen {Format.Hours(Math.Max(0, DrawHour - s.Hour))} ago", HorizontalAlignment.Left, -1, 12, new Color(tint, 0.6f));
+                    DrawString(_font, at + new Vector2(10, -6), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): last seen {Format.Hours(Math.Max(0, DrawHour - s.Hour))} ago", HorizontalAlignment.Left, -1, 12, new Color(tint, 0.6f));
                     DrawArc(at, 12, 0, Mathf.Tau, 32, tint, 1.5f, true);
                 }
                 continue;
@@ -1003,10 +1007,10 @@ public partial class MapView : Node2D
             if (moving)
             {
                 DrawDiamond(guess, 7, new Color(tint, 0.75f), false);
-                DrawString(_font, guess + new Vector2(12, -8), $"{s.Name} ({s.Ships} ships): predicted, last seen {ago} ago", HorizontalAlignment.Left, -1, 12, new Color(tint, 0.75f));
+                DrawString(_font, guess + new Vector2(12, -8), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): predicted, last seen {ago} ago", HorizontalAlignment.Left, -1, 12, new Color(tint, 0.75f));
             }
             else if (s.FleetId == SelectedId || s.FleetId == HoverId || Camera.Scale > 0.01)
-                DrawString(_font, at + new Vector2(12, -8), $"{s.Name} ({s.Ships} ships): last seen {ago} ago", HorizontalAlignment.Left, -1, 12, color);
+                DrawString(_font, at + new Vector2(12, -8), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): last seen {ago} ago", HorizontalAlignment.Left, -1, 12, color);
             if (s.FleetId == SelectedId) DrawArc(moving ? guess : at, 15, 0, Mathf.Tau, 32, tint, 1.5f, true);
         }
     }

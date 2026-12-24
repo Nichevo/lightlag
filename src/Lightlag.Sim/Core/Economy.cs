@@ -232,6 +232,9 @@ public sealed class WorkOrder
     /// <summary>Why it can't start yet (Industry or materials short), for the queue; null once started or nothing stops it.</summary>
     public string? Waiting { get; set; }
 
+    /// <summary>Ship orders: Waiting is only its turn (a busy berth, or ships in for repair), not something that needs the player.</summary>
+    public bool InLine { get; set; }
+
     /// <summary>Placed by an Auto manager rather than by hand (hand orders stay pinned: Auto never moves or cancels them).</summary>
     public bool ByAuto { get; set; }
 
@@ -642,7 +645,7 @@ public static class Economy
         foreach (var o in queue.Where(o => o.Paid))
         {
             busy.Add((o.YardBodyId!.Value, o.Berth!));
-            if (stopped != null) { o.Waiting = stopped; continue; }
+            if (stopped != null) { o.Waiting = stopped; o.InLine = false; continue; }
             if (berths.Find(b => b.Body.Id == o.YardBodyId && b.Key == o.Berth) is not Berth berth) { o.Waiting = "its berth is out while the station is refitted"; continue; }
             Work(sim, side, berth, o);
         }
@@ -650,6 +653,7 @@ public static class Economy
         var paused = Budget.On(w) ? Budget.Of(w, side).Paused : null;
         foreach (var o in queue.Where(o => !o.Paid && w.Orders.Contains(o)))
         {
+            o.InLine = false;
             if (paused != null && paused.Contains("order:" + o.Id)) continue;
             if (stopped != null) { o.Waiting = stopped; continue; }
             var choices = Yards.Choices(w, side, o, free);
@@ -662,8 +666,9 @@ public static class Economy
                 else
                 {
                     if (!o.YardPinned) o.YardBodyId = anywhere[0].Body.Id;
-                    // Every berth that takes it is busy: say so, not an old reason from before the hull ahead started.
-                    o.Waiting = $"waits for a free berth at {anywhere[0].Body.Name}";
+                    // Every berth that takes it is busy: it is in line (YardPlan.Line says after what, and until when).
+                    o.Waiting = $"in line at {anywhere[0].Body.Name}";
+                    o.InLine = true;
                 }
                 continue;
             }
@@ -693,6 +698,15 @@ public static class Economy
             return order.Paid;
         }
         order.Blockaded = false;
+        // The ground slip shares the yard's hands with the ships in for repair (see Repairs).
+        var pace = berth.Orbit ? 1 : Repairs.BuildPace(w, side, yard);
+        if (pace <= 0)
+        {
+            order.Waiting = $"ships in for repair fill every bay at {yard.Name}";
+            order.InLine = true;
+            return order.Paid;
+        }
+        order.InLine = false;
         var state = Of(w, side);
         // Grown ships (the Hive): a starving brood yard grows nothing, and a new ship takes biomass (food) from the store.
         var biomass = order.Paid ? 0 : Races.BiomassFor(w, side, CostOf(order));
@@ -735,7 +749,7 @@ public static class Economy
             sim.Log.Info("economy", $"{side} starts {NameOf(order)}", new { side = side.ToString(), order.Id, order.Key, cost, materials = mats });
         }
         order.Waiting = null;
-        order.HoursLeft -= GameTime.HoursPerTick * berth.Rate;
+        order.HoursLeft -= GameTime.HoursPerTick * berth.Rate * pace;
         if (order.HoursLeft > 1e-9) return true;
         w.Orders.Remove(order);
         Launch(sim, side, order.Key, order.JoinFleetId, order, yard);

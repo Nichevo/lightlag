@@ -27,14 +27,24 @@ public static class YardViews
         return $"{head}: {Economy.NameOf(o)}, {state}";
     }
 
-    /// <summary>One line for a yard planet in the Shipyard drop-down: its berths and the Shipyard's armour.</summary>
-    public static string PlanetLine(World w, Body b)
+    /// <summary>A yard planet's state in the Shipyard drop-down: the Shipyard's armour, an attack, or that it has no berth in orbit.</summary>
+    public static string StateLine(World w, Body b)
     {
-        var berths = Yards.At(w, Me, b).ToList();
-        var bits = berths.Select(x => Yards.On(w, Me, x) is WorkOrder o ? $"{Yards.BerthName(x.Key)}: {Economy.NameOf(o)} {Format.Hours(o.HoursLeft)}" : $"{Yards.BerthName(x.Key)} {x.MaxM:0} m free");
-        var armour = b.Shipyard ? $" · armour {b.ShipyardArmour / GameData.Economy.Shipyard.Armour * 100:0} %" : "";
-        var attack = b.LastBombardedHour is double h && w.Hour - h <= 24 ? " · UNDER ATTACK" : Economy.Blockaded(w, b) ? " · BLOCKADED" : "";
-        return string.Join(" · ", bits) + armour + attack;
+        var bits = new List<string>();
+        if (b.LastBombardedHour is double h && w.Hour - h <= 24) bits.Add("UNDER ATTACK");
+        else if (Economy.Blockaded(w, b)) bits.Add("BLOCKADED");
+        if (b.Shipyard) bits.Add($"armour {b.ShipyardArmour / GameData.Economy.Shipyard.Armour:P0}");
+        if (!Yards.At(w, Me, b).Any(x => x.Orbit)) bits.Add("no slipway in orbit (a station can have one)");
+        return string.Join(" · ", bits);
+    }
+
+    /// <summary>A yard's repair bays in one line: "Repair bays: 2, one ship in, 1 waiting · Repairs first".</summary>
+    public static string RepairLine(World w, Body b)
+    {
+        var line = Repairs.Waiting(w, Me, b);
+        var inBay = line.Count(s => Repairs.InBay(s, b.Id));
+        return $"Repairs · {Wording.Count(Repairs.Bays(w, b, Me), "bay")}: " + (line.Count == 0 ? "no ship in for repair" : $"{Wording.Count(inBay, "ship")} in{(line.Count > inBay ? $", {line.Count - inBay} waiting" : "")}")
+               + $" · {Repairs.PriorityName(Repairs.Priority(w, Me, b.Id)).ToLowerInvariant()} (Shipyard, V, changes it)";
     }
 
     /// <summary>A picker of the yards a ship of this class can be built at: Auto first (null), then each planet with a berth that takes it.</summary>
@@ -79,7 +89,7 @@ public static class YardPanel
     /// <summary>What the box shows that needs a rebuild when it changes (live text updates on its own).</summary>
     public static string Shape(World w, Body b) =>
         $"{b.Owner}|{b.Shipyard}|{b.YardUpgradeHoursLeft != null}|{Yards.Home(w, Me)?.Id}|{string.Join(",", Yards.At(w, Me, b).Select(x => x.Key))}"
-        + $"|{Colonies.Built(b).Count(p => p.Kind == Colonies.DryDock)}|{Economy.Of(w, Me).Researched.Count}|{w.Winner}";
+        + $"|{Colonies.Built(b).Count(p => p.Kind == Colonies.DryDock)}|{Colonies.RepairsHere(w, b, Me)}|{Economy.Of(w, Me).Researched.Count}|{w.Winner}";
 
     public static Control Build(World w, Body b, Func<Func<World, string>, int, Color?, Label> live, Action<GameCommand, string> issue, GameScreen screen)
     {
@@ -107,6 +117,8 @@ public static class YardPanel
             var key = x.Key;
             col.AddChild(live(w2 => Yards.At(w2, Me, w2.FindBody(b.Id)!).FirstOrDefault(y => y.Key == key) is Berth y ? YardViews.BerthLine(w2, y) : "", 13, null));
         }
+        if (Colonies.RepairsHere(w, b, Me))
+            col.AddChild(live(w2 => w2.FindBody(b.Id) is Body x && Colonies.RepairsHere(w2, x, Me) ? YardViews.RepairLine(w2, x) : "", 13, null));
         if (berths.Count > 0)
         {
             col.AddChild(live(w2 => Yards.Stopped(w2, Me) is string why ? "STOPPED: " + why

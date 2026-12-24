@@ -75,6 +75,8 @@ public static class Autonomy
             sim.Log.Info("fleet", "Off its call for help: new orders", new { fleetId = f.Id, callId = f.AnsweringCallId });
             HelpCalls.Dropped(f);
         }
+        if (f.BackToBodyId != null && command is PlanFlightCommand or StopFleetCommand or SetHoldCommand or GatherFleetsCommand or SendAheadCommand or SetMissionCommand or SetZoneFleetCommand or HuntCommand)
+            Posts.Forget(f);
         // A forward guard sent somewhere by hand is no longer just going to its post (it goes back there once free).
         if (f.GuardPosting && command is PlanFlightCommand or StopFleetCommand or SetHoldCommand or GatherFleetsCommand or SendAheadCommand or HuntCommand) f.GuardPosting = false;
         if ((f.Mission != Mission.None || f.ZoneId != null) && command is PlanFlightCommand or StopFleetCommand or SetHoldCommand or GatherFleetsCommand or SendAheadCommand)
@@ -128,7 +130,7 @@ public static class Autonomy
             if (f.Autonomy == AutonomyLevel.Sensible && hours > 2 * delay + 1) continue;
             if (Combat.GoingHome(w, f)) return false;
             if (!Combat.Retreat(sim, f, $"runs from {s.Name} and heads home")) return true;
-            Report(sim, f, $"{f.Name} saw {s.Name} ({s.Ships} ships) coming"
+            Report(sim, f, $"{f.Name} saw {s.Name} ({Wording.Count(s.Ships, "ship")}) coming"
                 + (hours > 0 ? $", about {hours:0} h out" : " close by") + $"; outgunned about {PowerOf(s) / Math.Max(1e-9, own):0.#} to 1 and out of touch with command, "
                 + $"it is heading home ({f.Autonomy} standing orders: set Strict to stop this).");
             return true;
@@ -145,7 +147,7 @@ public static class Autonomy
         Do(sim, new PlanFlightCommand(f.Id, request));
         if (f.Flight == null) return false;
         if (f.Stance != Stance.Engage) Do(sim, new SetStanceCommand(f.Id, Stance.Engage, f.RetreatWhenDamaged));
-        Report(sim, f, $"{f.Name} saw {prey.Name} ({prey.Ships} ships) nearby and outguns it; it is going after it.");
+        Report(sim, f, $"{f.Name} saw {prey.Name} ({Wording.Count(prey.Ships, "ship")}) nearby and outguns it; it is going after it.");
         return true;
     }
 

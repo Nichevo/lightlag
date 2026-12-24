@@ -384,7 +384,7 @@ public class ReviewColonyTests
         to.PopK = 5;
         to.FoodStock = Math.Max(0, ShortRuns.NetUse(to, Colonies.Food)) * days;
         Assert.True(to.FoodStock > 0);
-        Home(sim).FoodStock = 5000;
+        foreach (var b in sim.World.Bodies.Where(b => b.Owner == Side.Player && b.Id != to.Id)) b.FoodStock = 5000; // the only hungry one
         return to;
     }
 

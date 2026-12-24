@@ -8,7 +8,8 @@ namespace Lightlag.Sim.Core;
 /// (railguns spread their harm, missiles hit crew and defences, aiming for engines hits engines). A bar
 /// at zero knocks out its parts (any number of them). Hull at zero cripples the ship: it can't fire,
 /// limps at a quarter speed and leaves the fight; more hits destroy it and leave a wreck to salvage.
-/// Damage control mends the bars part way in space; a yard or dry dock mends everything, for materials.
+/// Light damage the crew mend in space by themselves. Heavy damage (hull under MinorHull, crippled, or a part
+/// knocked out) needs a repair bay at a yard, for materials (see Repairs).
 /// </summary>
 public static class Wounds
 {
@@ -57,6 +58,18 @@ public static class Wounds
 
     /// <summary>Worst of the five bars (for the fleet panel and pull-back rules).</summary>
     public static double Worst(World w, Ship s) => Bars.Min(b => Share(w, s, b));
+
+    /// <summary>Damage was done: if it is heavy, only a yard can put it right from now on.</summary>
+    public static void Mark(World w, Ship s)
+    {
+        if (s.Crippled || s.Knocked.Count > 0 || Share(w, s, Bar.Hull) < D.MinorHull - 1e-9) s.NeedsYard = true;
+    }
+
+    /// <summary>Mended back to light damage (at a yard, or by a hull that grows): the crew can do the rest.</summary>
+    private static void Unmark(World w, Ship s)
+    {
+        if (s.NeedsYard && !s.Crippled && s.Knocked.Count == 0 && Share(w, s, Bar.Hull) >= D.MinorHull - 1e-9) s.NeedsYard = false;
+    }
 
     /// <summary>Which bar takes a hit's share: by weapon and firing rule.</summary>
     private static Bar PickBar(Simulation sim, bool missile, bool engines)
@@ -118,6 +131,7 @@ public static class Wounds
             var parts = PartsOf(target, Bar.Weapons).Concat(PartsOf(target, Bar.Defence)).Append(Module.Engines).Where(m => !target.Knocked.Contains(m)).ToList();
             if (parts.Count > 0) Knock(sim, lost, target, engines ? Module.Engines : parts[sim.Rng.Range(0, parts.Count)]);
         }
+        Mark(w, target);
         if (target.Armour > 0) return;
         var over = -target.Armour;
         target.Armour = 0;
@@ -254,7 +268,7 @@ public static class Wounds
     }
 
     /// <summary>
-    /// At a yard or dry dock: hull and bars mend at the repair pace and knocked-out parts are fixed. Mending
+    /// In a repair bay (see Repairs): hull and bars mend at the repair pace and knocked-out parts are fixed. Mending
     /// costs materials from the yard's store (alloys for hull, electronics for the other bars, a share of
     /// the class's build materials per full mend); without them it goes at a quarter of the pace.
     /// </summary>
@@ -285,26 +299,51 @@ public static class Wounds
         if (w.Loop && Crews.Learns(w, s)) Crews.Replaced(s, crewBefore, s.Crew);
         if (s.Crippled && s.Armour >= max * 0.25) { s.Crippled = false; s.CrippleLeft = 0; }
         if (s.Armour >= max * 0.5) s.Knocked.RemoveAll(m => Bars.Skip(1).All(b => !PartsOf(s, b).Contains(m) || Share(w, s, b) >= 0.5));
+        Unmark(w, s);
     }
 
     /// <summary>A supply ship (fuel, food or mixed cargo) that isn't crippled itself: it serves as a repair tender for the fleet.</summary>
     public static bool HasTender(World w, Fleet f) => w.ShipsOf(f).Any(s => SupplyLines.IsSupplyShip(s) && !s.Crippled);
 
-    /// <summary>A tender's crew patch the hull, up to MendBarsTo of full armour; a crippled ship back over a quarter can move again.</summary>
+    /// <summary>Hull mended a day in space by research (damage control out of battle, repair drones, self-mending armour), as a share of full.</summary>
+    public static double ResearchMend(World w, Side side, bool inBattle = false)
+    {
+        double Of(string id) => Tech.Has(w, side, id) ? GameData.Research(id).Factor : 0;
+        return Of("repair-drones") + Of("self-mending-armour") + (inBattle ? 0 : Of("damage-control"));
+    }
+
+    /// <summary>Hull mended in space: light damage up to full; a ship that needs a yard only up to MinorHull.</summary>
+    public static void MendHull(World w, Ship s, double perDay)
+    {
+        var max = Tech.MaxArmour(w, s);
+        var to = s.NeedsYard ? max * D.MinorHull : max;
+        if (perDay > 0 && !s.Crippled && s.Armour > 0 && s.Armour < to) s.Armour = Math.Min(to, s.Armour + max * perDay / 24);
+    }
+
+    /// <summary>A grown hull (the Hive's) heals by itself, however badly it was hurt, unless it is crippled.</summary>
+    public static void GrowHull(World w, Ship s, double perDay)
+    {
+        var max = Tech.MaxArmour(w, s);
+        if (perDay <= 0 || s.Crippled || s.Armour <= 0 || s.Armour >= max) return;
+        s.Armour = Math.Min(max, s.Armour + max * perDay / 24);
+        Unmark(w, s);
+    }
+
+    /// <summary>A tender's crew patch a bad hull, up to TenderHullTo of full armour: enough to get a crippled ship moving again.</summary>
     public static void TenderPatch(World w, Ship s, double perDay)
     {
         var max = Tech.MaxArmour(w, s);
-        if (s.Armour <= 0 && !s.Crippled || s.Armour >= max * D.MendBarsTo) return;
-        s.Armour = Math.Min(max * D.MendBarsTo, s.Armour + max * perDay / 24);
+        if (s.Armour <= 0 && !s.Crippled || s.Armour >= max * D.TenderHullTo) return;
+        s.Armour = Math.Min(max * D.TenderHullTo, s.Armour + max * perDay / 24);
         if (s.Crippled && s.Armour >= max * 0.25) { s.Crippled = false; s.CrippleLeft = 0; }
     }
 
-    /// <summary>Damage control in space: bars mend up to MendBarsTo, and parts whose bar is back over a third start again.</summary>
+    /// <summary>The crew mend the other bars in space: up to full, or up to MendBarsTo on a ship that needs a yard. Knocked-out parts stay out.</summary>
     public static void FieldMend(World w, Ship s, double rate)
     {
         if (s.Crippled) return;
+        var to = s.NeedsYard ? D.MendBarsTo : 1;
         foreach (var b in Bars.Skip(1))
-            if (Share(w, s, b) < D.MendBarsTo) Set(s, b, Math.Min(D.MendBarsTo, Share(w, s, b) + rate / 24));
-        s.Knocked.RemoveAll(m => Bars.Skip(1).Any(b => PartsOf(s, b).Contains(m) && Share(w, s, b) >= 0.34));
+            if (Share(w, s, b) < to) Set(s, b, Math.Min(to, Share(w, s, b) + rate / 24));
     }
 }

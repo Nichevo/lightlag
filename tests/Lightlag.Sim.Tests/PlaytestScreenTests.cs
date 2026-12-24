@@ -109,7 +109,7 @@ public class PlaytestScreenTests
         var most = 0;
         var fired = false;
         var end = w.Tick + 48;
-        while (w.Tick < end && (w.Battles.Count == 0 || w.ActiveBattle != null))
+        while (w.Tick < end && (w.Battles.Count == 0 || w.OpenBattles.Any()))
         {
             sim.Step();
             var counts = w.Missiles.Where(m => m.Side == Side.Player).GroupBy(m => m.TargetShipId).Select(g => g.Count()).ToList();

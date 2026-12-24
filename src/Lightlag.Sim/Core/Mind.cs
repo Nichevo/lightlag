@@ -621,7 +621,7 @@ public static class Mind
             "largest" => FireAt.Largest,
             "engines" => FireAt.Engines,
             "flagship" => FireAt.Flagship,
-            "roll" => f != null && _w.ActiveBattle is Battle b && f.FightPower > 0
+            "roll" => f != null && _w.BattleOf(f) is Battle b && f.FightPower > 0
                 ? new[] { FireAt.Nearest, FireAt.Largest, FireAt.Weakest, FireAt.Split, FireAt.Engines }[(int)((ulong)(b.Id * 7 + f.Id) % 5)]
                 : f?.FireAt ?? FireAt.Nearest,
             _ => FireAt.Split,
@@ -1285,7 +1285,7 @@ public static class Mind
                 if (!Fly(f, request)) continue;
                 Assign(f, JobKind.Strafe, b.Id, b.Position, $"fast pass through {b.Name}'s orbit, firing at the besiegers");
                 Orders(f, Core.Stance.Hold);
-                Note($"{f.Name} ({f.ShipIds.Count} ships): Strafe {b.Name}: fast pass at the besiegers");
+                Note($"{f.Name} ({Wording.Count(f.ShipIds.Count, "ship")}): Strafe {b.Name}: fast pass at the besiegers");
             }
             return true;
         }
@@ -1568,7 +1568,7 @@ public static class Mind
                     Chase: Approach(group, s.FleetId));
                 if (!Fly(group, request) && !Fly(group, request with { Chase = ChaseMode.None, SpeedFraction = 0.8 }))
                 { GoHome(group, "could not reach the enemy fleet"); continue; }
-                Assign(group, JobKind.Hunt, null, at, $"{s.Name} ({s.Ships} ships) seen near our planets", s.FleetId);
+                Assign(group, JobKind.Hunt, null, at, $"{s.Name} ({Wording.Count(s.Ships, "ship")}) seen near our planets", s.FleetId);
                 Orders(group, Core.Stance.Engage);
             }
         }
@@ -1622,7 +1622,7 @@ public static class Mind
             Assign(group, JobKind.Ambush, null, mid, $"lie in wait on the {a.Name}–{b.Name} supply lane");
             if (_m.JobOf(group.Id) is FleetJob job) job.LaneId = lane.Id;
             Orders(group, Core.Stance.Engage);
-            Note($"{group.Name} ({group.ShipIds.Count} ships) lies in wait on the {a.Name}–{b.Name} supply lane");
+            Note($"{group.Name} ({Wording.Count(group.ShipIds.Count, "ship")}) lies in wait on the {a.Name}–{b.Name} supply lane");
         }
 
         /// <summary>A prize job is over when the prize is gone or settled, or the relay is ours.</summary>
@@ -1664,7 +1664,7 @@ public static class Mind
                 if (_m.JobOf(group.Id) is FleetJob added) added.PrizeId = p.Id;
                 Orders(group, Core.Stance.Engage);
                 SetGoal("Prize", $"the {p.Name.ToLowerInvariant()}");
-                Note($"{group.Name} ({group.ShipIds.Count} ships) goes for the {p.Name.ToLowerInvariant()}");
+                Note($"{group.Name} ({Wording.Count(group.ShipIds.Count, "ship")}) goes for the {p.Name.ToLowerInvariant()}");
             }
         }
 
@@ -1866,7 +1866,8 @@ public static class Mind
             // Colonies that grow less food than they eat live on food shipped in: a freighter for them comes first
             // (balance runs showed colonies starving once the only freighter was lost).
             var fed = FedColonies();
-            if (fed > 0 && freighters < 1 + fed / 3 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
+            var forFood = Math.Max(1 + fed / 3, Math.Min(1 + fed, Feeding.FreightersNeeded(_w, _side)));
+            if (fed > 0 && freighters < forFood && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
             if (!Easy && tankers == 0 && warships >= 4 && Economy.CanQueue(_w, _side, OrderKind.Ship, "tanker") == null) return "tanker";
             if (!Easy && colonies >= 2 && freighters < 1 + colonies / 2 + _p.ExtraFreighters && warships >= 4 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
             // Under decapitation a second destroyer comes early: without one the flagship can never leave home.
@@ -1881,9 +1882,12 @@ public static class Mind
         private void Spend()
         {
             var orders = _w.Orders.Where(o => o.Side == _side).ToList();
-            // Colonies living on shipped food and not one freighter left: one goes to the front of the queue.
+            // Colonies living on shipped food, and not one freighter left or too few while one is running out: one goes to the front of the queue.
             var hauler = SupplyLines.HaulerClass(_w, _side) is var h && h == "bulk-freighter" ? "freighter" : h;
-            if (FedColonies() > 0 && !_w.Ships.Any(s => s.Side == _side && SupplyLines.IsFreighter(s))
+            var fed = FedColonies();
+            var freighters = _w.Ships.Count(s => s.Side == _side && SupplyLines.IsFreighter(s));
+            var tooFew = freighters == 0 || ShortRuns.FoodWaits(_w, _side) > 0 && freighters < Math.Min(1 + fed, Feeding.FreightersNeeded(_w, _side));
+            if (fed > 0 && tooFew
                 && !orders.Any(o => o.Kind == OrderKind.Ship && o.Key is "freighter" or "bulk-freighter" or "sail-freighter")
                 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null)
             {
@@ -2448,7 +2452,7 @@ public static class Mind
             }
             Assign(f, kind, target.Id, target.Position, why);
             Orders(f, stance);
-            Note($"{f.Name} ({f.ShipIds.Count} ships): {kind} {target.Name}: {why}");
+            Note($"{f.Name} ({Wording.Count(f.ShipIds.Count, "ship")}): {kind} {target.Name}: {why}");
         }
 
         /// <summary>An enemy fleet in sight whose track is closing on this fleet, if any (the nearest).</summary>

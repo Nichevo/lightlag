@@ -141,22 +141,28 @@ public partial class BattleScreen : Control
     /// <summary>The top of the cards and timeline panel (for the news line above it).</summary>
     public float BottomTop => _bottomPanel.Position.Y;
 
+    /// <summary>Where the header, and a folded siege line under it, end.</summary>
+    public float HeadBottom => _siege.Visible && _siege.Size.Y * _siege.Scale.Y < 80 ? _siege.Position.Y + _siege.Size.Y * _siege.Scale.Y : _headPanel.Position.Y + _headPanel.Size.Y;
+
     public void Refresh(Simulation sim)
     {
         var w = sim.World;
-        var fleets = _screen.BattleOurFleets();
+        var (fleets, there, enemyIds, enemiesThere) = _screen.BattleSides();
+        FleetTags.Give(fleets.Concat(there).Select(f => f.Id), enemyIds.Concat(enemiesThere));
+        _screen.SetOnlyThere(there.Select(f => f.Id).Concat(enemiesThere));
         var all = _screen.BattleAll && fleets.Count > 1;
         var lead = _screen.EngagementNow?.Mine is Fleet m && fleets.Contains(m) ? m
             : _screen.SelectedFleet is Fleet sel && fleets.Contains(sel) ? sel : fleets.FirstOrDefault();
         var tabFleets = all ? fleets : lead != null ? new List<Fleet> { lead } : new List<Fleet>();
-        var enemyIds = _screen.BattleEnemyIds();
-        RefreshInfos(fleets);
+        RefreshInfos(fleets.Concat(there).ToList());
 
-        RefreshHeader(w, lead, tabFleets);
+        RefreshHeader(w, lead, fleets, there, enemyIds, enemiesThere);
         RefreshTabs(fleets, all ? null : lead?.Id);
         _context = tabFleets.Count == 0 ? null : new CardContext { Screen = _screen, Sim = sim, Fleets = tabFleets, Infos = _infos };
         RefreshCards();
         _timeline.Rows = fleets.Where(f => _infos.ContainsKey(f.Id)).Select(f => _infos[f.Id]).ToList();
+        _timeline.Also = there.Where(f => _infos.ContainsKey(f.Id)).Select(f => _infos[f.Id]).ToList();
+        _timeline.AlsoFleets = there.Count;
         _screen.SetBattleRows(_timeline.Rows);
         _timeline.Lit = all ? null : lead?.Id;
         _timeline.PauseAt = _screen.PauseAtHour;
@@ -168,8 +174,8 @@ public partial class BattleScreen : Control
         _timeline.Visible = !folded;
         _timelineTitle.Text = folded ? FoldedSummary() : _timeline.Title;
         _timelineTitle.AddThemeColorOverride("font_color", _timeline.Rows.All(r => r.InSight) ? Ui.Dim : Ui.Warn);
-        _ours.Refresh(w, fleets, all ? null : lead?.Id);
-        _enemy.Refresh(w, fleets, enemyIds);
+        _ours.Refresh(w, fleets, there, all ? null : lead?.Id);
+        _enemy.Refresh(w, fleets, enemyIds, enemiesThere);
         RefreshLegend();
         Layout();
         RefreshSiege(w);
@@ -232,8 +238,9 @@ public partial class BattleScreen : Control
         else _infos.Remove(next.Id);
     }
 
-    private void RefreshHeader(World w, Fleet? lead, List<Fleet> tabFleets)
+    private void RefreshHeader(World w, Fleet? lead, List<Fleet> fleets, List<Fleet> there, List<int> enemyIds, List<int> enemiesThere)
     {
+        string Theirs(IEnumerable<int> ids) => string.Join(", ", ids.Select(id => Sensors.Find(w, Side.Player, id, seat: true)?.Name).OfType<string>());
         var e = lead != null && _infos.TryGetValue(lead.Id, out var info) ? info : null;
         if (e != null)
         {
@@ -241,7 +248,9 @@ public partial class BattleScreen : Control
             var how = e.Closing > 1e-3 ? $"closing at {Format.Speed(e.Closing)}" : e.Closing < -1e-3 ? $"pulling apart at {Format.Speed(-e.Closing)}" : "holding distance";
             var pass = e.ClosestInHours < 1e-3 ? "as close as they will get" : $"closest pass in {SimEngagement.Duration(e.ClosestInHours)} at {Format.Distance(e.ClosestGap)}";
             var which = _screen.Engagements.Count > 1 ? $"   (engagement {Math.Max(1, _screen.Engagements.FindIndex(p => p.Mine == e.Mine.Id && p.Enemy == e.EnemyId) + 1)} of {_screen.Engagements.Count}: Tab for the next)" : "";
-            _header.Text = $"BATTLE: {e.Mine.Name} and {e.EnemyName} ({e.EnemyShips} ship{(e.EnemyShips == 1 ? "" : "s")}, {seen})\n{Format.Distance(e.Gap)} apart, {how}; {pass}, if neither changes course.{which}";
+            var others = there.Select(f => f.Name).Concat(enemiesThere.Count > 0 ? new[] { Theirs(enemiesThere) } : Array.Empty<string>()).ToList();
+            _header.Text = $"BATTLE: {string.Join(", ", fleets.Select(f => f.Name))} v {Theirs(enemyIds)}{(others.Count > 0 ? $"  ·  also here: {string.Join(", ", others)}" : "")}\n"
+                           + $"{e.Mine.Name} and {e.EnemyName} ({e.EnemyShips} ship{(e.EnemyShips == 1 ? "" : "s")}, {seen}): {Format.Distance(e.Gap)} apart, {how}; {pass}, if neither changes course.{which}";
         }
         else _header.Text = lead == null ? "BATTLE VIEW: select one of your fleets" : $"BATTLE VIEW: {lead.Name} · no enemy fleet in sight or on record";
 
@@ -259,7 +268,7 @@ public partial class BattleScreen : Control
 
         _lag.Text = lead != null && e != null ? LagLine(w, lead, e) : "";
         _lag.Visible = _lag.Text != "";
-        _transit.Text = Transit(w, tabFleets);
+        _transit.Text = Transit(w, fleets.Concat(there).ToList());
         _transit.Visible = _transit.Text != "";
         _fight.Text = FightLine(w, lead);
     }
@@ -301,7 +310,7 @@ public partial class BattleScreen : Control
     private string FightLine(World w, Fleet? lead)
     {
         var parts = new List<string>();
-        if (w.ActiveBattle is Battle battle)
+        if (lead != null && w.BattleOf(lead) is Battle battle)
         {
             string Side_(BattleSide s) => $"{s.ShipsLost.Count} lost, {s.Crippled.Count} crippled, {s.DamageDealt:0} damage dealt";
             parts.Add($"Score: you {Side_(battle.For(Side.Player))} · them {Side_(battle.Foes(Side.Player))}");
@@ -334,12 +343,13 @@ public partial class BattleScreen : Control
         for (var i = 0; i < fleets.Count; i++)
         {
             var id = fleets[i].Id;
+            _tabs.AddChild(new FleetTag(id, ours: true));
             var b = CardBuilder.Small($"{i + 1} {fleets[i].Name}", $"Orders for {fleets[i].Name} only (Ctrl+{i + 1})", () => _screen.ChooseBattleTab(id));
             b.AddThemeFontSizeOverride("font_size", 12);
             b.Modulate = lit == id ? Ui.Player : new Color(1, 1, 1, 0.75f);
             _tabs.AddChild(b);
         }
-        var allB = CardBuilder.Small("All fleets", "Orders go to every fleet of yours here; a setting that differs between them says \"mixed\" (Ctrl+0)", () => _screen.ChooseBattleTab(null));
+        var allB = CardBuilder.Small("All fleets", "Orders go to every fleet of yours in the fight; a setting that differs between them says \"mixed\" (Ctrl+0)", () => _screen.ChooseBattleTab(null));
         allB.AddThemeFontSizeOverride("font_size", 12);
         allB.Modulate = lit == null ? Ui.Player : new Color(1, 1, 1, 0.75f);
         _tabs.AddChild(allB);
@@ -425,7 +435,7 @@ public partial class BattleScreen : Control
 
     private void RefreshSiege(World w)
     {
-        var fleets = _screen.BattleFleets();
+        var fleets = _screen.ViewedFleets();
         if (SiegePanel.Siege(w, fleets, _screen.SelectedFleet) is var (body, mine))
         {
             _siege.Visible = true;

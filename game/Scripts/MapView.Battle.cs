@@ -16,6 +16,9 @@ public partial class MapView
     /// <summary>The battle view's fleets and their engagements (empty: just the open engagement).</summary>
     public List<EngagementInfo> BattleRows { get; set; } = new();
 
+    /// <summary>Fleets in the battle on screen but not in the fight: drawn dimmer, with smaller names.</summary>
+    public HashSet<int> OnlyThere { get; } = new();
+
     /// <summary>A path to draw while an approach choice is hovered.</summary>
     public (int FleetId, Flight Flight)? BattlePreview { get; set; }
 

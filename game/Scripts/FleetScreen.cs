@@ -450,10 +450,10 @@ public partial class FleetScreen : PanelContainer
         if (Sim(w)) row.AddChild(Ui.SmallButton("Send for refit", () => _screen.IssueNow(new SendForRefitCommand(Side.Player, id), "refit"),
             "Fly to the shipyard for repairs and the current design"));
         col.AddChild(row);
-        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? $"{g.ShipIds.Count} ships · strength {Stats.Power(w2, g):0} · {Condition(w2, g)}" : "", 14, Ui.Dim));
+        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? $"{Wording.Count(g.ShipIds.Count, "ship")} · strength {Stats.Power(w2, g):0} · {Condition(w2, g)}" : "", 14, Ui.Dim));
         if (f.Locked)
         {
-            var lockNote = Ui.Label($"Locked: keeps these {f.ShipIds.Count} ships. New ships, gathers and other fleets' joins can't change it. You can still move ships in or out on this screen.", 12, Warn);
+            var lockNote = Ui.Label($"Locked: keeps these {Wording.Count(f.ShipIds.Count, "ship")}. New ships, gathers and other fleets' joins can't change it. You can still move ships in or out on this screen.", 12, Warn);
             lockNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             lockNote.CustomMinimumSize = new Vector2(200, 0);
             col.AddChild(lockNote);
