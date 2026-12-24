@@ -62,7 +62,7 @@ public static class Wounds
     /// <summary>Damage was done: if it is heavy, only a yard can put it right from now on.</summary>
     public static void Mark(World w, Ship s)
     {
-        if (s.Crippled || s.Knocked.Count > 0 || Share(w, s, Bar.Hull) < D.MinorHull) s.NeedsYard = true;
+        if (s.Crippled || s.Knocked.Count > 0 || Share(w, s, Bar.Hull) < D.MinorHull - 1e-9) s.NeedsYard = true;
     }
 
     /// <summary>Mended back to light damage (at a yard, or by a hull that grows): the crew can do the rest.</summary>

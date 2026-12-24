@@ -109,7 +109,8 @@ public static class Works
             var side = f.Side;
             var battle = Heat.InBattle(w, f);
             var rate = Wounds.ResearchMend(w, side, battle);
-            var bars = rate + (battle ? 0 : Wounds.D.CrewMendPerDay);
+            // A crew made sick by radiation is in no state to mend itself or its ship.
+            var bars = rate + (battle || Hazards.On(w) && Hazards.RadiationAt(w, f.Position) > 0 ? 0 : Wounds.D.CrewMendPerDay);
             // A supply ship in the fleet is a repair tender out of battle: the bars mend faster, and a crippled hull is
             // patched up enough to get it moving again.
             var tender = !battle && Wounds.HasTender(w, f);
@@ -118,7 +119,7 @@ public static class Works
             var grow = Races.Of(w, side).HullHealPerDay;
             foreach (var s in w.ShipsOf(f))
             {
-                if (s.Crippled || s.Knocked.Count > 0) Wounds.Mark(w, s); // ships from older saves
+                Wounds.Mark(w, s); // ships from older saves, and whatever hurt it without saying so
                 if (grow > 0 && Races.Feeds(w, s)) Wounds.GrowHull(w, s, grow);
                 Wounds.MendHull(w, s, rate + (battle || s.NeedsYard ? 0 : Wounds.D.CrewHullPerDay));
                 if (tender) Wounds.TenderPatch(w, s, Wounds.D.TenderHullPerDay);

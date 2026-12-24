@@ -171,7 +171,7 @@ public class PlanetTests
         Assert.Contains(escort, sim.World.Fleets);
         Assert.True(Economy.InOrbitAt(escort, kesh));
         Assert.DoesNotContain(sim.World.Ships, s => s.Side == Side.Player && Planets.IsColonyShip(s));
-        Assert.Single(sim.World.Fleets, f => f.Side == Side.Player && !sim.World.ShipsOf(f).All(Colonies.IsHauler)); // and the home transport
+        Assert.Single(sim.World.Fleets, f => f.Side == Side.Player && !sim.World.ShipsOf(f).All(Colonies.IsHauler) && !Scouting.ScoutOnly(sim.World, f)); // and the home transport and scout
     }
 
     [Fact]
