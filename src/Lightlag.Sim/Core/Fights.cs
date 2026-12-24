@@ -130,7 +130,12 @@ public static class Fights
     {
         if (w.OpenBattles.LastOrDefault() is not Battle b) return;
         if (w.Fleets.Any(f => f.BattleId != null) || w.Missiles.Any(m => m.BattleId != 0)) return;
-        foreach (var f in w.Fleets.Where(b.Has)) f.BattleId = b.Id;
+        foreach (var f in w.Fleets.Where(b.Has).ToList())
+        {
+            f.BattleId = b.Id;
+            // It knew its fleets by name only: once one was counted by its id, the others would no longer have been in it.
+            if (!b.For(f.Side).FleetIds.Contains(f.Id)) b.For(f.Side).FleetIds.Add(f.Id);
+        }
         foreach (var m in w.Missiles) m.BattleId = b.Id;
     }
 

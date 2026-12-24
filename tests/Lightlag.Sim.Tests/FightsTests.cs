@@ -146,10 +146,18 @@ public class FightsTests
         var (a, b) = Pair(sim, Home(sim).Position + Au(2.5));
         Run(sim, 1, () => KeepAlive(w, a, b));
         var id = a.BattleId;
-        a.BattleId = b.BattleId = null; // as saved before fleets knew their battle
+        var battle = w.BattleOf(a)!;
+        // As saved before fleets knew their battle, and battles knew their fleets by name only; a supply ship close by was in it.
+        var supply = NewFleet(sim, a.Side, a.Position, "freighter");
+        battle.For(a.Side).Fleets.Add(supply.Name);
+        foreach (var side in battle.Sides) side.FleetIds.Clear();
+        a.BattleId = b.BattleId = null;
         Fights.Upgrade(w);
         Assert.Equal(id, a.BattleId);
         Assert.Equal(id, b.BattleId);
+        Assert.Equal(id, supply.BattleId);
+        battle.Count(w, a);
+        Assert.True(battle.Has(supply));
     }
 
     [Fact]
