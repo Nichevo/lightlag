@@ -50,6 +50,7 @@ public static class FleetNames
         var specs = w.ShipsOf(f).Select(Fitting.Spec).ToList();
         if (specs.Count == 0) return "Fleet";
         if (f.YardPoolBodyId is int y && w.FindBody(y) is Body yard) return $"New ships at {yard.Name}";
+        if (Decoys.IsDecoyFleet(w, f)) return "Decoy";
         var armed = specs.Any(c => c.Railguns > 0 || c.Missiles > 0);
         if (specs.Any(c => c.CargoKind == "troops")) return armed ? "Invasion fleet" : "Troop fleet";
         if (specs.Any(c => c.CargoKind == "people")) return "Settler fleet";

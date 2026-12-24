@@ -418,6 +418,19 @@ public sealed class Fleet
     /// <summary>A detachment flying to join another fleet on a transfer order (named "To ..." while it flies).</summary>
     public int? TransferTo { get; set; }
 
+    /// <summary>Fleets of signature drones only: what they pass for on enemy sensors ("": the default, see Decoys.Mimic).</summary>
+    public string MimicClass { get; set; } = "";
+    public int MimicShips { get; set; }
+
+    /// <summary>Close looks enemy sides have had at this decoy, and which have seen through it (see Decoys).</summary>
+    public List<DecoyLook> DecoyLooks { get; set; } = new();
+
+    /// <summary>A feint in hand: heading for a target to be seen, then turning away (see Decoys.Feint).</summary>
+    public FeintOrder? Feint { get; set; }
+
+    /// <summary>When it last set out on a feint (the computer rests a drone between feints).</summary>
+    public double FeintedHour { get; set; } = -1e9;
+
     /// <summary>New ships waiting at a yard (named "New ships at ..."): later launches there join it.</summary>
     public int? YardPoolBodyId { get; set; }
 
@@ -838,6 +851,9 @@ public static class Fleets
         to.RoleRules = from.RoleRules.Copy();
         to.GuardBodyIds = from.GuardBodyIds.ToList();
         to.ScoutLooked = new Dictionary<int, double>(from.ScoutLooked);
+        // What a decoy passes for.
+        to.MimicClass = from.MimicClass;
+        to.MimicShips = from.MimicShips;
     }
 
     /// <summary>

@@ -925,6 +925,28 @@ def s_stealth_drones(p):
         p.add(f'<circle cx="300" cy="96" r="{40 + k * 22}" fill="none" stroke="#5cc8ff" stroke-opacity="{.15 - k * .04:.2f}" stroke-dasharray="2 6"/>')
 
 
+def ghost_hull(p, x, y, length, h, color):
+    p.add(f'<rect x="{x}" y="{y - h / 2}" width="{length}" height="{h}" rx="{h / 3:.0f}" fill="{color}" fill-opacity=".08" '
+          f'stroke="{color}" stroke-opacity=".6" stroke-dasharray="5 3"/>')
+
+
+def s_signature_drones(p):
+    drone(p, 90, 96, 3)
+    waves(p, 100, 96, 4, "#5cc8ff", 14, 14, 35, 0)
+    for (x, y) in [(220, 50), (300, 110), (210, 150)]:
+        ghost_hull(p, x, y, 160, 22, "#5cc8ff")
+    label(p, 470, 170, "3 FRIGATES?", 11, "#aab4c3", .8, "middle")
+
+
+def s_better_mimicry(p):
+    drone(p, 70, 96, 3)
+    waves(p, 80, 96, 5, "#c08cff", 14, 14, 35, 0)
+    ghost_hull(p, 170, 96, 300, 40, "#c08cff")
+    ghost_hull(p, 230, 40, 150, 18, "#c08cff")
+    ghost_hull(p, 230, 152, 150, 18, "#c08cff")
+    label(p, 500, 180, "A CRUISER GROUP?", 11, "#aab4c3", .8, "middle")
+
+
 def s_decode_signals(p):
     dish(p, 120, 170, 40)
     waves(p, 160, 80, 5, "#c08cff", 30, 30, 30, 0)

@@ -687,7 +687,7 @@ public partial class MapView : Node2D
         var nameSize = onlyThere ? 10 : 12;
         var heading = (float)(_shownFacing.TryGetValue(f.Id, out var shown) ? shown : f.Facing);
         var apart = ShipsApart;
-        var ships = Sim.World.ShipsOf(f).ToList();
+        var ships = RevealAll ? Sim.World.ShipsOf(f).ToList() : DecoyView.Ships(Sim.World, f);
         // Enemy ships show as plain blips until a close look tells their class.
         var known = f.Side == Side.Player || RevealAll || Sensors.Find(Sim.World, Side.Player, f.Id, seat: true) is { Classes.Count: > 0 };
         if (apart)

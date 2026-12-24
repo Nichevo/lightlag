@@ -163,6 +163,8 @@ namespace Lightlag.Sim.Core;
 [JsonDerivedType(typeof(AnswerTermsCommand), "answerTerms")]
 [JsonDerivedType(typeof(ConcedeCommand), "concede")]
 [JsonDerivedType(typeof(SetEarlyEndingsCommand), "setEarlyEndings")]
+[JsonDerivedType(typeof(SetMimicCommand), "setMimic")]
+[JsonDerivedType(typeof(FeintCommand), "feint")]
 [JsonDerivedType(typeof(DebugCrashCommand), "debugCrash")]
 [JsonDerivedType(typeof(DebugBreakRuleCommand), "debugBreakRule")]
 public abstract record GameCommand

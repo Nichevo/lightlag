@@ -146,7 +146,7 @@ public sealed record SlingshotData(double AssistStrength = 250, double MinTimeGa
     public IReadOnlyList<double> Departs => DepartShares is { Count: > 0 } d ? d : new[] { 1.0, 0.75, 0.55 };
 }
 
-public sealed record ShipClassFile(List<ShipClass> Classes, CombatData Combat, SensorData Sensors, LightData? Light = null, FlagshipData? Flagships = null, DroneData? Drones = null, BattleRecordData? Recording = null, HeatData? Heat = null, List<ModuleData>? Modules = null, SlingshotData? Slingshots = null, FormationData? Formations = null, List<FuelData>? Fuels = null, WeaponsData? Weapons = null);
+public sealed record ShipClassFile(List<ShipClass> Classes, CombatData Combat, SensorData Sensors, LightData? Light = null, FlagshipData? Flagships = null, DroneData? Drones = null, BattleRecordData? Recording = null, HeatData? Heat = null, List<ModuleData>? Modules = null, SlingshotData? Slingshots = null, FormationData? Formations = null, List<FuelData>? Fuels = null, WeaponsData? Weapons = null, DecoyData? Decoys = null);
 
 /// <summary>
 /// Reads the game data files (Data/*.json, built into the simulation) and checks them, so a typo in
@@ -171,6 +171,7 @@ public static class GameData
     public static LightData Light => _file.Value.Light ?? new LightData();
     public static FlagshipData Flagships => _file.Value.Flagships ?? new FlagshipData();
     public static DroneData Drones => _file.Value.Drones ?? new DroneData();
+    public static DecoyData Decoys => _file.Value.Decoys ?? new DecoyData();
     public static SlingshotData Slingshots => _file.Value.Slingshots ?? new SlingshotData();
     public static HeatData Heat => _file.Value.Heat ?? new HeatData();
     public static WeaponsData Weapons => _file.Value.Weapons ?? new WeaponsData();

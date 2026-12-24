@@ -496,7 +496,11 @@ public partial class FleetPanel : PanelContainer
 
     private const int MoreRename = 30, MoreLock = 31, MoreRepairHurt = 40, MoreRepairAll = 41, MoreHelp = 42;
     private const int MoreRoute = 1, MoreMerge = 2, MoreEngagement = 3, MoreFittings = 4, MoreSinks = 5, MoreDrone = 6, MorePull = 7,
-        MoreSections = 8, MoreMines = 9, MoreSalvo = 20, MoreDrop = 10, MoreJoin = 1000;
+        MoreSections = 8, MoreMines = 9, MoreSalvo = 20, MoreDrop = 10, MoreFeint = 200, MoreMimic = 600, MoreJoin = 1000;
+
+    // The Feint targets and decoy mimics listed in the More menu, by their place in it.
+    private readonly List<int> _feintTargets = new();
+    private readonly List<(string Class, int Ships)> _mimics = new();
 
     private void FillMoreMenu()
     {
@@ -531,6 +535,7 @@ public partial class FleetPanel : PanelContainer
                 MoreJoin + o.Id, locked == null,
                 locked != null ? $"Can't: {locked}. Unlock it, or move single ships on the fleets screen (K)" : "Fly to it and merge: to where it will stop, or on intercept tracks if it is drifting on");
         }
+        if (f.Side == Side.Player) AddDecoyItems(w, f, popup, Add);
         popup.AddSeparator();
         Add("Battle view (U)", MoreEngagement, Lightlag.Sim.Core.Engagement.EnemyFor(w, f) != null, "Weapon reach, closest pass, missiles and ways to play it");
         Add("Ships and fittings", MoreFittings, true, "Each ship's drawing, slots and modules");
@@ -568,6 +573,39 @@ public partial class FleetPanel : PanelContainer
             Add(_simpleShowSections ? "Hide the sections" : "Show the sections", MoreSections, true, "Simple detail hides the sections; show them for this panel");
     }
 
+    /// <summary>
+    /// Fake fleets in the More menu: a Feint at each enemy world (any fleet), and for a fleet of signature drones what it
+    /// passes for on enemy sensors.
+    /// </summary>
+    private void AddDecoyItems(World w, Fleet f, PopupMenu popup, Action<string, int, bool, string> add)
+    {
+        _feintTargets.Clear();
+        _mimics.Clear();
+        if (!w.Loop) return;
+        var targets = w.Bodies.Where(b => b.Owner is Side o && o != f.Side).OrderBy(b => Vec2.Distance(b.Position, f.Position)).ThenBy(b => b.Id).Take(MoreMimic - MoreFeint).ToList();
+        if (targets.Count > 0) popup.AddSeparator("Feint: head in, turn away once seen");
+        foreach (var b in targets)
+        {
+            var problem = Decoys.FeintProblem(w, f, b.Id);
+            _feintTargets.Add(b.Id);
+            add($"Feint at {b.Name}{(b.Shipyard ? " (shipyard)" : "")}, {Format.Distance(Vec2.Distance(b.Position, f.Position))} away", MoreFeint + _feintTargets.Count - 1, problem == null,
+                problem != null ? $"Can't: {problem}"
+                    : $"Flies at {Decoys.D.FeintSpeed:P0} speed for {b.Name} as if to attack, and turns back to where it set out from once the enemy sees it within {Decoys.D.FeintSeenAu:0.#} AU (or at {Decoys.D.FeintStopAu:0.#} AU if never seen). Best with a signature drone");
+        }
+        if (!Decoys.IsDecoyFleet(w, f)) return;
+        var now = Decoys.Mimic(w, f);
+        popup.AddSeparator("Signature drone: pass for");
+        foreach (var cls in Decoys.MimicClasses(w, f.Side))
+            for (var n = 1; n <= Decoys.MostOf(w, f.Side, cls); n++)
+            {
+                if (_mimics.Count >= MoreJoin - MoreMimic) break;
+                _mimics.Add((cls, n));
+                var on = now == (cls, n);
+                add($"{(on ? "● " : "")}{Wording.Count(n, GameData.ShipClass(cls).Name.ToLowerInvariant())}", MoreMimic + _mimics.Count - 1, !on,
+                    $"On enemy sensors it shows as this fleet: its size, its ship count and, to a close look from afar, these classes. A fleet sitting close for {Decoys.D.LookHours:0} hours, or a battle, sees the drone");
+            }
+    }
+
     private void PickMore(int id)
     {
         if (_screen.SelectedFleet is not Fleet f) return;
@@ -595,6 +633,13 @@ public partial class FleetPanel : PanelContainer
             case MoreMines: _screen.IssueNow(new LayMinesCommand(f.Id, 2), "lay mines"); break;
             case MoreSalvo: _screen.IssueNow(new SetSalvoGuidanceCommand(f.Id, !f.DumbSalvos), f.DumbSalvos ? "guided salvos" : "dumb salvos"); break;
             case >= MoreJoin: _screen.OrderJoin(id - MoreJoin); break;
+            case >= MoreMimic when id - MoreMimic < _mimics.Count:
+                var (cls, n) = _mimics[id - MoreMimic];
+                _screen.IssueNow(new SetMimicCommand(f.Id, cls, n), "decoy mimic");
+                break;
+            case >= MoreFeint when id - MoreFeint < _feintTargets.Count:
+                _screen.IssueNow(new FeintCommand(f.Id, _feintTargets[id - MoreFeint]), "feint");
+                break;
             case >= MoreDrop and < MoreDrop + 4: _screen.DropMissiles((id - MoreDrop) switch { 0 => 0, 1 => 1, 2 => 6, _ => 24 }); break;
         }
     }
@@ -892,7 +937,8 @@ public partial class FleetPanel : PanelContainer
         var w = sim.World;
         _fleet = f;
         var mine = f.Side == Side.Player;
-        var ships = w.ShipsOf(f).ToList();
+        // A rival signature drone not yet seen through shows as the fleet it passes for.
+        var ships = mine || _screen.RevealAll ? w.ShipsOf(f).ToList() : DecoyView.Ships(w, f);
         var perf = FleetPerformance.Of(w, f);
         _supplyRun.Visible = mine && ships.Any(SupplyLines.IsSupplyShip);
         _getSupplies.Visible = mine && w.Loop && !ships.Any(SupplyLines.IsSupplyShip);
@@ -945,11 +991,15 @@ public partial class FleetPanel : PanelContainer
                 lines.Add(Planets.Blockader(w, ob) == Side.Player
                     ? $"Blockading {ob.Name}: happiness {ob.Happiness:0}, it gives up below {Planets.SurrenderLine(w, Side.Player):0}" + (ob.Grudge == Side.Player ? " (it never will: you bombed its people)" : "")
                     : $"{ob.Name} has {ob.PopK:0.#}k people: hold orbit with armed ships to blockade it");
+            if (Decoys.DecoyStatus(w, f) is string decoy) lines.Add(decoy);
             lines.Add(SignatureLine(w, f));
         }
         else if (Sensors.Find(w, Side.Player, f.Id, seat: true) is var sighting && (sighting != null || _screen.RevealAll))
         {
             if (seen) lines.Add($"In sight: {StateText(Sensors.StateOf(f))} · {Motion(w, f)}");
+            if (sighting is { Decoy: true } || sighting != null && Decoys.SeenThrough(sighting))
+                lines.Add("SEEN THROUGH: a signature drone passing for a fleet. It can't fight, claim or blockade");
+            if (_screen.RevealAll && Decoys.IsDecoyFleet(w, f)) lines.Add($"(debug) {Decoys.DecoyStatus(w, f)}");
             else if (sighting != null)
             {
                 lines.Add($"Out of sight. Last seen {Format.Hours(w.Hour - sighting.Hour)} ago, {StateText(sighting.State)}, at {Format.Speed(sighting.Velocity.Length)}");
@@ -992,7 +1042,7 @@ public partial class FleetPanel : PanelContainer
         }
 
         // Rebuild the ship rows only when the fleet's ships change.
-        var key = string.Join(",", f.ShipIds) + (mine ? "m" : "r");
+        var key = string.Join(",", ships.Select(s => s.Id)) + (mine ? "m" : "r");
         if (key != _shipKey && !Ui.MouseHeld)
         {
             _shipKey = key;
@@ -1298,6 +1348,7 @@ public partial class FleetPanel : PanelContainer
         if (HelpCalls.WatchStatus(w, f) is string watch) list.Add(watch);
         if (Posts.Status(w, f) is string back) list.Add(back);
         if (Prizes.FleetStatus(w, f) is string prize) list.Add(prize);
+        if (Decoys.FeintStatus(w, f) is string feint) list.Add(feint);
         if (Sails.Status(w, f) is string sails) list.Add(sails);
         if (Colonies.LoadStatus(w, f) is string load) list.Add(load);
         if (f.SupplyRunFor == null && SupplyLines.RunStatus(w, f) is string supply) list.Add(supply);

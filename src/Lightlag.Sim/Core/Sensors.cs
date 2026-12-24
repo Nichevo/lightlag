@@ -56,6 +56,9 @@ public sealed class Sighting
     /// </summary>
     public int? OrbitBodyId { get; set; }
 
+    /// <summary>Seen through: a signature drone that passed for a fleet (see Decoys).</summary>
+    public bool Decoy { get; set; }
+
     /// <summary>Where it would be at this hour if it kept going as last seen.</summary>
     public Vec2 Guess(double hour) => Position + Velocity * Math.Max(0, hour - Hour);
 
@@ -100,6 +103,8 @@ public static class Sensors
     /// <summary>The fleet's size on sensors before what it is doing: its largest ship, plus a little for each other ship.</summary>
     public static double SizeOf(World w, Fleet f)
     {
+        // Signature drones show as the fleet they pass for.
+        if (Decoys.ShownSize(w, f) is double shown) return shown;
         double largest = 0;
         var count = 0;
         foreach (var s in w.ShipsOf(f))
@@ -317,7 +322,10 @@ public static class Sensors
                 }
                 sighting.Visible = true;
                 sighting.Name = enemy.Name;
-                sighting.Ships = enemy.ShipIds.Count;
+                sighting.Ships = Decoys.ShownShips(w, enemy, side);
+                // A drone already seen through stays known for what it is.
+                sighting.Decoy = Decoys.Unmasked(enemy, side) && Decoys.IsDecoyFleet(w, enemy);
+                if (sighting.Decoy && sighting.Classes.Count != sighting.Ships) sighting.Classes = ClassesOf(w, enemy);
                 sighting.Position = enemy.Position;
                 SetMotion(w, sighting, enemy);
                 sighting.State = StateOf(enemy);
@@ -325,8 +333,8 @@ public static class Sensors
                 if (nearest <= IdentifyRange(w, side))
                 {
                     // The class list only changes when ships join or leave: re-read it then, and on each whole hour.
-                    if (sighting.Classes.Count != enemy.ShipIds.Count || w.Sub == 0)
-                        sighting.Classes = ClassesOf(w, enemy);
+                    if (sighting.Classes.Count != sighting.Ships || w.Sub == 0)
+                        sighting.Classes = Decoys.ShownClasses(w, enemy, side);
                     sighting.ClassesHour = now;
                 }
             }
@@ -365,13 +373,13 @@ public static class Sensors
         var s = Find(w, to, enemy.Id);
         if (s == null) { s = new Sighting { SeenBy = to, Of = enemy.Side, FleetId = enemy.Id }; w.Sightings.Add(s); }
         s.Name = enemy.Name;
-        s.Ships = enemy.ShipIds.Count;
+        s.Ships = Decoys.ShownShips(w, enemy, to);
         s.Position = enemy.Position;
         SetMotion(w, s, enemy);
         s.State = StateOf(enemy);
         s.Hour = w.Hour;
         s.SpottedHour = w.Hour;
-        s.Classes = ClassesOf(w, enemy);
+        s.Classes = Decoys.ShownClasses(w, enemy, to);
         s.ClassesHour = w.Hour;
     }
 }

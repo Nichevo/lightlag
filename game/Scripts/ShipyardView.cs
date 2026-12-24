@@ -425,7 +425,7 @@ public sealed class ShipyardView
         { CargoKind: "fuel" or "mixed" } => Kind.Supply,
         { Cargo: > 0 } => Kind.Cargo,
         { Railguns: 0, Lances: 0, Missiles: 0, PointDefence: 0 } => Kind.Scouts,
-        _ => c.Role.StartsWith("Fast scout", StringComparison.OrdinalIgnoreCase) || c.Id is "scout" or "picket" ? Kind.Scouts : Kind.Warships,
+        _ => c.Role.StartsWith("Fast scout", StringComparison.OrdinalIgnoreCase) || c.Id is "scout" or "picket" or Decoys.Class ? Kind.Scouts : Kind.Warships,
     };
 
     /// <summary>Why this class can't be built now ("needs Cruiser hull"), or null.</summary>

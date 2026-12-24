@@ -411,6 +411,8 @@ public partial class GameScreen : Node2D
     private readonly Dictionary<(Side About, int Id), int> _plansHeard = new();
     private long _plansCheckedTick = -1;
     private long _prizesCheckedTick = -1;
+    private long _decoysCheckedTick = -1;
+    private readonly HashSet<(int Fleet, bool Ours)> _decoysTold = new();
     private readonly Dictionary<int, string> _prizeStage = new();
     private bool _plansPrimed;
 
@@ -621,6 +623,7 @@ public partial class GameScreen : Node2D
             WatchInbound();
             WatchPlans();
             WatchPrizes();
+            WatchDecoys();
             WatchEconomy();
             if (Sim.World.Loop) RivalAdvisor.Tick(Sim, _main);
             WatchEndings();
@@ -1644,6 +1647,28 @@ public partial class GameScreen : Node2D
     /// Once an hour: contested prizes announced, opening, contested where your warships are, taken or gone (see Prizes).
     /// A loaded game takes what it finds as known.
     /// </summary>
+    /// <summary>
+    /// Once an hour: a rival fleet seen through as a signature drone, and one of your drones seen through by the rival
+    /// (fake fleets, Decoys). A loaded game takes what it finds as known.
+    /// </summary>
+    private void WatchDecoys()
+    {
+        var w = Sim.World;
+        if (w.Tick == _decoysCheckedTick || !w.Loop) return;
+        var first = _decoysCheckedTick < 0;
+        _decoysCheckedTick = w.Tick;
+        foreach (var s in Sensors.Known(w, seat: true).Where(s => s.SeenBy == Side.Player && !s.Own && s.Decoy).ToList())
+        {
+            if (!_decoysTold.Add((s.FleetId, false)) || first) continue;
+            Alert(PauseEvent.DecoyNews, $"{s.Name} is a signature drone, not a fleet: a close look showed it up", GoToFleet(s.FleetId));
+        }
+        foreach (var f in w.Fleets.Where(f => f.Side == Side.Player && f.DecoyLooks.Any(l => l.Unmasked)).ToList())
+        {
+            if (!_decoysTold.Add((f.Id, true)) || first) continue;
+            Alert(PauseEvent.DecoyNews, $"The rival has seen through {f.Name}: it no longer passes for a fleet", GoToFleet(f.Id));
+        }
+    }
+
     private void WatchPrizes()
     {
         var w = Sim.World;

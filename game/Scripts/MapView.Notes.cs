@@ -74,7 +74,9 @@ public partial class MapView
 
     private string FleetLabel(Fleet f, IReadOnlyList<Ship> ships, bool known) =>
         (ships.Count > 1 ? $"{f.Name} ({ships.Count} ships)" : $"{f.Name}: {(known ? ships.FirstOrDefault()?.Name : "1 ship")}")
-        + SpeedTag(f) + (f.Side != Side.Player ? AgeTag(f) : "");
+        + SpeedTag(f) + (f.Side != Side.Player ? AgeTag(f) : "")
+        + (f.Side != Side.Player && Sensors.Find(Sim.World, Side.Player, f.Id, seat: true) is { Decoy: true } ? " · DECOY" : "")
+        + (f.Side == Side.Player && f.Feint != null ? " · feint" : "");
 
     /// <summary>Find each fleet's name its place, the ones that matter most first.</summary>
     private void PlaceFleetNotes()
@@ -92,7 +94,7 @@ public partial class MapView
             // A fleet standing left of its planet has its name on its left.
             var left = _fleetAt.ContainsKey(f.Id) && f.Side == Side.Player;
             var offset = new Vector2(NameGap(f), 4);
-            if (FindRoom(at, offset, FleetLabel(f, w.ShipsOf(f).ToList(), known), 12, must, left) is Vector2 spot) _fleetNote[f.Id] = spot;
+            if (FindRoom(at, offset, FleetLabel(f, RevealAll ? w.ShipsOf(f).ToList() : DecoyView.Ships(w, f), known), 12, must, left) is Vector2 spot) _fleetNote[f.Id] = spot;
         }
     }
 

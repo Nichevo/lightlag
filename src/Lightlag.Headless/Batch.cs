@@ -12,7 +12,7 @@ public sealed record GameResult(
     string? WinReason = null, string? PlayerMind = null, string? RivalMind = null, SideEnd? Player = null, SideEnd? Rival = null,
     double? WarshipsMid = null, double[]? WarshipCurve = null, double WorstStepMs = 0, long WorstStepTick = 0,
     string? PlayerRace = null, string? RivalRace = null, string? ThirdRace = null, SideEnd? Third = null, string? Map = null, bool Swapped = false,
-    string? Prizes = null);
+    string? Prizes = null, string? Decoys = null);
 
 /// <summary>One side at the end of a batch game (for the summary).</summary>
 public sealed record SideEnd(int Planets, int Ships, double Power, int ShipsBuilt, int ShipsLost, int Battles, int PlanetsClaimed, double ShipyardArmour,
@@ -123,6 +123,7 @@ public static class Batch
                               + (r.PlayerRace != Races.Human || r.RivalRace != Races.Human || r.ThirdRace != null ? $"  ({r.PlayerRace} v {r.RivalRace}{(r.ThirdRace != null ? $" v {r.ThirdRace}" : "")})" : "")
                               + (r.Map != null ? $"  map {r.Map}{(r.Swapped ? " swapped" : "")}" : "")
                               + (r.Prizes != null ? $"  prizes [{r.Prizes}]" : "")
+                              + (r.Decoys != null ? $"  decoys [{r.Decoys}]" : "")
                               + (r.Error != null ? $"  {r.Error}" : ""));
         }
 
@@ -215,6 +216,15 @@ public static class Batch
     private static bool _noEndings;
     private static bool _noVariety;
     private static bool _noPrizes;
+
+    /// <summary>Fake fleets in a game: drones built, feints sent and enemy drones seen through, per side (null: none at all).</summary>
+    private static string? DecoyLine(World w)
+    {
+        var parts = Sides.InPlay(w).Select(s => (s, Built: Economy.Of(w, s).Totals.DecoysBuilt,
+            Economy.Of(w, s).Totals.Feints, Economy.Of(w, s).Totals.DecoysUnmasked)).ToList();
+        return parts.All(p => p.Built + p.Feints + p.DecoysUnmasked == 0) ? null
+            : string.Join("; ", parts.Select(p => $"{p.s} {p.Built} built, {p.Feints} feints, saw through {p.DecoysUnmasked}"));
+    }
     private static double? _orbits;
     private static EventRate? _events;
 
@@ -297,7 +307,8 @@ public static class Batch
                 Economy.Of(w, Side.Player).Race, Economy.Of(w, Side.Rival).Race,
                 Sides.Three(w) ? Economy.Of(w, Side.Third).Race : null, Sides.Three(w) ? SideEnd.Of(w, Side.Third) : null,
                 w.Map.Seeded ? w.Map.Code : null, map?.SwapHomes == true,
-                w.Prizes.Count > 0 ? string.Join("; ", w.Prizes.Select(p => $"{p.Kind} d{p.OpenHour / 24:0}: {(p.Holder?.ToString() ?? (p.Open(w) ? "open" : p.Over ? "nobody" : "not yet"))}")) : null);
+                w.Prizes.Count > 0 ? string.Join("; ", w.Prizes.Select(p => $"{p.Kind} d{p.OpenHour / 24:0}: {(p.Holder?.ToString() ?? (p.Open(w) ? "open" : p.Over ? "nobody" : "not yet"))}")) : null,
+                DecoyLine(w));
         }
         catch (Exception ex)
         {
