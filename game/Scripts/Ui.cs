@@ -71,6 +71,9 @@ public static class Ui
     public static readonly Color Dim = new("7d8aa0");
     public static readonly Color Orbit = new(0.45f, 0.55f, 0.7f, 0.25f);
     public static readonly Color PanelBg = new(0.04f, 0.06f, 0.1f, 0.94f);
+
+    /// <summary>Behind a full screen: solid, or the map's labels and the news line show through its text.</summary>
+    public static readonly Color ScreenBg = new(0.02f, 0.03f, 0.045f);
     public static readonly Color Danger = new("ff6b6b");
     /// <summary>Warnings and things on their way (yellow, kept clear of the rival's orange).</summary>
     public static readonly Color Warn = new("ffdb4d");
@@ -99,7 +102,8 @@ public static class Ui
         return p;
     }
 
-    public static void StylePanel(PanelContainer p, int padding)
+    /// <param name="solid">For the big windows over the middle of the map, whose text the map would show through.</param>
+    public static void StylePanel(PanelContainer p, int padding, bool solid = false)
     {
         var box = new StyleBoxFlat { BgColor = PanelBg, BorderColor = new Color(Player, 0.4f) };
         box.SetBorderWidthAll(1);
@@ -114,6 +118,7 @@ public static class Ui
             box.ShadowSize = 8;
             FadeIn(p);
         }
+        if (solid) box.BgColor = new Color(PanelBg, 1);
         p.AddThemeStyleboxOverride("panel", box);
     }
 

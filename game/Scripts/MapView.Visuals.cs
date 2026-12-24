@@ -230,7 +230,7 @@ public partial class MapView
         DrawTextureRect(Graphics.SoftDot, new Rect2(head - Vector2.One * coma, Vector2.One * coma * 2), false, new Color(0.8f, 0.92f, 1f, 0.55f * activity + 0.2f));
         DrawCircle(head, 1.6f, Graphics.Hot(new Color(1f, 1f, 1f), 2.5f));
         if (Camera.Scale * au > 300)
-            DrawString(_font, head + new Vector2(8, -8), "comet", HorizontalAlignment.Left, -1, 11, new Color(Ui.Dim, 0.7f));
+            Note(head, new Vector2(8, -8), "comet", 11, new Color(Ui.Dim, 0.7f));
     }
 
     /// <summary>A tail: a strip from the head out along a curve, widening and fading.</summary>

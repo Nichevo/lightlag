@@ -65,6 +65,7 @@ public partial class NewGameScreen : MarginContainer
         _rules = new VBoxContainer { CustomMinimumSize = new Vector2(400, 0) };
         _rules.AddThemeConstantOverride("separation", 6);
         cols.AddChild(Ui.Panel(_rules, 16));
+        page.AddChild(StartRow());
         BuildRules();
         Changed();
     }
@@ -202,16 +203,23 @@ public partial class NewGameScreen : MarginContainer
         learnRow.AddChild(forget);
         col.AddChild(learnRow);
 
-        col.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 12) });
-        _summary = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(280, 0) };
-        _summary.AddThemeFontSizeOverride("font_size", 13);
+        return col;
+    }
+
+    /// <summary>What the choices add up to and the Start button, always on screen under the scrolling choices.</summary>
+    private Control StartRow()
+    {
+        var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        row.AddThemeConstantOverride("separation", 24);
+        _summary = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(760, 0), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        _summary.AddThemeFontSizeOverride("font_size", 14);
         _summary.AddThemeColorOverride("font_color", Ui.Text);
-        col.AddChild(_summary);
+        row.AddChild(_summary);
         var start = Ui.Button("Start game", () => M.StartChosenGame(), 20);
         start.CustomMinimumSize = new Vector2(280, 54);
         start.Modulate = Ui.Player;
-        col.AddChild(start);
-        return col;
+        row.AddChild(start);
+        return row;
     }
 
     // ---- Rules ---------------------------------------------------------------------------------

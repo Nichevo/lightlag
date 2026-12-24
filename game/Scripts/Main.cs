@@ -577,6 +577,53 @@ public partial class Main : Node
             game.Camera.SetScale(game.Camera.TargetScale, instant: true);
             await shoot(name);
         }
+        await ShootMapEdges(game, shoot);
+    }
+
+    /// <summary>Close views where circles, lanes and labels run past the screen, the planets' surfaces, and a banner with several events.</summary>
+    private async Task ShootMapEdges(GameScreen game, Func<string, Task> shoot)
+    {
+        var w = Sim!.World;
+        var (me, them) = (Lightlag.Sim.Core.Side.Player, Lightlag.Sim.Core.Side.Rival);
+        int Key(string key) => w.Bodies.First(b => b.Key == key).Id;
+        async Task Look(string name, int? followed, double scale)
+        {
+            if (followed is int id) game.Follow(id, false);
+            game.Camera.SetScale(scale, instant: true);
+            await shoot(name);
+        }
+        game.Select(null);
+        foreach (var key in new[] { "pale", "rust", "verdant", "flint", "cinder", "tamber" })
+            await Look($"planet-{key}", Key(key), 250 / w.FindBody(Key(key))!.Radius);
+        var mine = w.Fleets.First(f => f.Side == me && f.ShipIds.Count > 1);
+        game.Select(mine.Id);
+        await Look("ring-round-a-close-fleet", mine.Id, 40);
+        // A rival fleet last seen two days ago: its panel, and where it could be by now with the edge crossing the screen.
+        var theirs = w.Fleets.First(f => f.Side == them);
+        foreach (var known in new[] { w.Sightings, w.Picture }) // as the fleets see it, and as command knows it
+        {
+            known.RemoveAll(s => s.FleetId == theirs.Id);
+            known.Add(new Sighting { FleetId = theirs.Id, SeenBy = me, Of = them, Name = theirs.Name, Ships = theirs.ShipIds.Count, Position = mine.Position - new Vec2(100, 0), Velocity = new Vec2(10, 0), Hour = w.Hour - 60 });
+        }
+        game.Select(theirs.Id);
+        var layers = PlayerInfo.Layers;
+        PlayerInfo.SetLayers(layers | MapLayer.Possible);
+        await Look("where-they-could-be", mine.Id, 0.5);
+        await Look("where-they-could-be-close", mine.Id, 2);
+        PlayerInfo.SetLayers(layers);
+        // A lane whose ends and middle are all far off screen.
+        w.Lanes.Add(new Lane { Id = w.NextId++, SeenBy = me, FromBodyId = Key("rust"), ToBodyId = Key("orrin"), Seen = 5, FirstHour = w.Hour - 90, LastHour = w.Hour - 4, Speed = 30 });
+        game.Select(null);
+        var (from, to) = (w.FindBody(Key("rust"))!.Position, w.FindBody(Key("orrin"))!.Position);
+        game.ShowWholeSystem(); // lets go of the fleet it was following
+        game.Camera.Center = from + (to - from) * 0.3;
+        await Look("lane-close", null, 0.02);
+        // Two events at once, with the side list open.
+        w.FlareUntilHour = w.Hour + 20;
+        w.Events.Add(new GameEvent { Id = w.NextId++, Side = me, Kind = "flare", Title = "Solar flare coming", HitsHour = w.Hour + 30 });
+        w.Events.Add(new GameEvent { Id = w.NextId++, Side = me, Kind = "comet", Title = "A comet passes", HitsHour = w.Hour + 60, BodyId = Key("verdant") });
+        game.ShowWholeSystem();
+        await Look("several-events", null, game.Camera.TargetScale);
     }
 
     private async Task RunMapBench()

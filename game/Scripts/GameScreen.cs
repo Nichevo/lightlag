@@ -1192,7 +1192,7 @@ public partial class GameScreen : Node2D
     public void ShowBodyMenu(bool open) => _hud.ShowBodyMenu(open);
 
     /// <summary>Where a planet or fleet is drawn on screen now (null when it isn't drawn).</summary>
-    public Vector2? ScreenPosOf(int id) => _map.DrawnPosition(id) is Vec2 v && v.IsFinite ? _camera.ToScreen(v) : null;
+    public Vector2? ScreenPosOf(int id) => _map.SpotOf(id);
 
     /// <summary>The HUD, for screenshots: open the Needs you tray, the cards or the automation menu.</summary>
     public Hud Hud => _hud;
@@ -2368,8 +2368,8 @@ public partial class GameScreen : Node2D
         var found = new List<int>();
         foreach (var f in Sim.World.Fleets.Where(f => f.Side == Side.Player))
         {
-            var points = Sim.World.ShipsOf(f).Select(s => _map.DrawnPosition(s.Id)).Append(_map.DrawnPosition(f.Id));
-            if (points.Any(p => p is Vec2 v && v.IsFinite && box.HasPoint(_camera.ToScreen(v)))) found.Add(f.Id);
+            var points = Sim.World.ShipsOf(f).Select(s => _map.SpotOf(s.Id)).Append(_map.SpotOf(f.Id));
+            if (points.Any(p => p is Vector2 v && box.HasPoint(v))) found.Add(f.Id);
         }
         return found;
     }

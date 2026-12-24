@@ -74,6 +74,59 @@ float craters(vec3 p) {
 	return best;
 }
 
+// The crater a point lies in: the way to its centre, and how far out (1.0 at the rim). Few are big, many small.
+vec4 crater_at(vec3 p, float chance) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	vec4 best = vec4(0.0, 0.0, 0.0, 9.0);
+	for (int x = -1; x <= 1; x++)
+	for (int y = -1; y <= 1; y++)
+	for (int z = -1; z <= 1; z++) {
+		vec3 g = vec3(float(x), float(y), float(z));
+		vec3 c = i + g;
+		if (hash(c + 5.0) > chance) continue;
+		vec3 d = g + vec3(hash(c), hash(c + 31.0), hash(c + 67.0)) - f;
+		float l = length(d);
+		float k = l / mix(0.14, 0.44, pow(hash(c + 91.0), 2.2));
+		if (k < best.w) best = vec4(d / max(l, 1e-4), k);
+	}
+	return best;
+}
+
+// How a crater leans the ground: down towards the middle inside the rim, away from it just outside.
+vec3 crater_lean(vec4 c, float depth) {
+	float slope = c.w < 1.0 ? c.w * c.w * smoothstep(1.0, 0.86, c.w) : -0.55 * smoothstep(1.45, 1.05, c.w) * smoothstep(1.0, 1.06, c.w);
+	return c.xyz * slope * depth;
+}
+
+// The lean of the ground at a point of the surface (model space): craters of two sizes, and rolling hills.
+vec3 ground_lean(vec3 m, float detail, out float floor_shade) {
+	vec3 lean = vec3(0.0);
+	floor_shade = 1.0;
+	vec3 p = m * 2.2 + seed * 7.0;
+	bool cratered = kind == 0 || kind == 6 || kind == 2 || kind == 9;
+	if (cratered) {
+		float amount = kind == 2 ? 0.55 : kind == 6 ? 0.6 : 1.0;
+		vec4 big = crater_at(p * 1.5, 0.55 * amount);
+		lean += crater_lean(big, 0.55);
+		floor_shade *= 1.0 - 0.12 * smoothstep(1.0, 0.8, big.w);
+		floor_shade *= 1.0 + 0.1 * smoothstep(0.88, 1.0, big.w) * smoothstep(1.2, 1.0, big.w);
+		if (radius_px > 45.0) {
+			vec4 small = crater_at(p * 4.6 + 13.0, 0.6 * amount);
+			lean += crater_lean(small, 0.42);
+			floor_shade *= 1.0 - 0.08 * smoothstep(1.0, 0.8, small.w);
+		}
+	}
+	if (kind != 4 && kind != 5 && kind != 3 && kind != 8 && radius_px > 30.0) {
+		int oct = int(clamp(detail, 2.0, 5.0));
+		float e = 0.05;
+		float h0 = fbm(p * 1.8, oct);
+		vec3 grad = vec3(fbm((p + vec3(e, 0.0, 0.0)) * 1.8, oct), fbm((p + vec3(0.0, e, 0.0)) * 1.8, oct), fbm((p + vec3(0.0, 0.0, e)) * 1.8, oct)) - h0;
+		lean -= grad / e * (kind == 1 ? 0.035 : 0.075);
+	}
+	return lean;
+}
+
 vec3 rot_y(vec3 n, float a) {
 	float c = cos(a), s = sin(a);
 	return vec3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c);
@@ -137,8 +190,8 @@ vec3 surface(vec3 n, float detail) {
 		float spots = smoothstep(0.3, 0.2, craters(p * 2.5));
 		c = mix(c, vec3(0.25, 0.15, 0.1), spots * 0.8);
 	}
-	if (kind == 0 || kind == 6 || kind == 2 || kind == 9) {
-		// Craters: dark floors, bright rims.
+	if (quality == 0 && (kind == 0 || kind == 6 || kind == 2 || kind == 9)) {
+		// Craters: dark floors, bright rims (on Medium and High ground_lean makes real ones).
 		float d = craters(p * 3.0);
 		c *= 1.0 - 0.25 * smoothstep(0.32, 0.18, d) * step(0.6, hash(floor(p * 3.0)));
 		c *= 1.0 + 0.15 * smoothstep(0.28, 0.33, d) * smoothstep(0.38, 0.33, d);
@@ -237,12 +290,31 @@ vec4 fancy(vec2 q, float d, float aa, vec3 L) {
 		float detail = log2(max(radius_px, 1.0)) - 1.0;
 		vec3 albedo = radius_px < 4.0 ? base_color.rgb : surface(m, detail);
 		float lit = dot(n, L);
+		float glint = 0.0;
+		if (radius_px >= 10.0) {
+			// Hills and crater walls lean towards or away from the star; past the day edge nothing is lit.
+			float geo = lit;
+			float ground;
+			vec3 lean = ground_lean(m, detail, ground);
+			lean = rot_y(lean, -spin);
+			lean -= n * dot(lean, n);
+			lit = dot(normalize(n + lean), L);
+			lit = mix(min(lit, 0.0), lit, smoothstep(-0.1, 0.12, geo));
+			albedo *= ground;
+			if (kind == 1) {
+				// The star's glint on open sea.
+				vec3 s = m * 2.2 + seed * 7.0;
+				float sea = 1.0 - smoothstep(0.5, 0.53, fbm(s, int(clamp(detail, 1.0, 6.0))));
+				float hv = max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0);
+				glint = sea * (0.20 * pow(hv, 60.0) + 0.05 * pow(hv, 14.0));
+			}
+		}
 		float day = smoothstep(-0.05, 0.25, lit);
 		float shade = 0.04 + 0.96 * day * (0.55 + 0.45 * max(lit, 0.0));
 		shade *= mix(0.75, 1.0, z);
 		// A moon in its planet's shadow goes dark.
 		shade *= 1.0 - 0.9 * eclipse;
-		vec3 rgb = albedo * shade;
+		vec3 rgb = albedo * shade + vec3(1.0, 0.93, 0.8) * glint * (1.0 - 0.9 * eclipse);
 
 		// Cloud layer: drifts faster than the ground and casts a faint shadow on it.
 		if (clouds > 0.0 && radius_px >= 4.0) {

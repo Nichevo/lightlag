@@ -29,7 +29,10 @@ public partial class MapView
     private static readonly Color BurnEdge = new(Ui.Player, 0.35f);
     private static readonly Color ShadowEdge = new(0.62f, 0.64f, 0.72f, 0.28f);
 
-    private readonly List<(Rect2 Rect, Color Color)> _shadowRuns = new();
+    private readonly List<Vector2> _shadePoints = new();
+    private readonly List<Color> _shadeColors = new();
+    private readonly List<int> _shadeCorners = new();
+    private (int[] Corners, Vector2[] Points, Color[] Colors) _shade = (Array.Empty<int>(), Array.Empty<Vector2>(), Array.Empty<Color>());
     private readonly List<(Vector2 A, Vector2 B)> _shadowEdges = new();
     private readonly List<(Vector2 At, float Radius)> _burnRings = new();
     private ulong _shadowAt;
@@ -39,8 +42,19 @@ public partial class MapView
     /// <summary>One sensor: how far it sees a warm ship (Reach), a cold one and a burning one.</summary>
     private readonly record struct Observer(Vec2 At, double Reach, double ColdReach, double BurnReach, int? Body, List<int> Blockers);
 
+    /// <summary>The shadows are drawn on a layer of their own under the planets' pictures, so a planet's far side isn't greyed over.</summary>
+    private Node2D? _shadeLayer;
+
     private void DrawShadows()
     {
+        if (_shadeLayer == null)
+        {
+            _shadeLayer = new Node2D { Name = "Shadows", ShowBehindParent = true };
+            AddChild(_shadeLayer);
+            MoveChild(_shadeLayer, 0);
+        }
+        var layer = _shadeLayer.GetCanvasItem();
+        RenderingServer.CanvasItemClear(layer);
         if (Sight == SightView.Off || !PlayerInfo.Has(MapLayer.Shadows)) return;
         var now = Time.GetTicksMsec();
         var view = (Camera.Scale, Camera.Center.X, Camera.Center.Y, Camera.ScreenSize, Sight);
@@ -52,13 +66,14 @@ public partial class MapView
             _shadowWorld = world;
             _shadowAt = now;
             WorkOutShadows();
+            _shade = (_shadeCorners.ToArray(), _shadePoints.ToArray(), _shadeColors.ToArray());
         }
-        foreach (var (r, c) in _shadowRuns) DrawRect(r, c);
+        if (_shade.Corners.Length > 0) RenderingServer.CanvasItemAddTriangleArray(layer, _shade.Corners, _shade.Points, _shade.Colors);
         foreach (var (a, b) in _shadowEdges) Dashed(a, b, ShadowEdge, 1, 6);
         foreach (var (at, r) in _burnRings) DrawDashedCircle(at, r);
         if (Sight == SightView.Coverage)
-            // Along the bottom, above the key hint: at the top it sat under the top bar.
-            DrawString(_font, new Vector2(16, Camera.ScreenSize.Y - 40),
+            // Along the bottom, above the news line and the scale bar: at the top it sat under the top bar.
+            DrawString(_font, new Vector2(16, Camera.ScreenSize.Y - Hud.ScaleUp - 12),
                 "Sensor coverage (B): bright = a ship coasting cold is spotted · fainter = a warm ship · faintest, to the dashed edge = a ship burning its engines · grey = hidden behind a body",
                 HorizontalAlignment.Left, -1, 13, new Color(Ui.Text, 0.75f));
     }
@@ -72,7 +87,7 @@ public partial class MapView
         var size = Camera.ScreenSize;
         if (r < 8 || at.X + r < 0 || at.Y + r < 0 || at.X - r > size.X || at.Y - r > size.Y) return;
         DrawDashes(at, r, color, 1, Math.Clamp((int)(r * Mathf.Tau / 12), 24, 720));
-        if (label != null) DrawString(_font, at + new Vector2(-40, r + 16), label, HorizontalAlignment.Left, -1, 11, color);
+        if (label != null) Note(at, new Vector2(-40, r + 16), label, 11, color);
     }
 
     private readonly List<Vector2> _dashes = new();
@@ -95,7 +110,9 @@ public partial class MapView
 
     private void WorkOutShadows()
     {
-        _shadowRuns.Clear();
+        _shadePoints.Clear();
+        _shadeColors.Clear();
+        _shadeCorners.Clear();
         _shadowEdges.Clear();
         _burnRings.Clear();
         var w = Sim.World;
@@ -241,7 +258,7 @@ public partial class MapView
             ScanRows(ShadowRow, edges, at => Hidden(at) ? 1 : 0, _ => ShadowColor, boxes);
         }
         // Edges are only worth drawing where the shadow itself shows.
-        if (_shadowRuns.Count == 0) _shadowEdges.Clear();
+        if (_shadeCorners.Count == 0) _shadowEdges.Clear();
     }
 
     /// <summary>
@@ -279,11 +296,21 @@ public partial class MapView
         return (circles, lines);
     }
 
+    /// <summary>One four-sided piece of shadow, blending from its left colour to its right one.</summary>
+    private void AddShade(Vector2 topLeft, Vector2 topRight, Vector2 bottomRight, Vector2 bottomLeft, Color left, Color right)
+    {
+        var n = _shadePoints.Count;
+        _shadePoints.AddRange(new[] { topLeft, topRight, bottomRight, bottomLeft });
+        _shadeColors.AddRange(new[] { left, right, right, left });
+        _shadeCorners.AddRange(new[] { n, n + 1, n + 2, n, n + 2, n + 3 });
+    }
+
     /// <summary>
-    /// Fills _shadowRuns one screen row at a time: cuts the row where it crosses any of the edges, asks
-    /// stateOf once in the middle of each piece (0 = nothing to draw), and joins neighbours in the same
-    /// state into one strip. The work depends on how many edges cross the screen, not on how big the
-    /// shadows are, so a shadow filling the screen (zoomed right in) costs no more than a small one.
+    /// Fills in the shadow shapes one screen row at a time: cuts the row where it crosses any of the edges, asks
+    /// stateOf once in the middle of each piece (0 = nothing to draw), and joins neighbours in the same state into
+    /// one strip. The strip's ends follow the edges that cut it from the row's top to its bottom, with a soft pixel
+    /// along each, so the shadows have straight, clean edges. The work depends on how many edges cross the screen,
+    /// not on how big the shadows are, so a shadow filling the screen (zoomed right in) costs no more than a small one.
     /// </summary>
     private void ScanRows(int rowPx, (List<(Vec2 At, double R)> Circles, List<(Vec2 At, Vec2 Dir)> Lines) edges,
         Func<Vec2, int> stateOf, Func<int, Color> colorOf, List<Rect2>? only = null)
@@ -293,7 +320,25 @@ public partial class MapView
         var centre = Camera.Center;
         var half = Camera.ScreenCenter;
         var rows = (int)Math.Ceiling(size.Y / rowPx);
-        var cuts = new List<double>();
+        var circles = edges.Circles;
+        var lines = edges.Lines;
+        var cuts = new List<(double X, int Edge, int Sign)>();
+        var bounds = new List<(double X, int Edge, int Sign)>();
+        var states = new List<int>();
+        double Px(double worldX) => (worldX - centre.X) * scale + half.X;
+        // Where an edge that cut the middle of a row crosses another height of it.
+        double EdgeAt((double X, int Edge, int Sign) c, double worldY)
+        {
+            if (c.Edge < 0) return c.X;
+            if (c.Edge < circles.Count)
+            {
+                var (at, r) = circles[c.Edge];
+                var dy = worldY - at.Y;
+                return Px(at.X + (Math.Abs(dy) >= r ? 0 : c.Sign * Math.Sqrt(r * r - dy * dy)));
+            }
+            var (la, dir) = lines[c.Edge - circles.Count];
+            return Px(la.X + (worldY - la.Y) * dir.X / dir.Y);
+        }
         for (var row = 0; row < rows; row++)
         {
             // Where on this row anything can show: the whole row, or only across the given boxes.
@@ -311,41 +356,73 @@ public partial class MapView
                     }
                 if (lo >= hi) continue;
             }
-            var y = centre.Y + ((row + 0.5) * rowPx - half.Y) / scale; // the row, as a line across the world
+            var y = centre.Y + ((row + 0.5) * rowPx - half.Y) / scale; // the row's middle, as a line across the world
             cuts.Clear();
-            cuts.Add(lo);
-            cuts.Add(hi);
-            void Cut(double worldX)
+            cuts.Add((lo, -1, 0));
+            cuts.Add((hi, -1, 0));
+            void Cut(double worldX, int edge, int sign)
             {
-                var x = (worldX - centre.X) * scale + half.X;
-                if (x > lo && x < hi) cuts.Add(x);
+                var x = Px(worldX);
+                if (x > lo && x < hi) cuts.Add((x, edge, sign));
             }
-            foreach (var (at, r) in edges.Circles)
+            for (var i = 0; i < circles.Count; i++)
             {
+                var (at, r) = circles[i];
                 var dy = y - at.Y;
                 if (Math.Abs(dy) >= r) continue;
                 var dx = Math.Sqrt(r * r - dy * dy);
-                Cut(at.X - dx);
-                Cut(at.X + dx);
+                Cut(at.X - dx, i, -1);
+                Cut(at.X + dx, i, 1);
             }
-            foreach (var (at, dir) in edges.Lines)
-                if (Math.Abs(dir.Y) > 1e-12) Cut(at.X + (y - at.Y) * dir.X / dir.Y);
-            cuts.Sort();
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var (at, dir) = lines[i];
+                if (Math.Abs(dir.Y) > 1e-12) Cut(at.X + (y - at.Y) * dir.X / dir.Y, circles.Count + i, 0);
+            }
+            cuts.Sort((a, b) => a.X.CompareTo(b.X));
 
-            var start = lo;
-            var last = 0;
+            // The states along the row, and the cuts between them (one more than the states).
+            bounds.Clear();
+            states.Clear();
+            bounds.Add(cuts[0]);
             for (var k = 0; k + 1 < cuts.Count; k++)
             {
-                var x0 = cuts[k];
-                var x1 = cuts[k + 1];
+                var x0 = cuts[k].X;
+                var x1 = cuts[k + 1].X;
                 if (x1 - x0 < 1e-6) continue;
                 var state = stateOf(new Vec2(centre.X + ((x0 + x1) / 2 - half.X) / scale, y));
-                if (state == last) continue;
-                if (last != 0) _shadowRuns.Add((new Rect2((float)start, row * rowPx, (float)(x0 - start), rowPx), colorOf(last)));
-                start = x0;
-                last = state;
+                if (states.Count > 0 && states[^1] == state) { bounds[^1] = cuts[k + 1]; continue; }
+                if (states.Count > 0) bounds[^1] = cuts[k];
+                states.Add(state);
+                bounds.Add(cuts[k + 1]);
             }
-            if (last != 0) _shadowRuns.Add((new Rect2((float)start, row * rowPx, (float)(hi - start), rowPx), colorOf(last)));
+            if (states.All(s => s == 0)) continue;
+            var top = (float)(row * rowPx);
+            var bottom = top + rowPx;
+            var yTop = centre.Y + (top - half.Y) / scale;
+            var yBottom = centre.Y + (bottom - half.Y) / scale;
+            double prevTop = EdgeAt(bounds[0], yTop), prevBottom = EdgeAt(bounds[0], yBottom), prevSoft = 0;
+            for (var k = 0; k < states.Count; k++)
+            {
+                double nextTop = Math.Max(prevTop, EdgeAt(bounds[k + 1], yTop)), nextBottom = Math.Max(prevBottom, EdgeAt(bounds[k + 1], yBottom));
+                var last = k == states.Count - 1;
+                var slope = (nextBottom - nextTop) / rowPx;
+                var soft = last ? 0 : Math.Min(0.8 * Math.Sqrt(1 + slope * slope), Math.Max(0, Math.Min(nextTop - prevTop, nextBottom - prevBottom) / 2));
+                var color = states[k] == 0 ? default : colorOf(states[k]);
+                if (states[k] != 0)
+                    AddShade(new Vector2((float)(prevTop + prevSoft), top), new Vector2((float)(nextTop - soft), top),
+                        new Vector2((float)(nextBottom - soft), bottom), new Vector2((float)(prevBottom + prevSoft), bottom), color, color);
+                if (!last)
+                {
+                    var next = states[k + 1] == 0 ? new Color(color, 0) : colorOf(states[k + 1]);
+                    if (states[k] == 0) color = new Color(next, 0);
+                    AddShade(new Vector2((float)(nextTop - soft), top), new Vector2((float)(nextTop + soft), top),
+                        new Vector2((float)(nextBottom + soft), bottom), new Vector2((float)(nextBottom - soft), bottom), color, next);
+                }
+                prevTop = nextTop;
+                prevBottom = nextBottom;
+                prevSoft = soft;
+            }
         }
     }
 

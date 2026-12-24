@@ -23,6 +23,7 @@ public partial class OpsMap : Control
     public Action<string> OnPickPlace { get; set; } = _ => { };
     public HashSet<string> Layers { get; set; } = new();
 
+    private readonly ChartScenery _scenery;
     private float _zoom = 1;
     private Vector2 _pan;
     private bool _dragging;
@@ -35,7 +36,6 @@ public partial class OpsMap : Control
 
     private static readonly Color Warn = Ui.Warn;
     private static readonly Color Good = new("6fdc8c");
-    private static readonly Color Grid = new(0.45f, 0.55f, 0.7f, 0.18f);
 
     public OpsMap()
     {
@@ -44,6 +44,7 @@ public partial class OpsMap : Control
         CustomMinimumSize = new Vector2(420, 360);
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         SizeFlagsVertical = SizeFlags.ExpandFill;
+        _scenery = ChartScenery.Behind(this);
         TooltipText = "Wheel to zoom, right-drag to pan, click a fleet or a place to pick it, double-click to reset the view";
     }
 
@@ -106,7 +107,6 @@ public partial class OpsMap : Control
     {
         if (GetWorld() is not World w) return;
         var font = ThemeDB.FallbackFont;
-        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.015f, 0.02f, 0.035f));
         _fleetSpots.Clear();
         _placeSpots.Clear();
 
@@ -121,15 +121,7 @@ public partial class OpsMap : Control
         _centre = new Vec2((minX + maxX) / 2, (minY + maxY) / 2);
         _scale = Math.Min(Size.X, Size.Y) / (span * 1.25) * _zoom;
 
-        // Orbits of the planets round the star, for bearings.
-        var star = w.Bodies.FirstOrDefault(b => b.Kind == BodyKind.Star);
-        if (star != null)
-        {
-            var sc = ToScreen(star.Position);
-            foreach (var p in w.Bodies.Where(b => b.Kind == BodyKind.Planet && b.ParentId == star.Id))
-                DrawArc(sc, (float)(Vec2.Distance(p.Position, star.Position) * _scale), 0, Mathf.Tau, 128, Grid, 1);
-            DrawCircle(sc, 5, new Color("ffd27a"));
-        }
+        _scenery.Set(w, w.Hour, ToScreen, _scale);
 
         // Cargo runs.
         if (Layers.Contains("runs"))
@@ -156,16 +148,14 @@ public partial class OpsMap : Control
                 DrawString(font, c + new Vector2(r + 3, 4), z.Name, HorizontalAlignment.Left, -1, 11, new Color(Ui.Player, 0.8f));
             }
 
-        // Bodies: planets and moons we, the rival or nobody hold.
-        foreach (var b in w.Bodies.Where(b => b.Kind != BodyKind.Star && b.Kind != BodyKind.Station))
+        // The planets' and moons' names, ringed in the colour of who holds them.
+        foreach (var (b, at, radius) in _scenery.Shown)
         {
-            var at = ToScreen(b.Position);
-            if (at.X < -50 || at.Y < -50 || at.X > Size.X + 50 || at.Y > Size.Y + 50) continue;
             var moon = b.Kind == BodyKind.Moon;
             var col = b.Owner is Side s ? Ui.SideColor(s) : new Color(b.Color);
-            DrawCircle(at, moon ? 2.5f : 4.5f, col);
+            if (b.Owner is Side) DrawArc(at, radius + 3, 0, Mathf.Tau, 32, new Color(col, 0.85f), 1.4f, true);
             if (!moon || _zoom > 3 || b.Owner == Side.Player)
-                DrawString(font, at + new Vector2(6, moon ? 12 : 4), b.Name, HorizontalAlignment.Left, -1, moon ? 10 : 12, new Color(col, moon ? 0.7f : 0.95f));
+                DrawString(font, at + new Vector2(radius + 6, moon ? 12 : 5), b.Name, HorizontalAlignment.Left, -1, moon ? 10 : 12, new Color(col.Lightened(0.25f), moon ? 0.7f : 0.95f));
         }
 
         // Cover rings: red dashed for open, amber for thin, a faint green for covered.

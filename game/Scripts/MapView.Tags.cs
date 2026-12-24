@@ -67,6 +67,7 @@ public partial class MapView
             if (!PlayerInfo.Has(MapLayer.Labels) && b.Id != SelectedId && b.Id != HoverId && b.ClaimSide == null && b.Owner == null) continue;
             shown.Add((b, at, r));
         }
+        KeepIconsClear();
         var tagged = shown.Select(s => s.Body.Id).ToHashSet();
         foreach (var (b, at, r) in shown.OrderBy(s => TagRank(s.Body)).ThenByDescending(s => s.Body.Radius))
         {
@@ -88,7 +89,7 @@ public partial class MapView
                 DrawArc(at, ring, 0, Mathf.Tau, 40, new Color(cc, 0.2f), 1, true);
                 notes.Add($"claiming {share * 100:0} %");
             }
-            if (b.Id == SelectedId) { ring = Math.Max(ring, r + 6); DrawArc(at, r + 6, 0, Mathf.Tau, 48, new Color(Ui.Text, 0.8f), 1.2f, true); }
+            if (b.Id == SelectedId) { ring = Math.Max(ring, r + 6); Circle(at, r + 6, new Color(Ui.Text, 0.8f), 1.2f); }
             var hidden = b.Kind == BodyKind.Planet ? w.Bodies.Count(m => m.ParentId == b.Id && m.Kind == BodyKind.Moon && !tagged.Contains(m.Id)) : 0;
             DrawTag(b, at, ring, notes, hidden, screen);
         }

@@ -92,6 +92,9 @@ public partial class MapView : Node2D
     /// <summary>Where a body, ship or fleet is drawn this frame (blended), in world units.</summary>
     public Vec2? DrawnPosition(int id) => _drawn.TryGetValue(id, out var p) ? p : null;
 
+    /// <summary>Where a body, ship or fleet is on screen this frame; a fleet in orbit stands beside its planet when the view is far out.</summary>
+    public Vector2? SpotOf(int id) => DrawnPosition(id) is Vec2 v && v.IsFinite ? _fleetAt.TryGetValue(id, out var beside) ? beside : Camera.ToScreen(v) : null;
+
     public double ScreenRadius(Body b) => Math.Max(MinRadius(b), b.Radius * Camera.Scale);
 
     /// <summary>
@@ -206,20 +209,8 @@ public partial class MapView : Node2D
     /// </summary>
     private void Dashed(Vector2 from, Vector2 to, Color color, float width = -1, float dash = 2)
     {
-        var size = GetViewportRect().Size;
-        const float margin = 64;
+        if (!OnScreenPart(from, to, 64, out var t0, out var t1)) return;
         var d = to - from;
-        float t0 = 0, t1 = 1;
-        bool Clip(float p, float q)
-        {
-            if (Mathf.Abs(p) < 1e-9f) return q >= 0;
-            var r = q / p;
-            if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
-            else { if (r < t0) return false; if (r < t1) t1 = r; }
-            return true;
-        }
-        if (!Clip(-d.X, from.X + margin) || !Clip(d.X, size.X + margin - from.X)
-            || !Clip(-d.Y, from.Y + margin) || !Clip(d.Y, size.Y + margin - from.Y)) return;
         var length = d.Length();
         if (length < 1e-3f) return;
         // Start on a whole dash period from the line's own start.
@@ -229,6 +220,51 @@ public partial class MapView : Node2D
         var b = from + d * t1;
         if (a.DistanceSquaredTo(b) < 1) return;
         DrawDashedLine(a, b, color, width, dash);
+    }
+
+    /// <summary>Which part of a line (0 at its start, 1 at its end) lies on the screen or within the margin round it. False when none does.</summary>
+    private bool OnScreenPart(Vector2 from, Vector2 to, float margin, out float t0, out float t1)
+    {
+        var size = Camera.ScreenSize;
+        var d = to - from;
+        float start = 0, end = 1;
+        bool Clip(float p, float q)
+        {
+            if (Mathf.Abs(p) < 1e-9f) return q >= 0;
+            var r = q / p;
+            if (p < 0) { if (r > end) return false; if (r > start) start = r; }
+            else { if (r < start) return false; if (r < end) end = r; }
+            return true;
+        }
+        var on = Clip(-d.X, from.X + margin) && Clip(d.X, size.X + margin - from.X) && Clip(-d.Y, from.Y + margin) && Clip(d.Y, size.Y + margin - from.Y);
+        (t0, t1) = (start, end);
+        return on;
+    }
+
+    /// <summary>A thin circle that looks round at any size: more pieces the bigger it is.</summary>
+    private void Circle(Vector2 at, float r, Color color, float width) =>
+        DrawArc(at, r, 0, Mathf.Tau, Math.Clamp((int)(r / 3), 48, 1024), color, width, true);
+
+    /// <summary>
+    /// A filled circle that looks round at any size. Godot's own has 64 straight sides, which show once it is bigger
+    /// than the screen: then only the part on screen is filled, with a fine edge.
+    /// </summary>
+    private void Disc(Vector2 at, float r, Color color)
+    {
+        if (r < 300) { DrawCircle(at, r, color); return; }
+        var screen = new Rect2(Vector2.Zero, Camera.ScreenSize);
+        var corners = new[] { screen.Position, new Vector2(screen.End.X, 0), screen.End, new Vector2(0, screen.End.Y) };
+        if (corners.All(c => c.DistanceTo(at) <= r)) { DrawRect(screen, color); return; }
+        // The slice of the circle that faces the screen; all of it when its middle is on or near the screen.
+        var toScreen = screen.GetCenter() - at;
+        var across = screen.Size.Length() / 2;
+        var half = toScreen.Length() > 2 * across ? Mathf.Asin(across / toScreen.Length()) * 1.2f : Mathf.Pi;
+        var n = Math.Clamp((int)(half * r / 6), 48, 1024);
+        var points = new List<Vector2>(n + 2);
+        if (half < Mathf.Pi) points.Add(at);
+        for (var i = 0; i <= n; i++)
+            if (i < n || half < Mathf.Pi) points.Add(at + Vector2.FromAngle(toScreen.Angle() - half + 2 * half * i / n) * r);
+        foreach (var piece in Geometry2D.IntersectPolygons(points.ToArray(), corners)) this.FillPolygon(piece, color);
     }
 
     public override void _Draw()
@@ -246,6 +282,8 @@ public partial class MapView : Node2D
         var star = w.Bodies.FirstOrDefault(b => b.ParentId == null);
 
         var fancy = Graphics.Fancy;
+        SpreadOrbiters();
+        _lateNotes.Clear();
         BeginFx();
         if (!fancy) foreach (var belt in w.Belts.Where(b => b.Kind != BeltKind.Radiation)) DrawBelt(belt);
         else DrawBeltDust();
@@ -274,7 +312,11 @@ public partial class MapView : Node2D
 
         if (!Quiet)
         {
-            if (fancy && PlayerInfo.Has(MapLayer.NameTags)) DrawBodyTags();
+            if (fancy && PlayerInfo.Has(MapLayer.NameTags))
+            {
+                DrawBodyTags();
+                PlaceFleetNotes();
+            }
             else DrawBodyLabels();
         }
 
@@ -302,6 +344,7 @@ public partial class MapView : Node2D
         DrawLifeboats();
         foreach (var f in w.Fleets.Where(Shown)) DrawFleet(f);
         if (!Quiet) DrawLag();
+        DrawLateNotes();
         DrawMarkedBattle();
         if (fancy) DrawMissileSmoke();
         DrawMinefields();
@@ -318,8 +361,8 @@ public partial class MapView : Node2D
         {
             if (zR > 0)
             {
-                DrawCircle(zAt, zR, new Color(zColor, 0.08f));
-                DrawArc(zAt, zR, 0, Mathf.Tau, 96, new Color(zColor, 0.85f), 1.5f, true);
+                Disc(zAt, zR, new Color(zColor, 0.08f));
+                Circle(zAt, zR, new Color(zColor, 0.85f), 1.5f);
             }
             DrawCircle(zAt, 3, zColor);
             var size = _font.GetStringSize(zHint, HorizontalAlignment.Left, -1, 15);
@@ -341,8 +384,8 @@ public partial class MapView : Node2D
         {
             var r = (float)(mm * Camera.Scale);
             if (r < 12 || r > 5000) return;
-            DrawArc(at, r, 0, Mathf.Tau, 96, new Color(color, alpha), 1, true);
-            DrawString(_font, at + new Vector2(6, -r - 4), label, HorizontalAlignment.Left, -1, 13, new Color(color, alpha + 0.45f));
+            Circle(at, r, new Color(color, alpha), 1);
+            Note(at, new Vector2(6, -r - 4), label, 13, new Color(color, alpha + 0.45f));
         }
         string Km(double mm) => $"{mm * 1000:#,0} km";
         Ring(c.ContactRangeMm, 0.12f, $"Contact {Km(c.ContactRangeMm)}: battle time starts");
@@ -357,8 +400,8 @@ public partial class MapView : Node2D
             var r = (float)(sees * Camera.Scale);
             if (r >= 12 && r <= 5000)
             {
-                DrawArc(at, r, 0, Mathf.Tau, 96, new Color(Ui.Text, 0.12f), 1, true);
-                DrawString(_font, at + new Vector2(6, r + 14), $"Sees a cold frigate {Km(sees)}", HorizontalAlignment.Left, -1, 13, new Color(Ui.Text, 0.45f));
+                Circle(at, r, new Color(Ui.Text, 0.12f), 1);
+                Note(at, new Vector2(6, r + 14), $"Sees a cold frigate {Km(sees)}", 13, new Color(Ui.Text, 0.45f));
             }
         }
     }
@@ -455,14 +498,13 @@ public partial class MapView : Node2D
             if (!Camera.OnScreen(at, r + 20)) continue;
             var c = m.Side == Side.Player ? Ui.Player : Ui.Danger;
             DrawCircle(at, r, new Color(c, 0.05f));
-            DrawArc(at, r, 0, Mathf.Tau, 48, new Color(c, 0.55f), 1.2f, true);
+            Circle(at, r, new Color(c, 0.55f), 1.2f);
             for (var i = 0; i < 8; i++)
             {
                 var a = i * Mathf.Tau / 8;
                 DrawCircle(at + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r * 0.6f, 1.5f, new Color(c, 0.6f));
             }
-            DrawString(_font, at + new Vector2(r + 4, 4), $"{(m.Side == Side.Player ? "Our" : "Enemy")} mines ({m.Mines:0}{(m.Iff ? ", IFF" : "")})",
-                HorizontalAlignment.Left, -1, 11, new Color(c, 0.8f));
+            Note(at, new Vector2(r + 4, 4), $"{(m.Side == Side.Player ? "Our" : "Enemy")} mines ({m.Mines:0}{(m.Iff ? ", IFF" : "")})", 11, new Color(c, 0.8f));
         }
     }
 
@@ -492,8 +534,7 @@ public partial class MapView : Node2D
             var color = Ui.SideColor(m.Side);
             DrawArc(at, 3, 0, Mathf.Tau, 10, new Color(color, 0.6f), 1);
             if (shown++ == 0 || Camera.Scale > 2)
-                DrawString(_font, at + new Vector2(6, 4), m.WakeHour > w.Hour ? $"wakes in {Format.Hours(m.WakeHour - w.Hour)}" : "armed",
-                    HorizontalAlignment.Left, -1, 10, new Color(color, 0.7f));
+                Note(at, new Vector2(6, 4), m.WakeHour > w.Hour ? $"wakes in {Format.Hours(m.WakeHour - w.Hour)}" : "armed", 10, new Color(color, 0.7f));
         }
     }
 
@@ -527,7 +568,7 @@ public partial class MapView : Node2D
             }
             var gap = b.ClaimSide != null ? 14 : 5; // clear of the claim ring
             DrawString(_font, at + new Vector2(r + gap, 5), name, HorizontalAlignment.Left, -1, b.Kind == BodyKind.Moon ? 12 : 14, color);
-            if (b.Id == SelectedId) DrawArc(at, r + 5, 0, Mathf.Tau, 48, new Color(Ui.Text, 0.8f), 1.2f, true);
+            if (b.Id == SelectedId) Circle(at, r + 5, new Color(Ui.Text, 0.8f), 1.2f);
         }
     }
 
@@ -639,7 +680,7 @@ public partial class MapView : Node2D
     private void DrawFleet(Fleet f)
     {
         if (!_drawn.TryGetValue(f.Id, out var world) || !world.IsFinite) return;
-        var at = Camera.ToScreen(world);
+        var at = FleetSpot(f, world);
         if (!Camera.OnScreen(at, 400)) return;
         var onlyThere = OnlyThere.Contains(f.Id) && f.Id != SelectedId && f.Id != HoverId;
         var color = new Color(Ui.SideColor(f.Side), onlyThere ? 0.45f : 1);
@@ -658,7 +699,7 @@ public partial class MapView : Node2D
                 if (Quiet) continue;
                 if (known && !CloseUp) DrawDamageStrip(p + new Vector2(-8, -16), new[] { s });
                 if (Camera.Scale > 0.05 || f.Id == SelectedId)
-                    DrawString(_font, p + new Vector2(12, -8), known ? s.Name : "unknown ship", HorizontalAlignment.Left, -1, nameSize, color);
+                    Note(p, new Vector2(12, -8), known ? s.Name : "unknown ship", nameSize, color, f.Id == SelectedId);
             }
         }
         else
@@ -677,24 +718,27 @@ public partial class MapView : Node2D
         if (FleetTags.Of(f.Id) is Color tagged)
             FleetTags.Draw(this, at + new Vector2(-16, apart ? 18 : -12), onlyThere ? 7 : 10, new Color(tagged, onlyThere ? 0.6f : 1), f.Side == Side.Player);
         if (apart && SpeedTag(f) is { Length: > 0 } tag)
-            DrawString(_font, at + new Vector2(12, 22), $"{f.Name}{tag}", HorizontalAlignment.Left, -1, nameSize, color);
+            Note(at, new Vector2(12, 22), $"{f.Name}{tag}", nameSize, color, f.Id == SelectedId);
         if (!apart)
         {
             // Zoomed out: the fleet is one icon with a count.
-            var label = (ships.Count > 1 ? $"{f.Name} ({ships.Count} ships)" : $"{f.Name}: {(known ? ships.FirstOrDefault()?.Name : "1 ship")}") + SpeedTag(f)
-                        + (f.Side != Side.Player ? AgeTag(f) : "");
-            if (f.Id == SelectedId || f.Id == HoverId || Camera.Scale > 0.01)
+            var label = FleetLabel(f, ships, known);
+            if (NotesGiveWay)
+            {
+                if (_fleetNote.TryGetValue(f.Id, out var spot)) DrawNote(spot, label, nameSize, color);
+            }
+            else if (f.Id == SelectedId || f.Id == HoverId || Camera.Scale > 0.01)
                 DrawString(_font, at + new Vector2(12, -8), label, HorizontalAlignment.Left, -1, nameSize, color);
         }
         if (f.Side == Side.Player) DrawHeat(f, ships, at);
         // A stuck or refused order shows under the name, so it is seen without opening the fleet.
         if (f.Side == Side.Player && (f.Id == SelectedId || f.Id == HoverId || Camera.Scale > 0.01)
             && FleetPanel.OrderStatus(Sim.World, f).FirstOrDefault(IsWarning) is string stuck)
-            DrawString(_font, at + new Vector2(12, apart ? 36 : 7), stuck.Length > 60 ? stuck[..58] + "…" : stuck, HorizontalAlignment.Left, -1, 11, Ui.Warn);
+            Note(at, new Vector2(apart ? 12 : NameGap(f), apart ? 36 : 18), stuck.Length > 60 ? stuck[..58] + "…" : stuck, 11, Ui.Warn, must: true);
         if (f.Id == SelectedId || GroupIds.Contains(f.Id))
         {
             var radius = apart ? (float)(Fleets.FormationSpacing * 1.6 * Camera.Scale) + 14 : 14f;
-            DrawArc(at, radius, 0, Mathf.Tau, 48, color, 1.5f, true);
+            Circle(at, radius, color, 1.5f);
         }
     }
 
@@ -719,7 +763,7 @@ public partial class MapView : Node2D
         var tag = overheated ? "OVERHEATED" : f.Radiators == RadiatorMode.Cold ? (Heat.ColdClockHours(w, f) is double c ? $"running cold, {Format.Hours(c)} left" : "running cold")
             : radiatorsIn ? "radiators in" : null;
         if (tag != null && (f.Id == SelectedId || overheated || Camera.Scale > 0.01))
-            DrawString(_font, at + new Vector2(12, 36), tag, HorizontalAlignment.Left, -1, 10, overheated ? Ui.Danger : new Color(Ui.Rival, 0.85f));
+            Note(at, new Vector2(ShipsApart ? 12 : NameGap(f), 22), tag, 10, overheated ? Ui.Danger : new Color(Ui.Rival, 0.85f), overheated);
     }
 
     private void DrawBars(Vector2 origin, IReadOnlyList<Ship> ships)
@@ -870,8 +914,8 @@ public partial class MapView : Node2D
             {
                 var lit = BattleReach == ring.Color;
                 DrawArc(at, r, 0, Mathf.Tau, Math.Clamp((int)(r / 3), 96, 1024), new Color(ring.Color, lit ? 1f : 0.85f), lit ? ring.Width * 2.2f : ring.Width, true);
-                if (lit) DrawCircle(at, r, new Color(ring.Color, 0.08f));
-                if (ring.Color == EngagementRings.Railguns) DrawCircle(at, r, new Color(ring.Color, 0.06f)); // where your guns bite
+                if (lit) Disc(at, r, new Color(ring.Color, 0.08f));
+                if (ring.Color == EngagementRings.Railguns) Disc(at, r, new Color(ring.Color, 0.06f)); // where your guns bite
             }
             if (EngagementRings.LabelPoint(at, r, open) is Vector2 lp)
             {
@@ -987,7 +1031,7 @@ public partial class MapView : Node2D
                 DrawLine(at + new Vector2(-4, 4), at + new Vector2(4, -4), faint, 1);
                 if (s.FleetId == SelectedId || s.FleetId == HoverId)
                 {
-                    DrawString(_font, at + new Vector2(10, -6), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): last seen {Format.Hours(Math.Max(0, DrawHour - s.Hour))} ago", HorizontalAlignment.Left, -1, 12, new Color(tint, 0.6f));
+                    Note(at, new Vector2(10, -6), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): last seen {Format.Hours(Math.Max(0, DrawHour - s.Hour))} ago", 12, new Color(tint, 0.6f));
                     DrawArc(at, 12, 0, Mathf.Tau, 32, tint, 1.5f, true);
                 }
                 continue;
@@ -1007,10 +1051,10 @@ public partial class MapView : Node2D
             if (moving)
             {
                 DrawDiamond(guess, 7, new Color(tint, 0.75f), false);
-                DrawString(_font, guess + new Vector2(12, -8), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): predicted, last seen {ago} ago", HorizontalAlignment.Left, -1, 12, new Color(tint, 0.75f));
+                Note(guess, new Vector2(s.FleetId == SelectedId ? 20 : 12, -8), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): predicted, last seen {ago} ago", 12, new Color(tint, 0.75f));
             }
             else if (s.FleetId == SelectedId || s.FleetId == HoverId || Camera.Scale > 0.01)
-                DrawString(_font, at + new Vector2(12, -8), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): last seen {ago} ago", HorizontalAlignment.Left, -1, 12, color);
+                Note(at, new Vector2(s.FleetId == SelectedId ? 20 : 12, -8), $"{s.Name} ({Wording.Count(s.Ships, "ship")}): last seen {ago} ago", 12, color);
             if (s.FleetId == SelectedId) DrawArc(moving ? guess : at, 15, 0, Mathf.Tau, 32, tint, 1.5f, true);
         }
     }
@@ -1207,7 +1251,7 @@ public partial class MapView : Node2D
                 if (mine) DrawString(_font, at + new Vector2(10, -6), $"{i + 1}", HorizontalAlignment.Left, -1, 12, new Color(baseColor, 0.9f));
             }
             if (mine && ahead.Count > 0)
-                DrawString(_font, Camera.ToScreen(ahead[^1]) + new Vector2(10, 10), "drag to change", HorizontalAlignment.Left, -1, 11, new Color(baseColor, 0.6f));
+                Note(Camera.ToScreen(ahead[^1]), new Vector2(10, 10), "drag to change", 11, new Color(baseColor, 0.6f));
         }
         if (flight.Arrival == ArrivalStyle.FastPass)
         {
@@ -1224,7 +1268,7 @@ public partial class MapView : Node2D
             var planetThen = Camera.ToScreen(FlightPlanner.PredictBody(Sim.World, swing, flight.FlybyHour));
             DrawArc(planetThen, (float)ScreenRadius(swing) + 3, 0, Mathf.Tau, 24, new Color(baseColor, alpha * 0.5f), 1, true);
             DrawArc(at, 6, 0, Mathf.Tau, 12, new Color(baseColor, Math.Min(1f, alpha + 0.2f)), 1.5f, true);
-            DrawString(_font, at + new Vector2(9, 14), $"swing past {swing.Name}", HorizontalAlignment.Left, -1, 11, new Color(baseColor, 0.8f));
+            Note(at, new Vector2(9, 14), $"swing past {swing.Name}", 11, new Color(baseColor, 0.8f));
         }
         if (flight.TargetBodyId is int bodyId && Sim.World.FindBody(bodyId) is Body body)
         {
@@ -1236,9 +1280,9 @@ public partial class MapView : Node2D
         var togo = RemainingLength(flight, now);
         var short_ = $"{Format.Hours(left)} · {Format.Distance(togo)} to go";
         if (preview || f.Id == SelectedId)
-            DrawString(_font, end + new Vector2(8, 16), $"{GameTime.Format((long)flight.ArriveHour)} · {short_}", HorizontalAlignment.Left, -1, 12, new Color(baseColor, alpha));
+            Note(end, new Vector2(8, 16), $"{GameTime.Format((long)flight.ArriveHour)} · {short_}", 12, new Color(baseColor, alpha), true);
         else if (f.Side == Side.Player || RevealAll)
-            DrawString(_font, end + new Vector2(8, 16), short_, HorizontalAlignment.Left, -1, 11, new Color(baseColor, alpha * 0.9f));
+            Note(end, new Vector2(8, 16), short_, 11, new Color(baseColor, alpha * 0.9f));
     }
 
     /// <summary>Length of the path still ahead (Mm), sampled along each leg.</summary>
@@ -1293,7 +1337,7 @@ public partial class MapView : Node2D
             if (Sim.World.FleetOf(s) is not Fleet owner || !Shown(owner)) continue;
             if (!_drawn.TryGetValue(s.FleetId, out var fp) || !fp.IsFinite) continue;
             var p = ShipsApart && _drawn.TryGetValue(s.Id, out var sp) ? sp : fp;
-            var d = Camera.ToScreen(p).DistanceTo(screen);
+            var d = (ShipsApart ? Camera.ToScreen(p) : FleetSpot(owner, p)).DistanceTo(screen);
             if (d < bestD) { bestD = d; best = s.FleetId; }
         }
         foreach (var sight in Sensors.Known(Sim.World, seat: Lagging))

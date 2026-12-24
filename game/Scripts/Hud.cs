@@ -87,7 +87,6 @@ public partial class Hud : CanvasLayer
 
         _scaleBar = new ScaleBar { Camera = _screen.Camera };
         _scaleBar.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.KeepSize, 16);
-        _scaleBar.Position += new Vector2(0, -60);
         AddChild(_scaleBar);
 
         var help = _help = Ui.Label("Wheel zoom · WASD pan · click select · right-click route or attack · Space pause · F1 every key", 12, Ui.Dim);
@@ -257,6 +256,7 @@ public partial class Hud : CanvasLayer
                        + (sim.RuleViolations > 0 ? $" · rule failures: {sim.RuleViolations}" : "")
                        + (second.Length > 0 ? "\n" + second : "");
         _status.Modulate = silent ? Ui.Danger : Colors.White;
+        _scaleBar.Position = new Vector2(16, GetViewport().GetVisibleRect().Size.Y - ScaleUp);
         _scaleBar.QueueRedraw();
         BenchProbe.Lap("top-status");
 
@@ -290,18 +290,19 @@ public partial class Hud : CanvasLayer
             var view = GetViewport().GetVisibleRect().Size;
             var barWidth = Math.Min(view.X * 0.55f, 900);
             // In the battle view the news line sits just above its cards and timeline.
-            _bottomBar.Position = new Vector2(16, _screen.BattleView && _battleScreen.Visible ? _battleScreen.BottomTop - 36 : view.Y - 64);
-            _bottomBar.Size = new Vector2(barWidth, 30);
+            var barHeight = Mathf.Max(30, _bottomBar.GetCombinedMinimumSize().Y);
+            _bottomBar.Position = new Vector2(16, _screen.BattleView && _battleScreen.Visible ? _battleScreen.BottomTop - 36 : view.Y - NewsUp - barHeight);
+            _bottomBar.Size = new Vector2(barWidth, barHeight);
             _bottomBar.Refresh(w, barWidth);
         BenchProbe.Lap("bottombar");
             // Wide events (a flare, a comet pass): a banner centred under the top bar, below the battle line if there is one.
-            _eventBanner.Refresh(w);
-        BenchProbe.Lap("banner");
             var under = _battle.Text.Length > 0 ? _battle.Position.Y + _battle.Size.Y + 4 : ContentTop + 4;
             // Keep it clear of the left-hand panels (Empire, Needs you) and off the full screens, which have their own headers.
             var left = 16f;
             foreach (var p in new Control[] { _empire, _side })
                 if (p.Visible) left = Mathf.Max(left, p.Position.X + p.Size.X * p.Scale.X + 12);
+            _eventBanner.Refresh(w, view.X - 16 - left);
+            BenchProbe.Lap("banner");
             var x = Mathf.Max(left, (view.X - _eventBanner.Size.X) / 2);
             if (x + _eventBanner.Size.X > view.X - 16) x = Mathf.Max(left, view.X - 16 - _eventBanner.Size.X);
             _eventBanner.Position = new Vector2(x, under);
@@ -353,9 +354,11 @@ public partial class Hud : CanvasLayer
         BenchProbe.Lap("side-panel");
         var leftEdge = _side.Visible ? 16 + SidePanel.Width + 36 : _tray.Visible ? _tray.Position.X + _tray.Size.X + 16 : 16;
         _contacts.Position = new Vector2(leftEdge, ContentTop + 8);
-        // Under the BATTLE TIME line when the two would overlap.
+        // Under the BATTLE TIME line and the event banner when they would overlap.
         if (_battle.Visible && _battle.Text.Length > 0 && _contacts.GetRect().Intersects(_battle.GetRect()))
             _contacts.Position = new Vector2(leftEdge, _battle.Position.Y + _battle.Size.Y + 4);
+        if (_eventBanner.Visible && _contacts.GetRect().Intersects(_eventBanner.GetRect()))
+            _contacts.Position = new Vector2(leftEdge, _eventBanner.Position.Y + _eventBanner.Size.Y + 4);
         _mindPanel.Position = new Vector2(leftEdge, _mindPanel.Position.Y);
         var covered = _research.Visible || _colonies.Visible || _fleets.Visible || _ships.Visible || _ground.Visible || _fitting.Visible || _empire.Visible || _plannerPanel.Visible || _reportPanel.Visible || _replayPanel.Visible || _menu.Visible;
         _contacts.Refresh();
@@ -443,6 +446,9 @@ public partial class Hud : CanvasLayer
     }
 
     public void TickShip(int shipId) => _fleetPanel.TickOnly(shipId);
+
+    /// <summary>The bottom-left corner, from the bottom up: the key hints, then the news line, then the scale bar this far up.</summary>
+    public const float NewsUp = 38, ScaleUp = 86;
 
     /// <summary>Where the lines and banners in the middle under the top bar end: messages come below them (see ToastStack).</summary>
     public static float CentreBottom { get; private set; } = 108;

@@ -25,7 +25,7 @@ public partial class MapView
             var color = new Color(Ui.Dim, 0.25f + 0.5f * sure);
             DrawLine(at + new Vector2(-4, -4), at + new Vector2(4, 4), color, 1);
             DrawLine(at + new Vector2(-4, 4), at + new Vector2(4, -4), color, 1);
-            DrawString(_font, at + new Vector2(7, 4), $"{f.Name} · {f.Ships} · {Format.Hours(w.Hour - f.Hour)} ago", HorizontalAlignment.Left, -1, 10, color);
+            Note(at, new Vector2(7, 4), $"{f.Name} · {f.Ships} · {Format.Hours(w.Hour - f.Hour)} ago", 10, color);
         }
     }
 
@@ -55,8 +55,7 @@ public partial class MapView
                 if (Camera.OnScreen(at, 200) && row < 3)
                 {
                     if (row == 0) DrawDashedCircle(at, 26, tint, null);
-                    DrawString(_font, at + new Vector2(-60, 40 + 13 * row), $"Heard: {Intentions.What(i)} · {Intentions.When(w, i)} · {sure:P0}",
-                        HorizontalAlignment.Left, -1, 11, tint);
+                    Note(at, new Vector2(14, 40 + 13 * row), $"Heard: {Intentions.What(i)} · {Intentions.When(w, i)} · {sure:P0}", 11, tint);
                 }
             }
             if (Sensors.Find(w, Side.Player, i.FleetId, seat: Lagging) is Sighting s && i.Kind != PlanKind.Massing)
@@ -64,7 +63,11 @@ public partial class MapView
                 var from = Camera.ToScreen(s.Visible ? s.Position : s.Guess(DrawHour));
                 if (target is Vector2 to && from.DistanceTo(to) > 30) Dashed(from, to, new Color(tint, tint.A * 0.5f), 1, 9);
                 if (Camera.OnScreen(from, 100))
-                    DrawString(_font, from + new Vector2(12, 22), $"heard: {Intentions.What(i)}", HorizontalAlignment.Left, -1, 11, tint);
+                {
+                    // With the plan already named at its target close by, saying it again only crowds the map.
+                    if (target is not Vector2 near || from.DistanceTo(near) > 60)
+                        Note(from, new Vector2(12, 22), $"heard: {Intentions.What(i)}", 11, tint);
+                }
             }
         }
     }
@@ -89,7 +92,7 @@ public partial class MapView
             var r = (float)(hours * (PossibleSpreadMmPerHour + PossibleTurnShare * s.Velocity.Length) * Camera.Scale);
             if (r < 10 || !Camera.OnScreen(guess, r + 50)) continue;
             var color = new Color(Ui.Rival, 0.5f);
-            DrawCircle(guess, Math.Min(r, 4000), new Color(Ui.Rival, 0.05f));
+            Disc(guess, r, new Color(Ui.Rival, 0.05f));
             DrawDashedCircle(guess, r, color, null);
             // A cone from the last sighting to the area: the two tangent lines.
             var d = from.DistanceTo(guess);
@@ -103,8 +106,7 @@ public partial class MapView
             }
             var note = s.State == SignatureState.Burn ? "; it was burning, so it may have turned" : "";
             if (s.FleetId == SelectedId || s.FleetId == HoverId || r < 400)
-                DrawString(_font, guess + new Vector2(-60, Math.Min(r, 300) + 14), $"{s.Name} could be in here ({Format.Hours(hours)} unseen{note})",
-                    HorizontalAlignment.Left, -1, 11, color);
+                Note(guess, new Vector2(-60, Math.Min(r, 300) + 14), $"{s.Name} could be in here ({Format.Hours(hours)} unseen{note})", 11, color);
         }
     }
 
@@ -153,7 +155,7 @@ public partial class MapView
             if (!Camera.OnScreen(a, 400) && !Camera.OnScreen(b, 400)) continue;
             Dashed(a, b, color, 1.2f, 6);
             var mid = (a + b) / 2;
-            DrawString(_font, mid + new Vector2(4, -4), f.SupplyRunFor != null ? "supply run" : "settlers", HorizontalAlignment.Left, -1, 10, color);
+            Note(mid, new Vector2(4, -4), f.SupplyRunFor != null ? "supply run" : "settlers", 10, color);
         }
     }
 }

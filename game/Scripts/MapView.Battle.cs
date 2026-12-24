@@ -74,9 +74,8 @@ public partial class MapView
                 {
                     var seenAt = Camera.ToScreen(s.Position);
                     DrawArc(seenAt, 8, 0, Mathf.Tau, 20, new Color(Ui.Rival, 0.6f), 1.5f, true);
-                    DrawString(_font, seenAt + new Vector2(11, -8), $"last seen {Lightlag.Sim.Core.Engagement.Duration(Math.Max(0, w.Hour - s.Hour))} ago",
-                        HorizontalAlignment.Left, -1, 11, new Color(Ui.Rival, 0.7f));
-                    DrawString(_font, Camera.ToScreen(e.EnemyAt) + new Vector2(12, 24), "predicted position", HorizontalAlignment.Left, -1, 11, new Color(Ui.Rival, 0.7f));
+                    Note(seenAt, new Vector2(11, -8), $"last seen {Lightlag.Sim.Core.Engagement.Duration(Math.Max(0, w.Hour - s.Hour))} ago", 11, new Color(Ui.Rival, 0.7f));
+                    Note(Camera.ToScreen(e.EnemyAt), new Vector2(12, 24), "predicted position", 11, new Color(Ui.Rival, 0.7f));
                 }
             }
 
@@ -89,7 +88,7 @@ public partial class MapView
                 DrawLine(a, b, new Color(Gold, lead ? 1f : 0.6f), lead ? 2 : 1.2f);
                 DrawArc(a, 5, 0, Mathf.Tau, 16, Gold, 1.5f, true);
                 var text = lead ? $"Closest pass in {Lightlag.Sim.Core.Engagement.Duration(e.ClosestInHours)} · {Format.Distance(e.ClosestGap)}" : $"{e.Mine.Name}: closest";
-                DrawString(_font, a + new Vector2(10, 18), text, HorizontalAlignment.Left, -1, lead ? 12 : 11, Gold);
+                Note(a, new Vector2(10, 18), text, lead ? 12 : 11, Gold, true);
             }
         }
     }
@@ -120,7 +119,7 @@ public partial class MapView
                 {
                     var at = Camera.ToScreen(leg.PositionAt(t));
                     DrawDiamond(at, 6, Braking, false);
-                    if (lead) DrawString(_font, at + new Vector2(9, -6), $"flip and brake in {Lightlag.Sim.Core.Engagement.Duration(t - now)}", HorizontalAlignment.Left, -1, 11, Braking);
+                    if (lead) Note(at, new Vector2(9, -6), $"flip and brake in {Lightlag.Sim.Core.Engagement.Duration(t - now)}", 11, Braking, true);
                     goto flipped;
                 }
                 before = c;
@@ -133,7 +132,7 @@ public partial class MapView
             DrawLine(end + new Vector2(-6, -6), end + new Vector2(6, 6), Gold, 2);
             DrawLine(end + new Vector2(-6, 6), end + new Vector2(6, -6), Gold, 2);
             if (lead)
-                DrawString(_font, end + new Vector2(10, -8), $"meets {e.EnemyName} in {Lightlag.Sim.Core.Engagement.Duration(flight.ArriveHour - now)}", HorizontalAlignment.Left, -1, 11, Gold);
+                Note(end, new Vector2(10, -8), $"meets {e.EnemyName} in {Lightlag.Sim.Core.Engagement.Duration(flight.ArriveHour - now)}", 11, Gold, true);
         }
     }
 }

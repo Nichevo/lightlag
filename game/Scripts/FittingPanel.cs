@@ -20,7 +20,7 @@ public partial class FittingPanel : PanelContainer
 
     public override void _Ready()
     {
-        Ui.StylePanel(this, 16);
+        Ui.StylePanel(this, 16, solid: true);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(760, 560) };
         _box = new VBoxContainer { CustomMinimumSize = new Vector2(740, 0) };
         _box.AddThemeConstantOverride("separation", 10);
