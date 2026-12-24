@@ -142,6 +142,8 @@ public partial class Hud : CanvasLayer
         watchText.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         watchRow.AddChild(watchText);
         var takeOver = Ui.Button("Take over my side", () => _screen.TakeOver(), 15);
+        takeOver.CustomMinimumSize = new Vector2(180, 34);
+        takeOver.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
         takeOver.TooltipText = "Stop watching and play on from here: your side's orders become yours, and the fog comes back";
         watchRow.AddChild(takeOver);
         _watchBar = Ui.Panel(watchRow, 8);
@@ -336,7 +338,7 @@ public partial class Hud : CanvasLayer
         // Watching the computers play: both minds, yours first (shorter, so the two fit).
         if (_mindPanel.Visible)
             _mind.Text = Mind.Of(w, Side.Player) is MindState yours
-                ? MindText(w, yours, 4) + "\n\n" + MindText(w, rivalMind!, 4)
+                ? MindText(w, yours, compact: true) + "\n\n" + MindText(w, rivalMind!, compact: true)
                 : MindText(w, rivalMind!);
         _end.Visible = w.Winner != null && _screen.ShowEnd;
         if (_end.Visible) _end.Refresh(w);
@@ -446,7 +448,7 @@ public partial class Hud : CanvasLayer
     }
 
     /// <summary>Debug (F7): the rival's temperament, beliefs, jobs and latest thoughts.</summary>
-    private static string MindText(World w, MindState m, int thoughts = 8)
+    private static string MindText(World w, MindState m, bool compact = false)
     {
         var lines = new List<string>
         {
@@ -459,11 +461,15 @@ public partial class Hud : CanvasLayer
         var jobs = m.Jobs.GroupBy(j => j.Kind).Select(g => $"{g.Key} {g.Count()}");
         lines.Add("Jobs: " + (m.Jobs.Count > 0 ? string.Join(", ", jobs) : "none"));
         lines.Add("");
-        lines.Add("INTEL (belief vs truth)");
-        lines.AddRange(Intel.BeliefVsTruth(w, Side.Player));
-        lines.AddRange(Intel.BeliefVsTruth(w, m.Side).Take(3));
-        lines.Add("");
-        foreach (var t in m.Thoughts.TakeLast(thoughts).Reverse())
+        // Two minds at once (watching): no intel block, so both fit on screen.
+        if (!compact)
+        {
+            lines.Add("INTEL (belief vs truth)");
+            lines.AddRange(Intel.BeliefVsTruth(w, Side.Player));
+            lines.AddRange(Intel.BeliefVsTruth(w, m.Side).Take(3));
+            lines.Add("");
+        }
+        foreach (var t in m.Thoughts.TakeLast(compact ? 5 : 8).Reverse())
             lines.Add($"{GameTime.Format(t.Hour)}: {t.Text}");
         return string.Join("\n", lines);
     }
