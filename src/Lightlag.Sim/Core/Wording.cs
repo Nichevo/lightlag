@@ -8,6 +8,9 @@ public static class Wording
     /// <summary>"1 ship", "3 ships".</summary>
     public static string Count(int n, string thing) => $"{n} {thing}{(n == 1 ? "" : "s")}";
 
+    /// <summary>The day a game hour falls on: "Day 72".</summary>
+    public static string Day(double hour) => $"Day {GameTime.DayOf((long)Math.Max(0, hour))}";
+
     /// <summary>
     /// Numbers are written the same way on every computer ("1,234.5", "60 %"). Event texts and reports are part of the
     /// game's state, so on a PC set to another language the same game came out different and its replay "failed".

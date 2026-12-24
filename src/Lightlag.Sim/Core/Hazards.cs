@@ -222,6 +222,7 @@ public static class Hazards
         if (!s.Crippled && s.Armour > floor) s.Armour = Math.Max(floor, s.Armour - share * max);
         var engines = sim.Rng.NextDouble() < D.RockEnginesChance;
         if (engines && s.Engines > D.BarFloor) s.Engines = Math.Max(D.BarFloor, s.Engines - share * Wounds.D.BarShare);
+        Wounds.Mark(w, s);
         var lost = before - s.Armour;
         if (w.Loop)
         {

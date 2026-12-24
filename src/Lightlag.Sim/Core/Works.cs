@@ -19,6 +19,7 @@ public static class Works
         using (SectionTimer.Time("war")) War.Update(sim);
         using (SectionTimer.Time("hazards")) Hazards.Hourly(sim);
         using (SectionTimer.Time("events")) { Events.Update(sim); Events.Lasting(sim); }
+        using (SectionTimer.Time("repairs")) Repairs.Update(sim);
         using (SectionTimer.Time("refits")) Refits.Update(sim);
         using (SectionTimer.Time("battle-rules")) { BattleRules.Hourly(sim); BattleMoves.Hourly(sim); }
     }
@@ -97,30 +98,29 @@ public static class Works
     }
 
     /// <summary>
-    /// Mending in space: damage control teams mend ships out of battle, repair drones mend them even in
-    /// battle, and self-mending armour regrows. Each is a share of full armour a day (their research factor).
+    /// Mending in space: every crew mends light damage out of battle, hull and all, up to full. Research adds to it
+    /// (repair drones and self-mending armour even in battle), and a supply ship in the fleet helps. Heavy damage
+    /// waits for a yard (Ship.NeedsYard, see Repairs): in space it is only patched.
     /// </summary>
     private static void Mend(World w)
     {
         foreach (var f in w.Fleets)
         {
             var side = f.Side;
-            var rate = (Tech.Has(w, side, "repair-drones") ? GameData.Research("repair-drones").Factor : 0)
-                       + (Tech.Has(w, side, "self-mending-armour") ? GameData.Research("self-mending-armour").Factor : 0);
-            if (!Heat.InBattle(w, f) && Tech.Has(w, side, "damage-control")) rate += GameData.Research("damage-control").Factor;
-            // Every crew patches the other bars a little out of battle (up to Wounds.MendBarsTo); research does more, and mends hull.
-            var bars = rate + (Heat.InBattle(w, f) ? 0 : Wounds.D.CrewMendPerDay);
-            // A supply ship in the fleet is a repair tender out of battle: the bars mend faster, and hull is patched up to
-            // MendBarsTo even on crippled ships (enough to get them moving again).
-            var tender = !Heat.InBattle(w, f) && Wounds.HasTender(w, f);
+            var battle = Heat.InBattle(w, f);
+            var rate = Wounds.ResearchMend(w, side, battle);
+            var bars = rate + (battle ? 0 : Wounds.D.CrewMendPerDay);
+            // A supply ship in the fleet is a repair tender out of battle: the bars mend faster, and a crippled hull is
+            // patched up enough to get it moving again.
+            var tender = !battle && Wounds.HasTender(w, f);
             if (tender) bars += Wounds.D.TenderMendPerDay;
             // Grown hulls (the Hive) heal by themselves, even in battle, while the ship has food aboard to grow on.
             var grow = Races.Of(w, side).HullHealPerDay;
             foreach (var s in w.ShipsOf(f))
             {
-                var max = Tech.MaxArmour(w, s);
-                var heal = rate + (grow > 0 && Races.Feeds(w, s) ? grow : 0);
-                if (heal > 0 && s.Armour > 0 && s.Armour < max && !s.Crippled) s.Armour = Math.Min(max, s.Armour + max * heal / 24);
+                if (s.Crippled || s.Knocked.Count > 0) Wounds.Mark(w, s); // ships from older saves
+                if (grow > 0 && Races.Feeds(w, s)) Wounds.GrowHull(w, s, grow);
+                Wounds.MendHull(w, s, rate + (battle || s.NeedsYard ? 0 : Wounds.D.CrewHullPerDay));
                 if (tender) Wounds.TenderPatch(w, s, Wounds.D.TenderHullPerDay);
                 if (bars > 0) Wounds.FieldMend(w, s, bars * Crews.MendFactor(w, s));
             }

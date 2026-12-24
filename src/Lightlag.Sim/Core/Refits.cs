@@ -19,7 +19,7 @@ public sealed class RefitPlan
 /// Refits: a fleet sent for refit flies to the nearest yard (the shipyard or a dry dock), and each ship not
 /// on its class's current design is refitted to it in a bay, for Industry and materials (a share of the
 /// class's cost); then the fleet flies back on station. Yards have a few bays: ships being built and
-/// ships being repaired come first, refits take the bays left. No refits in battle. The Refits automation
+/// ships being repaired (see Repairs) come first, refits take the bays left. No refits in battle. The Refits automation
 /// area sends idle and home-guard fleets when a bay is free and the refit is worth it.
 /// </summary>
 public static class Refits
@@ -61,7 +61,7 @@ public static class Refits
         var building = w.Orders.Any(o => o.Side == side && o.Kind == OrderKind.Ship && o.Paid
                                         && (o.YardBodyId == b.Id || o.YardBodyId == null && b.Shipyard)) ? 1 : 0;
         var here = w.Fleets.Where(f => f.Side == side && Economy.InOrbitAt(f, b)).SelectMany(f => w.ShipsOf(f)).ToList();
-        return building + here.Count(s => s.RefitHoursLeft > 0) + here.Count(s => s.RefitHoursLeft <= 0 && (s.Crippled || Wounds.Worst(w, s) < 0.95));
+        return building + here.Count(s => s.RefitHoursLeft > 0) + here.Count(s => s.RefitHoursLeft <= 0 && Repairs.InBay(s, b.Id));
     }
 
     public static int FreeBays(World w, Body b, Side side) => Math.Max(0, Bays(w, b, side) - BaysBusy(w, b, side));
@@ -111,12 +111,7 @@ public static class Refits
                 _ => $"Refitting at {yard.Name}: {w.ShipsOf(f).Count(s => s.RefitHoursLeft > 0)} in the bays{back}",
             };
         }
-        if (w.ShipsOf(f).Any(s => s.Crippled || Wounds.Worst(w, s) < 0.95))
-        {
-            var at = w.Bodies.FirstOrDefault(b => Economy.InOrbitAt(f, b) && Colonies.RepairsHere(w, b, f.Side));
-            if (at != null) return $"Repairing at {at.Name}";
-            if (f.Retreating) return $"Heading for repairs{(f.PullReason != null ? $" ({f.PullReason})" : "")}";
-        }
+        if (Repairs.Status(w, f) is string repairs) return repairs;
         if (w.Fleets.FirstOrDefault(o => o.SupplyRunFor == f.Id) is Fleet tanker) return $"Supplies coming: {tanker.Name}{(tanker.AutoRun ? " (Auto)" : "")}";
         if (f.RejoinFleetId is int id && w.FindFleet(id) is Fleet home && f.RejoinWhen != RejoinWhen.Never)
             return f.RejoinWhen == RejoinWhen.Done ? $"Will rejoin {home.Name} when done" : $"Will rejoin {home.Name} once mended";

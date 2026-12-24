@@ -466,7 +466,7 @@ public sealed class Simulation
                     // A station of yours over a planet you do not hold (one you took) serves from its own store.
                     var held = body.Owner == f.Side;
                     if (held) Refill(f, dt, body);
-                    if (Colonies.RepairsHere(World, body, f.Side)) Combat.RepairAtHome(World, f, dt, held ? body : null);
+                    if (Colonies.RepairsHere(World, body, f.Side)) Combat.RepairAtHome(World, f, dt, body, held ? body : null);
                     Starbases.Serve(World, f, dt, body);
                 }
                 else f.Docked = false;

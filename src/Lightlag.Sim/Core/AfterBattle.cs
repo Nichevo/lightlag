@@ -81,7 +81,7 @@ public static class AfterBattle
 
     public static string HomeWhat(HomeChoice h) => h switch
     {
-        HomeChoice.MendHere => "Field repairs to 60 % on every bar; the fleet stays on station but is weaker if attacked",
+        HomeChoice.MendHere => "The crews mend light damage on station; ships with heavy damage stay weak until a yard mends them",
         HomeChoice.SendDamagedHome => "Crippled and badly hurt ships head for the nearest yard (with an escort if the rule says); the rest carry on",
         HomeChoice.AllHome => "Everyone limps back together at the slowest ship's speed; the station is left open",
         HomeChoice.Tow => "A healthy ship tows each crippled one home: saves the ship, but both crawl",
@@ -168,13 +168,13 @@ public static class AfterBattle
     {
         var ships = w.ShipsOf(f).ToList();
         var crippled = ships.Where(s => s.Crippled).ToList();
-        var hurt = ships.Where(s => !s.Crippled && Wounds.Worst(w, s) < 0.5).ToList();
+        var hurt = ships.Where(s => !s.Crippled && s.NeedsYard).ToList();
         var enemy = Ground.ReliefNear(w, f.Side, f.Position, 48);
         var job = f.Mission != Mission.None || f.ZoneId != null;
         var rule = BattleRules.Effective(f);
         var yard = BattleRules.NearestYard(w, f.Side, f.Position);
         if (crippled.Count == 0 && hurt.Count == 0)
-            return ships.Any(s => Wounds.Worst(w, s) < 0.9) ? (HomeChoice.MendHere, "Only light damage: field repairs while on station")
+            return ships.Any(s => Wounds.Worst(w, s) < 0.9) ? (HomeChoice.MendHere, "Only light damage: the crews mend it on station")
                 : (HomeChoice.Nothing, "No real damage");
         if (crippled.Count + hurt.Count == ships.Count)
             return (HomeChoice.AllHome, "Every ship is hurt: the whole fleet heads for a yard together");
@@ -188,8 +188,7 @@ public static class AfterBattle
             return (HomeChoice.SendDamagedHome, job ? "The fleet has a job to hold: only the damaged go home" + (rule.Escort ? ", with an escort" : "")
                 : "The damaged go home" + (rule.Escort ? " with an escort" : "") + "; the rest carry on");
         }
-        return enemy ? (HomeChoice.SendDamagedHome, "Badly hurt ships with the enemy near: they go home, the rest stay")
-            : (HomeChoice.MendHere, "No enemy near: field repairs here before moving on");
+        return (HomeChoice.SendDamagedHome, "Some damage only a yard can mend: those ships go, the rest stay");
     }
 
     /// <summary>Hourly: each fleet's current step goes on; when the last is done the plan ends.</summary>
@@ -269,7 +268,7 @@ public static class AfterBattle
             case HomeChoice.SendDamagedHome:
             case HomeChoice.Tow:
             {
-                var going = ships.Where(s => s.Crippled || Wounds.Worst(w, s) < 0.5).ToList();
+                var going = ships.Where(s => s.Crippled || s.NeedsYard).ToList();
                 var tow = choice == HomeChoice.Tow;
                 if (going.Count == 0) break;
                 var healthy = ships.Where(s => !going.Contains(s)).OrderBy(s => Fitting.Spec(s).Cost).ThenBy(s => s.Id).ToList();
@@ -337,16 +336,16 @@ public static class AfterBattle
             if (f.Flight?.TargetBodyId is int to && w.FindBody(to) is Body dest && Colonies.RepairsHere(w, dest, side)) continue;
             var ships = w.ShipsOf(f).ToList();
             var cripple = ships.FirstOrDefault(s => s.Crippled);
-            var hurt = ships.Where(s => !s.Crippled && Wounds.Worst(w, s) < 0.4).OrderBy(s => s.Id).FirstOrDefault();
+            var hurt = ships.Where(s => !s.Crippled && s.NeedsYard).OrderBy(s => s.Id).FirstOrDefault();
             if (cripple == null && hurt == null) continue;
             var who = cripple ?? hurt!;
-            var state = cripple != null ? "crippled" : "badly damaged";
+            var state = cripple != null ? "crippled" : "too damaged to mend in space";
             var level = cripple != null ? NeedLevel.Soon : NeedLevel.Advice;
-            var going = ships.Count(s => BattleRules.Hurt(w, s));
+            var going = BattleRules.ForRepair(w, f).Count;
             if (BattleRules.RepairProblem(w, f) is string problem)
                 need(level, $"hurt:{f.Id}", $"{who.Name} ({f.Name}) is {state}, and {problem}", null, f.Id, null, null);
             else
-                need(level, $"hurt:{f.Id}", $"{who.Name} {state} far from a yard: send {(going > 1 ? $"the {going} damaged ships of {f.Name}" : who.Name)} for repair?",
+                need(level, $"hurt:{f.Id}", $"{who.Name} is {state}: send {(going > 1 ? $"the {going} damaged ships of {f.Name}" : who.Name)} for repair?",
                     null, f.Id, new SendForRepairCommand(f.Id, null, HurtOnly: true), "Send for repair");
         }
     }

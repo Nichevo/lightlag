@@ -60,7 +60,7 @@ public partial class ShipCard : PanelContainer
     private readonly GameScreen _screen;
     private Label _title = null!, _text = null!;
     private WoundBars _bars = null!;
-    private Button _design = null!;
+    private Button _design = null!, _repair = null!;
     private HBoxContainer _renameRow = null!;
     private LineEdit _rename = null!;
     private Label _renameProblem = null!;
@@ -90,6 +90,11 @@ public partial class ShipCard : PanelContainer
         _design = Ui.SmallButton("Fit and design ▸", () => { if (_fleetId != null) _screen.FittingFleetId = _fleetId; _screen.ShipCardId = null; },
             "Open the fleet's ships and fittings: swap modules at your shipyard, or save the fit as the class design");
         v.AddChild(_design);
+        _repair = Ui.SmallButton("🔧 Send for repair", () =>
+        {
+            if (_fleetId is int fid && _shipId is int sid) _screen.IssueNow(new SendForRepairCommand(fid, new List<int> { sid }), "sending a ship for repair");
+        }, "");
+        v.AddChild(_repair);
         _renameRow = new HBoxContainer();
         _rename = new LineEdit { PlaceholderText = "New name (Enter)", MaxLength = ShipNames.MaxLength, CustomMinimumSize = new Vector2(200, 28) };
         _rename.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -150,10 +155,15 @@ public partial class ShipCard : PanelContainer
         }
         if (fleet != null) lines.Add($"In {fleet.Name}" + (Light.Flagship(w, s.Side)?.Id == s.Id ? " · FLAGSHIP" : ""));
         if (mine && w.Loop && fleet != null && BattleRules.Hurt(w, s))
-            lines.Add($"Repairs: {BattleRules.RepairWhere(w, fleet)}. Use 🔧 on its row in the fleet panel, or More ▸ Send help"
-                      + (Wounds.HasTender(w, fleet) ? ". A tender in the fleet is mending it here (up to 60 %)" : ""));
+        {
+            var at = Repairs.Status(w, fleet);
+            lines.Add((s.NeedsYard ? "Heavy damage: only a yard can mend it" : $"Light damage: its crew mend it by themselves in about {Format.Hours(Repairs.FieldHours(w, s))}")
+                      + (at != null ? $". {at}" : BattleRules.RepairProblem(w, fleet) is string cant ? $". Can't repair: {cant}"
+                          : $". {RepairRow.Offer(w, fleet, new[] { s }, BattleRules.NearestYard(w, fleet.Side, fleet.Position)!)}{(fleet.ShipIds.Count > 1 ? $", then rejoins {fleet.Name}" : "")}"));
+        }
         _text.Text = string.Join("\n", lines);
         _design.Visible = mine && fleet != null;
+        _repair.Visible = mine && w.Loop && fleet is { Retreating: false } && BattleRules.Hurt(w, s) && BattleRules.RepairProblem(w, fleet) == null;
         _renameRow.Visible = mine;
         _renameProblem.Visible = mine && _renameProblem.Text.Length > 0;
     }

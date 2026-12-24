@@ -82,7 +82,8 @@ public class RefitTests
         sim.Step();
         var f = Home(sim);
         var yard = Economy.ShipyardOf(sim.World, Side.Player)!;
-        foreach (var s in sim.World.ShipsOf(f)) { Age(sim, s); s.Armour = Tech.MaxArmour(sim.World, s) * 0.5; } // every ship under repair fills the bays
+        foreach (var s in sim.World.ShipsOf(f)) { Age(sim, s); s.Armour = Tech.MaxArmour(sim.World, s) * 0.5; Wounds.Mark(sim.World, s); } // ships under repair fill the bays
+        Repairs.Update(sim);
         Assert.True(Refits.BaysBusy(sim.World, yard, Side.Player) >= Refits.Bays(sim.World, yard, Side.Player));
         Economy.Of(sim.World, Side.Player).Industry = 1000;
         sim.Issue(new SendForRefitCommand(Side.Player, f.Id));

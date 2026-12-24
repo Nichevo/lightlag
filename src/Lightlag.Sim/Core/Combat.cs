@@ -1640,14 +1640,16 @@ public static class Combat
     }
 
     /// <summary>
-    /// At the shipyard or a dry dock: hull and the other damage bars mend (for materials: see Wounds.YardRepair), knocked-out parts are fixed, missiles are reloaded. A
-    /// missile takes one ammunition from the planet's store (or, with none, supplies at half the pace).
+    /// At a yard: the ships in its repair bays mend (see Repairs and Wounds.YardRepair; in the battle sandbox every ship does),
+    /// and every ship's missiles are reloaded. A missile takes one ammunition from the planet's store (or, with none,
+    /// supplies at half the pace). At is the planet whose store pays: null over a planet that is not ours.
     /// </summary>
-    public static void RepairAtHome(World w, Fleet f, double hours, Body? at = null)
+    public static void RepairAtHome(World w, Fleet f, double hours, Body yard, Body? at = null)
     {
+        var pace = w.Loop ? Repairs.RepairPace(w, f.Side, yard) : 1;
         foreach (var s in w.ShipsOf(f))
         {
-            Wounds.YardRepair(w, s, hours, at);
+            if (!w.Loop || Repairs.InBay(s, yard.Id)) Wounds.YardRepair(w, s, hours * pace, at);
             Heat.Restock(s);
             // At a yard the racks are reloaded with what the side's plants make (older missiles go back to store).
             if (w.Loop && at != null && at.Owner == s.Side && Colonies.Held(at, "ammunition") >= 1) s.MissileGrade = Munitions.Made(w, s.Side).Missile;

@@ -1491,6 +1491,7 @@ public sealed record BoardSlipwayCommand(int FleetId) : GameCommand, IFleetComma
         Planets.TakeTroops(world, f, Planets.SlipwayTroopsK(world, f.Side));
         var ship = Economy.NewShip(world, f.Side, order.Key);
         ship.Armour = Math.Max(1, ship.Armour * (1 - order.HoursLeft / Math.Max(1, order.TotalHours)) * 0.5 + ship.Armour * 0.25);
+        Wounds.Mark(world, ship);
         ship.FleetId = f.Id;
         f.ShipIds.Add(ship.Id);
         Fleets.Arrange(world, f);

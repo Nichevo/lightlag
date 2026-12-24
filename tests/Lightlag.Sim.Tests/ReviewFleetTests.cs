@@ -480,6 +480,7 @@ public class ReviewFleetTests
         var fleet = NewFleet(sim, Side.Player, Home(sim).Position + Au(0, 0.5), "gun-frigate", "gun-frigate", "gun-frigate");
         var hurt = w.ShipsOf(fleet).ElementAt(1);
         hurt.Armour = Tech.MaxArmour(w, hurt) * 0.35;
+        Wounds.Mark(w, hurt);
         NeedItem? need = null;
         for (var h = 0; h < 30 && need == null; h++)
         {

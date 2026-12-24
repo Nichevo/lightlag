@@ -95,6 +95,8 @@ namespace Lightlag.Sim.Core;
 [JsonDerivedType(typeof(PullBackNowCommand), "pullBackNow")]
 [JsonDerivedType(typeof(SendForRepairCommand), "sendForRepair")]
 [JsonDerivedType(typeof(SendHelpCommand), "sendHelp")]
+[JsonDerivedType(typeof(MoveRepairCommand), "moveRepair")]
+[JsonDerivedType(typeof(SetRepairPriorityCommand), "setRepairPriority")]
 [JsonDerivedType(typeof(SetPullDefaultCommand), "setPullDefault")]
 [JsonDerivedType(typeof(SetBudgetShareCommand), "setBudgetShare")]
 [JsonDerivedType(typeof(SetBudgetSharesCommand), "setBudgetShares")]
