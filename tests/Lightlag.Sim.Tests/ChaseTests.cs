@@ -209,6 +209,8 @@ public class HeadingForTests
         Sensors.Reveal(sim.World, Side.Player, theirs);
         mine.Stance = Stance.Engage;
         theirs.Retreating = true;
+        theirs.Flight = FlightPlanner.Plan(sim.World, theirs, new FlightRequest(null, theirs.Position + new Vec2(0, 500), 1.0, ArrivalStyle.Brake, HoldStyle.Drift, sim.World.Tick)).Flight;
+        Assert.True(Combat.RunningAway(theirs)); // under way: one pulling back without the fuel to leave is still in the fight
         mine.Chase = new ChaseOrder { TargetFleetId = 99999, Mode = ChaseMode.GunRange };
         Assert.False(Combat.WouldEngage(sim.World, mine, theirs));
         // By default the guns still fire at it while it is in reach; with Let fleeing go on they hold.
