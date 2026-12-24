@@ -252,11 +252,13 @@ public partial class AfterGameScreen : PanelContainer
         var c = w.Chronicle;
         _mapRow.Visible = w.Map.Seeded;
         var won = w.Winner == Side.Player;
-        _title.Text = won ? "Victory" : "Defeat";
+        // Watched to the end (the computer played your side too): no victory or defeat of yours, only who won.
+        var watched = Spectate.Watching(w);
+        _title.Text = watched ? (won ? "Your side won" : "The rival won") + " (watched)" : won ? "Victory" : "Defeat";
         _title.AddThemeColorOverride("font_color", won ? Ui.Player : Ui.Rival);
-        var who = won ? "You" : w.Winner is Side ws ? Chronicle.Who(w, ws) : "The rival";
-        var rivals = w.Minds.Where(m => m.Side != Side.Player)
-            .Select(m => $"{Chronicle.Who(w, m.Side)} was {Wording.A(m.Personality.ToString())} on {m.Difficulty}.");
+        var who = won ? watched ? "Your side" : "You" : w.Winner is Side ws ? Chronicle.Who(w, ws) : "The rival";
+        var rivals = w.Minds.Where(m => m.Side != Side.Player || watched)
+            .Select(m => $"{(m.Side == Side.Player ? "Your side" : Chronicle.Who(w, m.Side))} was {Wording.A(m.Personality.ToString())} on {m.Difficulty}.");
         _summary.Text = $"{who} {w.WinReason} on {GameTime.Format(w.WinHour ?? w.Hour)}. " + string.Join(" ", rivals);
 
         // Story

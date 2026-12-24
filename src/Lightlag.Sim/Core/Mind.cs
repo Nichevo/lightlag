@@ -33,6 +33,10 @@ public sealed record GameOptions(List<AiSetup>? Ai = null, LightSetup? Light = n
 
     public static GameOptions AiVsAi(Difficulty difficulty = Difficulty.Normal) =>
         new(new List<AiSetup> { new(Side.Player, difficulty), new(Side.Rival, difficulty) });
+
+    /// <summary>Watch the computers play (see Spectate): these options with the player's side run by the computer too.</summary>
+    public GameOptions Watch(Difficulty difficulty) =>
+        this with { Ai = (Ai ?? new List<AiSetup>()).Where(a => a.Side != Side.Player).Prepend(new AiSetup(Side.Player, difficulty)).ToList(), Ironman = false };
 }
 
 public sealed record AiRange(double Min, double Max);

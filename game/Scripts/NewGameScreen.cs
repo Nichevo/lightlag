@@ -215,10 +215,19 @@ public partial class NewGameScreen : MarginContainer
         _summary.AddThemeFontSizeOverride("font_size", 14);
         _summary.AddThemeColorOverride("font_color", Ui.Text);
         row.AddChild(_summary);
+        var buttons = new VBoxContainer();
+        buttons.AddThemeConstantOverride("separation", 6);
         var start = Ui.Button("Start game", () => M.StartChosenGame(), 20);
         start.CustomMinimumSize = new Vector2(280, 54);
         start.Modulate = Ui.Player;
-        row.AddChild(start);
+        buttons.AddChild(start);
+        // Spectator mode: the same game, with the computer playing your side as well.
+        var watch = Ui.Button("Watch the computers play", () => M.StartChosenGame(watch: true), 15);
+        watch.CustomMinimumSize = new Vector2(280, 34);
+        watch.TooltipText = "The same game, but the computer plays your side too, at the difficulty chosen, with every fleet showing. "
+                            + "Nothing pauses it. Take over your side at any time to play on from there. Watched games are not added to the rivals' memory";
+        buttons.AddChild(watch);
+        row.AddChild(buttons);
         return row;
     }
 

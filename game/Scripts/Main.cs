@@ -198,14 +198,17 @@ public partial class Main : Node
     /// <summary>A fresh map seed (eight digits).</summary>
     public static ulong NewMapSeed() => MapCodes.Fit((ulong)Random.Shared.NextInt64(0, long.MaxValue));
 
-    /// <summary>Start a new game with the choices on the title screen, and keep them for next time.</summary>
-    public void StartChosenGame()
+    /// <summary>
+    /// Start a new game with the choices on the title screen, and keep them for next time. With <paramref name="watch"/>
+    /// the computer plays your side too (spectator mode), at the chosen difficulty, and you can take over at any time.
+    /// </summary>
+    public void StartChosenGame(bool watch = false)
     {
         var map = MapChoice;
         // The next game gets a new map unless the player keeps this one (the seed box shows it when they come back).
         if (NewMapSeedChoice && map.Seeded) MapChoice = map with { Seed = NewMapSeed() };
         NewGameChoices.Save(this);
-        StartNewGame(difficulty: DifficultyChoice, map: map);
+        StartNewGame(difficulty: DifficultyChoice, map: map, watch: watch);
     }
 
     /// <summary>
@@ -229,12 +232,12 @@ public partial class Main : Node
         });
     }
 
-    public void StartNewGame(ulong? seed = null, Difficulty difficulty = Difficulty.Normal, MapSetup? map = null)
+    public void StartNewGame(ulong? seed = null, Difficulty difficulty = Difficulty.Normal, MapSetup? map = null, bool watch = false)
     {
         var s = seed ?? (ulong)Random.Shared.NextInt64(1, 1_000_000_000);
         RunGuarded("starting a new game", () =>
         {
-            Sim = Simulation.NewGame(Scenarios.TestSystem, s, Log, Build, options: GameOptions.VsRival(difficulty) with
+            var options = GameOptions.VsRival(difficulty) with
             {
                 Map = map is { Seeded: true } ? map : null,
                 Light = LightChoice, Decapitation = DecapitationChoice, Happiness = HappinessChoice, SupplyLines = SupplyLinesChoice,
@@ -243,8 +246,11 @@ public partial class Main : Node
                 Ironman = IronmanChoice, ContactOffers = ContactOffersChoice, Budget = BudgetChoice, ThirdRace = ThirdRaceChoice == Races.None ? null : ThirdRaceChoice,
                 PlanetOrbitSlowdown = PlanetOrbitsChoice, EarlyEndings = EarlyEndingsChoice, Prizes = PrizesChoice, Learned = LearnedForNewGame(),
                 ResearchVariety = ResearchVarietyChoice, StartResearch = true, Situations = SituationsChoice,
-            });
-            if (IronmanChoice) SaveSlots.WriteIronman(Paths, Sim);
+            };
+            if (watch) options = options.Watch(difficulty);
+            Sim = Simulation.NewGame(Scenarios.TestSystem, s, Log, Build, options: options);
+            if (watch) Log.Info("game", "Watching the computers play", new { difficulty = difficulty.ToString() });
+            if (options.Ironman == true) SaveSlots.WriteIronman(Paths, Sim);
             SetScreen(new GameScreen());
         });
     }
@@ -267,6 +273,8 @@ public partial class Main : Node
     public void RememberGame(Simulation sim)
     {
         if (LearnChoice == LearnMode.Off || !sim.World.Loop || sim.World.Minds.Count == 0 || sim.World.Winner == null) return;
+        // A game the computer played for you (even one you took over part way) says nothing about how you play.
+        if (sim.Replay.Options?.Ai?.Any(a => a.Side == Lightlag.Sim.Core.Side.Player) == true) return;
         try
         {
             var lesson = Lessons.Of(sim, GameLesson.Played, Build.ToString());
@@ -1429,6 +1437,15 @@ public partial class Main : Node
             await Shoot("71-after-replay");
             after.EndPageWanted = 2;
             await Shoot("72-after-mind");
+
+            // Watching the computers play: forty days in, every fleet showing, both minds on the left.
+            StartNewGame(9, watch: true);
+            var watched = (GameScreen)_screen!;
+            Sim!.StepMany(40 * GameTime.TicksPerDay);
+            watched.TogglePause();
+            watched.ShowWholeSystem();
+            watched.Camera.SetScale(watched.Camera.TargetScale, instant: true);
+            await Shoot("73-watching");
         }
         catch (Exception ex)
         {
