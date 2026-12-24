@@ -306,6 +306,9 @@ public sealed class Fleet
     public double ReserveDeltaV { get; set; }
     public bool Resupplying { get; set; }
 
+    /// <summary>Out of fuel since this hour: it can't even coast to a planet its side holds (null: it can). See Supply.Stranded.</summary>
+    public double? StrandedHour { get; set; }
+
     /// <summary>Supply fleets on an Auto supply run: the fleet they keep topped up (see SupplyLines).</summary>
     /// <summary>The supply run was given by automation (so automation may change it; a hand-given one is left alone).</summary>
     public bool AutoRun { get; set; }

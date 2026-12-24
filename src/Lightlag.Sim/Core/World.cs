@@ -109,6 +109,9 @@ public sealed class World
     /// <summary>How many ships of each class each side has had, so new ships get fresh numbers ("player:gun-frigate").</summary>
     public Dictionary<string, int> ShipNumbers { get; set; } = new();
 
+    /// <summary>Every name a ship has had in this game, oldest first: a lost ship's name is not given again while others are left (see ShipNames.Pick).</summary>
+    public List<string> ShipNamesGiven { get; set; } = new();
+
     public Side? Winner { get; set; }
     public string? WinReason { get; set; }
     public double? WinHour { get; set; }

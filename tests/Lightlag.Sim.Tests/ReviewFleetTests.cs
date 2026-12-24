@@ -33,7 +33,7 @@ public class ReviewFleetTests
         "Refit", "Rescue", "RejoinFleetId", "RejoinWhen", "RejoinTryHour", "ZoneId", "NextRoamHour", "ZoneBurnHours", "JoinFleetId", "Helper", "WatchPoint", "WatchUntilHour",
         "Mission", "MissionBodyId", "MissionFleetId", "MissionLeg", "MissionUntil", "Loop", "Strike", "CoverKey", "CoverName", "Bombing", "PeopleRun",
         "AnsweringCallId", "PostBodyId", "PostMission", "PostMissionBodyId", "PostMissionLeg", "GuardPosting",
-        "Resupplying", "AutoRun", "SupplyRunFor", "SupplyRunByRole", "SupplyRunProblem", "SupplyRunLastCargo", "SupplyRunFuelSince", "SupplyMeetAt", "TenderOf",
+        "Resupplying", "StrandedHour", "AutoRun", "SupplyRunFor", "SupplyRunByRole", "SupplyRunProblem", "SupplyRunLastCargo", "SupplyRunFuelSince", "SupplyMeetAt", "TenderOf",
         "Locked", "Roster", "Transfers", "TransferTo", "YardPoolBodyId", "PlaceBodyId", "Refused", "RefusedHour",
     };
 

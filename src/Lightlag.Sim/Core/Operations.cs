@@ -360,9 +360,9 @@ public static class Coverage
         var at = Where(w, p);
         var near = w.Fleets.Where(f => f.Side == side && Fighting(w, f) && (without == null || !without.Contains(f.Id)))
             .OrderBy(f => Vec2.Distance(f.Position, at)).ThenBy(f => f.Id).FirstOrDefault();
-        if (near == null) return "nothing: you have no fighting fleet free";
+        if (near == null) return "you have no fighting fleet free";
         var why = near.Role == FleetRole.None ? "it has no role" : RoleWhyNot(w, near, p) ?? (HelpCalls.Free(w, near) ? "it can't get there" : "it is busy");
-        return $"nothing: the nearest, {near.Name}, {Vec2.Distance(near.Position, at) / Au:0.##} AU away, would not come ({why})";
+        return $"the nearest, {near.Name}, {Vec2.Distance(near.Position, at) / Au:0.##} AU away, would not come ({why})";
     }
 
     /// <summary>Every place judged.</summary>

@@ -150,6 +150,7 @@ public static class Autonomy
     {
         var w = sim.World;
         if (f.Mission is Mission.None or Mission.Ambush or Mission.Hunt) return; // zones are held by Lanes
+        if (Supply.Stranded(f)) return; // no fuel to go anywhere: Supply looks for a way home
         if (f.Mission == Mission.Escort) { Escort(sim, f); return; }
         if (!Idle(f)) return;
 
@@ -161,6 +162,7 @@ public static class Autonomy
             if (!atHome && (Combat.ArmourShare(w, f) < 0.6 || Combat.SupplyShare(w, f) < 0.35))
             {
                 if (Fly(sim, f, home, 0.6)) Report(sim, f, $"{f.Name} is worn down and goes home to refit before carrying on ({f.Mission}).");
+                else if (w.Loop) Supply.GoRefill(sim, f); // too little fuel for that: the slow coast to the nearest planet, or it says it is stranded
                 return;
             }
             if (atHome && f.MissionBodyId != home.Id && (Combat.ArmourShare(w, f) < 0.9 || Combat.SupplyShare(w, f) < 0.7)) return;

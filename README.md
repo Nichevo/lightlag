@@ -3,9 +3,9 @@
 An original 4X strategy game set in one solar system. Real time with pause, on a 2D map of orbits
 and gravity wells, with hard sci-fi ships. Built with Godot 4 (.NET / C#) for Windows.
 
-Status: **Milestone 0, foundations.** The game opens to a title screen and a test solar system where
-two placeholder ships per side can be ordered around. The point of M0 is the plumbing every later
-milestone relies on: the simulation core, logging, crash reports, replays and one-click builds.
+Status: **playable, in testing.** A full game against one or two computer rivals that play by the same
+rules: worlds to survey, settle and build on, goods and supply lines between them, research, fleets
+commanded at the speed of light, battles, sieges and landings.
 
 ## Playing (Windows)
 
@@ -26,11 +26,12 @@ The build number shows on the title screen and in-game.
 | Key | In game |
 |---|---|
 | **F8** | Report a problem: type a note; a screenshot, save, replay and log are attached |
+| **F1** | Every key |
 | Space, 1-4 | Pause, game speed |
 | F5 / F9 | Quick save / quick load |
-| Wheel, drag | Zoom, pan |
-| Left / right click | Select a ship / send it somewhere |
-| Esc | Autosave and back to the title |
+| Wheel, right-drag | Zoom, pan |
+| Left / right click | Select a fleet / send it somewhere |
+| Esc | Close a screen, or the game menu |
 | Ctrl+Shift+F12 | Test crash (checks that crash reports work) |
 
 ## Where things go

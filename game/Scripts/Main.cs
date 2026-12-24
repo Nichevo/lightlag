@@ -47,6 +47,7 @@ public partial class Main : Node
     public override void _Ready()
     {
         Instance = this;
+        Wording.UseOneCulture();
         Build = LoadBuild();
         Paths = new DataPaths(ResolveDataDir()).EnsureCreated();
         GameLog.PruneOldFiles(Paths.Logs, keep: 30);
@@ -281,13 +282,13 @@ public partial class Main : Node
 
     public void ShowSandboxSetup() => SetScreen(new SandboxScreen());
 
-    public void LoadGame(string path)
+    public void LoadGame(string path, string? say = null)
     {
         RunGuarded($"loading {System.IO.Path.GetFileName(path)}", () =>
         {
             Sim = Simulation.FromSave(SaveGame.Load(path), Log, Build);
             SetScreen(new GameScreen());
-            Toast($"Loaded {System.IO.Path.GetFileNameWithoutExtension(path)}");
+            Toast(say ?? $"Loaded {System.IO.Path.GetFileNameWithoutExtension(path)}");
         });
     }
 

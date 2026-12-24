@@ -150,13 +150,12 @@ public static class Endings
         return new NeedItem
         {
             Key = "terms", Level = NeedLevel.Urgent, Hour = e.TermsHour,
-            Text = $"{Capital(Losers(w, side))} side asks for terms: you hold {e.TermsShare:P0} of the system. Accept to win now, or play on",
+            Text = $"{Wording.Start(Losers(w, side))} side asks for terms: you hold {e.TermsShare:P0} of the system. Accept to win now, or play on",
             Act = new AnswerTermsCommand(side, true), ActLabel = "Accept: win now",
             Alt = new AnswerTermsCommand(side, false), AltLabel = "Play on",
         };
     }
 
-    private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
     /// <summary>One line on where the ending stands, for the progress and empire screens (null: nothing to say).</summary>
     public static string? Status(World w, Side side)
@@ -170,7 +169,7 @@ public static class Endings
         {
             if (l == side) parts.Add($"You lead: {Losers(w, l)} side has lost heart (planets give up sooner, crews aim worse)"
                                       + (Sides.Standing(w).Where(s => s != l).All(s => Minded(w, s)) ? "; terms come if you hold on" : ""));
-            else parts.Add($"{Capital(Sides.Them(w, l))} leads: your people are losing heart (planets give up sooner, crews aim worse). You can concede in the game menu");
+            else parts.Add($"{Wording.Start(Sides.Them(w, l))} leads: your people are losing heart (planets give up sooner, crews aim worse). You can concede in the game menu");
         }
         if (e.Stalled) parts.Add("The war has stalled: events come more often until control moves");
         return parts.Count == 0 ? null : string.Join(". ", parts) + ".";

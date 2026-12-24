@@ -14,7 +14,7 @@ public sealed record FateRow(string Name, string ClassId, ShipFate Fate, double 
     {
         ShipFate.Lost => "lost",
         ShipFate.Crippled => "crippled",
-        ShipFate.Hurt => $"hurt {HurtShare * 100:0}%",
+        ShipFate.Hurt => $"hurt {HurtShare * 100:0} %",
         _ => "fine",
     };
 
@@ -207,7 +207,7 @@ public static class BattleList
 /// <summary>A side's ships as a row of small squares: solid = came out fine (or hurt), half = crippled, crossed = lost.</summary>
 public partial class ShipDots : Control
 {
-    private const float Size = 10, Gap = 2;
+    private const float Dot = 10, Gap = 2;
     private readonly List<ShipFate> _fates;
     private readonly Color _color;
     private readonly bool _estimate;
@@ -221,7 +221,7 @@ public partial class ShipDots : Control
         _estimate = estimate;
         MouseFilter = MouseFilterEnum.Ignore;
         var shown = Math.Min(fates.Count, 16);
-        CustomMinimumSize = new Vector2(shown * (Size + Gap) + (fates.Count > 16 ? 24 : 0), Size + 2);
+        CustomMinimumSize = new Vector2(shown * (Dot + Gap) + (fates.Count > 16 ? 24 : 0), Dot + 2);
     }
 
     public override void _Draw()
@@ -229,18 +229,18 @@ public partial class ShipDots : Control
         var shown = Math.Min(_fates.Count, 16);
         for (var i = 0; i < shown; i++)
         {
-            var r = new Rect2(i * (Size + Gap), 1, Size, Size);
+            var r = new Rect2(i * (Dot + Gap), 1, Dot, Dot);
             var fate = _fates[i];
             var alpha = _estimate ? 0.55f : 1f;
             switch (fate)
             {
                 case ShipFate.Fine or ShipFate.Hurt:
                     DrawRect(r, new Color(_color, alpha));
-                    if (fate == ShipFate.Hurt) DrawRect(new Rect2(r.Position + new Vector2(0, Size * 0.65f), new Vector2(Size, Size * 0.35f)), new Color(BattleList.FateColor(ShipFate.Hurt), alpha));
+                    if (fate == ShipFate.Hurt) DrawRect(new Rect2(r.Position + new Vector2(0, Dot * 0.65f), new Vector2(Dot, Dot * 0.35f)), new Color(BattleList.FateColor(ShipFate.Hurt), alpha));
                     break;
                 case ShipFate.Crippled:
                     var c = new Color(BattleList.FateColor(fate), alpha);
-                    DrawRect(new Rect2(r.Position, new Vector2(Size / 2, Size)), c);
+                    DrawRect(new Rect2(r.Position, new Vector2(Dot / 2, Dot)), c);
                     DrawRect(r, c, false, 1);
                     break;
                 default:
@@ -252,6 +252,6 @@ public partial class ShipDots : Control
             }
         }
         if (_fates.Count > shown)
-            DrawString(ThemeDB.FallbackFont, new Vector2(shown * (Size + Gap) + 2, Size), $"+{_fates.Count - shown}", HorizontalAlignment.Left, -1, 10, Ui.Dim);
+            DrawString(ThemeDB.FallbackFont, new Vector2(shown * (Dot + Gap) + 2, Dot), $"+{_fates.Count - shown}", HorizontalAlignment.Left, -1, 10, Ui.Dim);
     }
 }

@@ -785,7 +785,7 @@ public partial class FleetPanel : PanelContainer
         {
             if (!GameData.ShipClasses.TryGetValue(key, out var cls)) continue;
             var problem = Economy.CanQueue(w, Side.Player, OrderKind.Ship, key);
-            popup.AddItem($"Build a {cls.Name.ToLowerInvariant()} to join this fleet ({what})" + (problem != null ? $": {problem}" : ""), id);
+            popup.AddItem($"Build {Wording.A(cls.Name.ToLowerInvariant())} to join this fleet ({what})" + (problem != null ? $": {problem}" : ""), id);
             popup.SetItemDisabled(popup.ItemCount - 1, problem != null);
         }
         if (popup.ItemCount == 0) popup.AddItem("No supply ships to send: research the Tanker hull first", 0);
@@ -943,9 +943,8 @@ public partial class FleetPanel : PanelContainer
                     : $"{ob.Name} has {ob.PopK:0.#}k people: hold orbit with armed ships to blockade it");
             lines.Add(SignatureLine(w, f));
         }
-        else if (Sensors.Find(w, Side.Player, f.Id, seat: true) is Sighting sighting || _screen.RevealAll)
+        else if (Sensors.Find(w, Side.Player, f.Id, seat: true) is var sighting && (sighting != null || _screen.RevealAll))
         {
-            sighting = Sensors.Find(w, Side.Player, f.Id, seat: true);
             if (seen) lines.Add($"In sight: {StateText(Sensors.StateOf(f))} · {Motion(w, f)}");
             else if (sighting != null)
             {

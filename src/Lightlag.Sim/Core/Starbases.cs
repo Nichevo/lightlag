@@ -194,10 +194,10 @@ public static class Starbases
         if (w.Winner != null) return "The game is over";
         if (w.FindBody(bodyId) is not Body b || b.Owner != side) return "Only over a body you hold";
         if (b.Kind == BodyKind.Star) return "Not round a star";
-        if (At(w, bodyId) is Starbase there) return there.Side == side ? $"{b.Name} already has a {ClassOf(there).Name.ToLowerInvariant()}: upgrade it instead" : "An enemy station holds this orbit";
+        if (At(w, bodyId) is Starbase there) return there.Side == side ? $"{b.Name} already has {Wording.A(ClassOf(there).Name.ToLowerInvariant())}: upgrade it instead" : "An enemy station holds this orbit";
         if (Researched(w, side, classId) is string missing) return missing;
         var cls = GameData.ShipClass(classId);
-        if (Queued(w, side, bodyId) is QueuedStarbase q) return $"A {GameData.ShipClass(q.ClassId).Name.ToLowerInvariant()} is already queued over {b.Name}";
+        if (Queued(w, side, bodyId) is QueuedStarbase q) return $"{Wording.Start(Wording.A(GameData.ShipClass(q.ClassId).Name.ToLowerInvariant()))} is already queued over {b.Name}";
         if (queue) return null; // queued: it waits for its Industry (and for a blockade to lift)
         if (Budget.Problem(w, side, Pot.Stations, cls.Cost, Key(bodyId, classId)) is string tooLow) return tooLow;
         if (Economy.Blockaded(w, b)) return $"{b.Name} is blockaded";
@@ -333,7 +333,7 @@ public static class Starbases
             "great-yard" => "a starbase or fortress with a great slipway",
             _ => "an orbital ring's capital slipway",
         };
-        return $"A {cls.Name.ToLowerInvariant()} ({cls.LengthM:0} m) needs a {y.Name.ToLowerInvariant()} ({y.MaxLengthM:0} m): {where}";
+        return $"{Wording.Start(Wording.A(cls.Name.ToLowerInvariant()))} ({cls.LengthM:0} m) needs {Wording.A(y.Name.ToLowerInvariant())} ({y.MaxLengthM:0} m): {where}";
     }
 
     /// <summary>The yard size name for a length ("Great yard").</summary>

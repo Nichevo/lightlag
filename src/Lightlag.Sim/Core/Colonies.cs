@@ -150,9 +150,11 @@ public sealed record ColoniesData(
 /// The planet power grid (see Grid). Battery banks charge from spare power at ChargeEfficiency and give up to
 /// DischargeShare of their room an hour. When power runs short the grid sheds whole buildings (Low first, then
 /// Normal, then High) and gives what is left to the next building in line as a brownout if that covers at
-/// least BrownoutMin of its draw. Shed warnings reach Needs you after WarnHours of shedding.
+/// least BrownoutMin of its draw. Shed warnings reach Needs you after WarnHours of shedding, or
+/// ShadowWarnHours while the solar fields are only in a passing shadow.
 /// </summary>
-public sealed record GridData(double ChargeEfficiency = 0.85, double DischargeShare = 0.25, double BrownoutMin = 0.25, double WarnHours = 6);
+public sealed record GridData(double ChargeEfficiency = 0.85, double DischargeShare = 0.25, double BrownoutMin = 0.25, double WarnHours = 6,
+    double ShadowWarnHours = 72);
 
 /// <summary>
 /// Colonies: each held body has a board of tiles where buildings are placed as shaped pieces. Pieces need
@@ -1617,7 +1619,7 @@ public static class Colonies
         if (data.Hot && !Hot(w, b)) return "Only on volcanic worlds and planets close to the sun";
         if (!queue && Budget.Problem(w, side, Pot.Buildings, data.Cost) is string tooLow) return tooLow;
         if (x is int px && y is int py) return FitProblem(b, data, px, py, turned);
-        return BestSpot(b, data) == null ? $"No room for a {data.Name.ToLowerInvariant()} on {b.Name}" : null;
+        return BestSpot(b, data) == null ? $"No room for {Wording.A(data.Name.ToLowerInvariant())} on {b.Name}" : null;
     }
 
     /// <summary>Hot enough for a geothermal plant: a volcanic world, or within 0.6 AU of a star like the sun (closer to a dimmer one).</summary>

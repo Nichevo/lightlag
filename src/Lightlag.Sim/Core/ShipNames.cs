@@ -13,8 +13,9 @@ public sealed class NamesData
 /// the fits its side has built of that class (A is the standard fit). A refit to a new version changes the
 /// code; the hull number and the name stay. The name comes from the side's race and the kind of world
 /// that built it (a water world gives fish names, the home yard old ships and virtues; see names.json),
-/// picked at random from the game's seed among names no living ship has. A captured prize keeps its
-/// name, with "Prize" in front. The player can rename a ship (RenameShipCommand).
+/// picked at random from the game's seed among names no ship has had in this game (once those are used up,
+/// the name of the ship lost longest ago). A captured prize keeps its name, with "Prize" in front. The player
+/// can rename a ship (RenameShipCommand).
 /// </summary>
 public static class ShipNames
 {
@@ -78,6 +79,14 @@ public static class ShipNames
         s.HullNumber = hullNumber;
         s.Code = CodeOf(w, s);
         s.Name = Pick(w, s.Side, Theme(w, yard), s.Id);
+        Given(w, s.Name);
+    }
+
+    /// <summary>Notes a name as given, last in the list (a name given again moves to the end).</summary>
+    public static void Given(World w, string name)
+    {
+        w.ShipNamesGiven.RemoveAll(n => string.Equals(n, Bare(name), StringComparison.OrdinalIgnoreCase));
+        w.ShipNamesGiven.Add(Bare(name));
     }
 
     /// <summary>After a refit: a new version gets a new code (same hull number and name).</summary>
@@ -93,17 +102,26 @@ public static class ShipNames
     public static bool Taken(World w, string name, int exceptShipId = 0) =>
         w.Ships.Any(s => s.Id != exceptShipId && string.Equals(Bare(s.Name), Bare(name), StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>A name from the theme's list (then the race's "any" list, then any list) that no living ship has; numbered if all are taken.</summary>
+    /// <summary>
+    /// A name from the theme's list (then the race's "any" list) that no ship has had in this game; then the one of those
+    /// whose ship was named longest ago and is gone; then the same from any list; numbered if living ships have them all.
+    /// </summary>
     public static string Pick(World w, Side side, string theme, int salt)
     {
         var lists = Data.Races.TryGetValue(Race(w, side), out var race) ? race : Data.Races.Values.First();
         var used = new HashSet<string>(w.Ships.Select(s => Bare(s.Name)), StringComparer.OrdinalIgnoreCase);
+        var given = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < w.ShipNamesGiven.Count; i++) given[w.ShipNamesGiven[i]] = i;
         var rng = new SimRandom(w.Seed ^ (ulong)(salt * 2654435761L), 77 + (ulong)side);
-        IEnumerable<List<string>> order = new[] { theme, "any" }.Where(lists.ContainsKey).Select(t => lists[t]).Concat(lists.Values);
-        foreach (var list in order)
+        var fitting = new[] { theme, "any" }.Where(lists.ContainsKey).Select(t => lists[t]).ToList();
+        foreach (var order in new[] { fitting, lists.Values.ToList() })
         {
-            var free = list.Where(n => !used.Contains(n)).ToList();
-            if (free.Count > 0) return free[rng.Range(0, free.Count)];
+            foreach (var list in order)
+            {
+                var free = list.Where(n => !used.Contains(n) && !given.ContainsKey(n)).ToList();
+                if (free.Count > 0) return free[rng.Range(0, free.Count)];
+            }
+            if (order.SelectMany(l => l).Where(n => !used.Contains(n)).OrderBy(n => given[n]).ThenBy(n => n, StringComparer.Ordinal).FirstOrDefault() is string old) return old;
         }
         var all = lists.Values.SelectMany(l => l).ToList();
         var basis = all.Count > 0 ? all[rng.Range(0, all.Count)] : "Ship";
@@ -152,6 +170,7 @@ public sealed record RenameShipCommand(Side Side, int ShipId, string Name) : Gam
         }
         var old = s.Name;
         s.Name = Name.Trim();
+        ShipNames.Given(world, s.Name);
         sim.Log.Info("ships", $"{old} is renamed {s.Name}", new { ShipId, code = s.Code, Source });
     }
 }

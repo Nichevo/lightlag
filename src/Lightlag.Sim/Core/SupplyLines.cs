@@ -391,13 +391,26 @@ public static class SupplyLines
     /// <summary>How many heat sinks a ship holds when full.</summary>
     public static int MaxSinks(Ship s) => Fitting.Spec(s).HeatSinks + s.TechSinks;
 
+    /// <summary>The ships of a fleet that supply ships look after: all but its own supply ships, or those too once they drift out of fuel by themselves.</summary>
+    private static IEnumerable<Ship> Served(World w, Fleet f) => Supply.Stranded(f) ? w.ShipsOf(f) : w.ShipsOf(f).Where(s => !IsSupplyShip(s));
+
     /// <summary>Do the ships of this fleet still need anything a supply ship carries?</summary>
-    public static bool Needs(World w, Fleet f) => w.ShipsOf(f).Any(s => !IsSupplyShip(s)
-        && (s.Supplies < Fitting.MaxSupplies(w, s) * 0.95 || s.Ammo < MaxAmmo(s) * 0.95 || s.Food < MaxFood(s) * 0.95 || s.Missiles < Tech.Racks(w, s) || s.HeatSinks < MaxSinks(s)));
+    public static bool Needs(World w, Fleet f) => Served(w, f).Any(s =>
+        s.Supplies < Fitting.MaxSupplies(w, s) * 0.95 || s.Ammo < MaxAmmo(s) * 0.95 || s.Food < MaxFood(s) * 0.95 || s.Missiles < Tech.Racks(w, s) || s.HeatSinks < MaxSinks(s));
 
     /// <summary>Running short enough to send a tanker for: some ship below half its fuel, ammunition or food.</summary>
-    public static bool Short(World w, Fleet f) => w.ShipsOf(f).Any(s => !IsSupplyShip(s)
-        && (s.Supplies < Fitting.MaxSupplies(w, s) * 0.5 || s.Ammo < MaxAmmo(s) * 0.5 || s.Food < MaxFood(s) * 0.5));
+    public static bool Short(World w, Fleet f) => Served(w, f).Any(s =>
+        s.Supplies < Fitting.MaxSupplies(w, s) * 0.5 || s.Ammo < MaxAmmo(s) * 0.5 || s.Food < MaxFood(s) * 0.5);
+
+    /// <summary>Does the supply fleet still carry any of what this fleet is running short of (the same halves as Short)?</summary>
+    private static bool Carries(World w, Fleet run, Fleet target)
+    {
+        var holds = w.ShipsOf(run).Where(IsSupplyShip).ToList();
+        return Served(w, target).Any(s =>
+            s.Supplies < Fitting.MaxSupplies(w, s) * 0.5 && holds.Any(h => Fuels.On(w) ? Fuels.Burns(w, s).Any(id => Fuels.CargoOf(h, id) > 1e-9) : h.CargoFuel > 1e-9)
+            || s.Ammo < MaxAmmo(s) * 0.5 && holds.Any(h => h.CargoAmmo > 1e-9)
+            || s.Food < MaxFood(s) * 0.5 && holds.Any(h => h.CargoFood > 1e-9));
+    }
 
     private static bool Together(World w, Fleet a, Fleet b) =>
         a.Hold == HoldStyle.Orbit && b.Hold == HoldStyle.Orbit && a.OrbitBodyId != null && a.OrbitBodyId == b.OrbitBodyId
@@ -458,6 +471,8 @@ public static class SupplyLines
             }
             // Goods aboard for a planet: that load is delivered first (both at once sent it back and forth).
             if (w.Shipments.Any(s => s.FleetId == f.Id)) continue;
+            // Out of fuel itself: it waits for another tanker, or for a planet to come within reach (see Supply).
+            if (Supply.Stranded(f)) { f.SupplyRunProblem = "out of fuel: it drifts"; continue; }
             var cargo = CargoShare(w, f);
             var filling = cargo > f.SupplyRunLastCargo + 1e-6;
             f.SupplyRunLastCargo = cargo;
@@ -486,10 +501,22 @@ public static class SupplyLines
                     f.Velocity = target.Velocity;
                 }
                 var before = CargoShare(w, f);
-                Deliver(w, w.ShipsOf(f).Where(IsSupplyShip).ToList(), w.ShipsOf(target).Where(s => !IsSupplyShip(s)).ToList());
-                // Empty, or carrying nothing the fleet still wants (say food is gone but ammunition is left): reload.
+                Deliver(w, w.ShipsOf(f).Where(IsSupplyShip).ToList(), Served(w, target).ToList());
+                // Empty, or carrying nothing of what the fleet runs short of (say its fuel is gone but there is food left,
+                // handed over a meal at a time for weeks): reload.
                 var after = CargoShare(w, f);
-                if (!home && (after < ReloadBelow || after >= before - 1e-9 && Short(w, target))) GoLoad(sim, f, target);
+                var spent = after < ReloadBelow || Short(w, target) && (after >= before - 1e-9 || !Carries(w, f, target));
+                // All the fuel this tanker had for a fleet that was stranded: enough to get home on, and the run is over.
+                if (spent && Supply.Stranded(target) && Supply.HeadHome(sim, target))
+                {
+                    if (!home) GoLoad(sim, f, target);
+                    f.SupplyRunFor = null;
+                    f.SupplyRunByRole = false;
+                    f.SupplyRunProblem = null;
+                    sim.Log.Info("supply", "Stranded fleet has fuel again and heads home", new { fleetId = target.Id, tankerFleetId = f.Id });
+                    continue;
+                }
+                if (!home && spent) GoLoad(sim, f, target);
                 continue;
             }
             // Low on its own fuel (a freighter carries none for itself): go home to refuel before it is stranded.
@@ -513,8 +540,9 @@ public static class SupplyLines
                     f.Flight = null;
                     if (meet is Vec2 m)
                         new PlanFlightCommand(f.Id, new FlightRequest(null, m, Economy.ReinforceSpeed, ArrivalStyle.Brake, HoldStyle.Drift, w.Tick)) { Source = "supply" }.Apply(w, sim);
-                    else GoLoad(sim, f, target);
-                    Autonomy.Report(sim, f, $"{f.Name} holds back: {danger} {target.Name}", NoteKind.Supply);
+                    // No safe point, or too little fuel to get there: home for more, at the slowest pace if need be.
+                    if (f.Flight == null && !GoLoad(sim, f, target, refuel: meet != null)) Supply.GoRefill(sim, f);
+                    if (outward || f.Flight != null) Autonomy.Report(sim, f, $"{f.Name} holds back: {danger} {target.Name}", NoteKind.Supply);
                     sim.Log.Info("supply", "Supply run holds back from danger", new { fleetId = f.Id, target = target.Id, danger });
                 }
                 continue;

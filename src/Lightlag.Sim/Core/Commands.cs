@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Lightlag.Sim.Logging;
 
 namespace Lightlag.Sim.Core;
 
@@ -237,12 +238,15 @@ public sealed record PlanFlightCommand(int FleetId, FlightRequest Request) : Gam
         if (!plan.Ok || plan.Flight == null)
         {
             if (held != null) Fleets.Absorb(world, fleet, held); // it isn't going, so nobody stays behind
-            sim.Log.Warn("fleet", $"{fleet.Name} cannot fly that: {plan.Problem}", new { fleetId = fleet.Id, Request, Source });
+            // A fleet's own routine asks again every hour: said once, not once an hour for as long as it lasts.
+            var again = Source is "auto" or "supply" or "zone" && fleet.Refused != null && world.Hour - fleet.RefusedHour <= 2;
+            sim.Log.Write(again ? LogLevel.Debug : LogLevel.Warn, "fleet", $"{fleet.Name} cannot fly that: {plan.Problem}", new { fleetId = fleet.Id, Request, Source });
             fleet.Refused = plan.Problem ?? "no way to fly that";
             fleet.RefusedHour = world.Hour;
             return;
         }
         fleet.Refused = null;
+        fleet.StrandedHour = null;
         fleet.Flight = plan.Flight;
         fleet.JoinFleetId = null;
         fleet.Chase = null;

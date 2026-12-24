@@ -151,6 +151,28 @@ public class HelpCallTests
     }
 
     [Fact]
+    public void A_call_that_ends_in_the_middle_of_a_burn_still_sends_the_fleet_back_to_its_post()
+    {
+        var sim = NewGame();
+        var w = sim.World;
+        var (guard, enemy, home) = Setup(sim);
+        new SetFleetRoleCommand(guard.Id, FleetRole.Defence).Apply(w, sim);
+        HelpCalls.Update(sim);
+        w.Sightings.RemoveAll(s => s.FleetId == enemy.Id);
+        guard.Chase = null;
+        guard.Flight = null;
+        Fleets.EnterDrift(guard);
+        guard.Position = home.Position + new Vec2(0.2 * Physics.MmPerAu, 0);
+        guard.Maneuvering = true; // the last turn of the fight
+        HelpCalls.Update(sim);
+        Assert.Null(guard.Flight);
+        guard.Maneuvering = false;
+        HelpCalls.Update(sim);
+        Assert.Null(guard.AnsweringCallId);
+        Assert.Equal(home.Id, guard.Flight?.TargetBodyId);
+    }
+
+    [Fact]
     public void A_patrol_goes_back_to_patrolling_after_a_call()
     {
         var sim = NewGame();

@@ -1791,8 +1791,9 @@ public static class Mind
         {
             danger = EnemyNear(b.Position, 0.1 * _au, 10 * 24);
             if (b.Owner == _side || b.Shipyard || b.ClaimSide == _side) return 0;
-            // Empty worlds are not taken by holding orbit: they are settled (Settle) or, for gas giants, skimmed.
-            if (b.Owner == null) return 0;
+            // Empty worlds are not taken by holding orbit: they are settled (Settle) or, for gas giants, skimmed. One with
+            // people of its own (the "people everywhere" start) is won over that way.
+            if (b.Owner == null && b.PopK <= 0) return 0;
             if (Contact.Spared(_w, _m, b)) return 0;
             if (_m.Jobs.Any(j => j.BodyId == b.Id)) return 0;
             if (b.Owner == _enemy) danger = Math.Max(danger, A.EnemyShipValue);
@@ -1887,7 +1888,7 @@ public static class Mind
                 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null)
             {
                 Do(new QueueOrderCommand(_side, OrderKind.Ship, hauler, Front: true));
-                Note($"Puts a {GameData.ShipClass(hauler).Name.ToLowerInvariant()} first in the queue: its colonies need food shipped in");
+                Note($"Puts {Wording.A(GameData.ShipClass(hauler).Name.ToLowerInvariant())} first in the queue: its colonies need food shipped in");
                 orders = _w.Orders.Where(o => o.Side == _side).ToList();
             }
             if (orders.Count(o => o.Kind == OrderKind.Ship) < 2)
@@ -2068,7 +2069,7 @@ public static class Mind
                 if (budget < data.Cost) { Budget.Want(_w, _side, Pot.Buildings, data.Cost); continue; }
                 if (Planets.CanBuild(_w, _side, b.Id, kind, x, y) != null) continue;
                 Do(new BuildOnPlanetCommand(_side, b.Id, kind, x, y));
-                Note($"Builds a {data.Name.ToLowerInvariant()} at {b.Name}");
+                Note($"Builds {Wording.A(data.Name.ToLowerInvariant())} at {b.Name}");
                 if (!urgent) _m.NextBuildHour = _w.Hour + (Easy ? 30 : _p.BuildEveryDays) * 24;
                 return;
             }
@@ -2322,7 +2323,7 @@ public static class Mind
                     if (spare < cls.Cost * 1.5) { Budget.Want(_w, _side, Pot.Stations, cls.Cost * 1.5); continue; }
                     if (Starbases.CanBuild(_w, _side, b.Id, tier.ClassId) != null) continue;
                     Do(new BuildStarbaseCommand(_side, b.Id, tier.ClassId));
-                    Note($"Builds a {cls.Name.ToLowerInvariant()} over {b.Name}");
+                    Note($"Builds {Wording.A(cls.Name.ToLowerInvariant())} over {b.Name}");
                     return true;
                 }
                 if (st.Refit != null || !Starbases.Working(_w, st) || Starbases.NextTier(st) is not StationTier up || up.Tier > cap) continue;
@@ -2332,7 +2333,7 @@ public static class Mind
                 if (spare < Starbases.UpgradeCost(st, up.ClassId) * want) { Budget.Want(_w, _side, Pot.Stations, Starbases.UpgradeCost(st, up.ClassId) * want); continue; }
                 if (Starbases.CanRefit(_w, _side, st, up.ClassId, design) != null) continue;
                 Do(new RefitStarbaseCommand(_side, st.Id, up.ClassId, design));
-                Note($"Upgrades the station over {b.Name} to a {GameData.ShipClass(up.ClassId).Name.ToLowerInvariant()}");
+                Note($"Upgrades the station over {b.Name} to {Wording.A(GameData.ShipClass(up.ClassId).Name.ToLowerInvariant())}");
                 return true;
             }
             return false;
@@ -2352,7 +2353,7 @@ public static class Mind
                 if (Economy.HasStation(_w, _side, home.Id, kind)) break;
                 if (Economy.CanBuildStation(_w, _side, home.Id, kind) != null) continue;
                 Do(new BuildStationCommand(_side, home.Id, kind));
-                Note($"Builds a {lift.Name.ToLowerInvariant()} at {home.Name}: cheaper lift to orbit");
+                Note($"Builds {Wording.A(lift.Name.ToLowerInvariant())} at {home.Name}: cheaper lift to orbit");
                 return true;
             }
             if (Economy.StationKind(Sails.LaserStation) is StationData laser && spare >= laser.Cost * 1.5

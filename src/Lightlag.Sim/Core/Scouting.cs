@@ -29,7 +29,14 @@ public static class Scouting
     /// <summary>Days of food it means to have left when it gets home from a trip.</summary>
     public const double SpareFoodDays = 15;
 
-    private const double FlySpeed = 0.6;
+    /// <summary>Fuel it means to have left at its stop, in slow coasts home from there (Supply turns it round at Supply.Margin of one).</summary>
+    public const double SpareCoasts = 1.5;
+
+    /// <summary>At its hub without the stores for the next trip, it looks again after this long (hours).</summary>
+    public const double FillHours = 6;
+
+    /// <summary>Its usual pace, and the slow one it falls back on when fuel is short (shares of its top speed).</summary>
+    private const double FlySpeed = 0.6, SlowSpeed = 0.3;
 
     /// <summary>A fleet that can only scout: no weapons, no cargo (the start scout).</summary>
     public static bool ScoutOnly(World w, Fleet f) =>
@@ -57,15 +64,18 @@ public static class Scouting
     /// <summary>Worlds worth surveying: ones that are worth holding, that the side hasn't surveyed.</summary>
     public static bool WantsSurvey(Body b, Side side) => b.Industry > 0 && !b.Surveyed[(int)side];
 
-    /// <summary>Where the scout goes next: the nearest safe world to survey, else the safe enemy world looked at longest ago.</summary>
+    /// <summary>
+    /// Where the scout goes next: the nearest safe world to survey, else the safe enemy world looked at longest ago.
+    /// Worlds it looked at, or found out of its reach, in the last RelookDays are left out.
+    /// </summary>
     public static Body? NextStop(World w, Fleet f)
     {
         var side = f.Side;
-        var survey = w.Bodies.Where(b => WantsSurvey(b, side) && Safe(w, side, b))
+        bool Lately(Body b) => f.ScoutLooked.TryGetValue(b.Id, out var at) && w.Hour - at < RelookDays * 24;
+        var survey = w.Bodies.Where(b => WantsSurvey(b, side) && !Lately(b) && Safe(w, side, b))
             .OrderBy(b => Vec2.Distance(b.Position, f.Position)).ThenBy(b => b.Id).FirstOrDefault();
         if (survey != null) return survey;
-        return w.Bodies.Where(b => b.Owner is Side o && o != side && Safe(w, side, b)
-                                   && (!f.ScoutLooked.TryGetValue(b.Id, out var at) || w.Hour - at >= RelookDays * 24))
+        return w.Bodies.Where(b => b.Owner is Side o && o != side && Safe(w, side, b) && !Lately(b))
             .OrderBy(b => f.ScoutLooked.TryGetValue(b.Id, out var at) ? at : double.MinValue)
             .ThenBy(b => Vec2.Distance(b.Position, f.Position)).ThenBy(b => b.Id).FirstOrDefault();
     }
@@ -77,6 +87,7 @@ public static class Scouting
         if (f.ShipIds.Count == 0) return;
         if (f.Stance != Stance.Avoid) Do(sim, new SetStanceCommand(f.Id, Stance.Avoid, true));
         if (f.OrbitHeight != OrbitHeight.High) f.OrbitHeight = OrbitHeight.High;
+        if (Supply.Stranded(f)) return; // no fuel to go anywhere: Supply looks for a way home
         var hub = Hub(w, f);
 
         // Danger close by: run for home and lie low.
@@ -87,8 +98,7 @@ public static class Scouting
         {
             f.MissionBodyId = hub.Id;
             f.MissionUntil = w.Hour + LayLowHours;
-            Fly(sim, f, hub, 1.0);
-            Autonomy.Report(sim, f, $"{f.Name} saw armed {danger.Name} close by and turns for {hub.Name}.");
+            if (GoHome(sim, f, hub, 1.0)) Autonomy.Report(sim, f, $"{f.Name} saw armed {danger.Name} close by and turns for {hub.Name}.");
             return;
         }
         if (f.Flight != null || f.Maneuvering || f.Retreating || f.Chase != null || f.JoinFleetId != null) return;
@@ -102,14 +112,26 @@ public static class Scouting
             if (here.Owner is Side o && o != f.Side) f.ScoutLooked[here.Id] = w.Hour;
         }
 
-        // Low on supplies, or on food for the next trip and the way home from it: home first.
+        // Low on supplies, or without the fuel or food for the next trip and the way home from it: home first, and fill up there.
         var next = NextStop(w, f);
-        if (hub != null && !Economy.InOrbitAt(f, hub) && (Combat.SupplyShare(w, f) < RestockShare || !FoodLasts(w, f, next, hub)))
+        var trip = PlanOuting(w, f, next, hub);
+        if (hub != null && (trip == null || Combat.SupplyShare(w, f) < RestockShare || SupplyChain.FoodDays(w, f) < trip.Days + SpareFoodDays))
         {
-            f.MissionBodyId = hub.Id;
-            f.MissionUntil = w.Hour + 24;
-            Fly(sim, f, hub, FlySpeed);
-            return;
+            if (!Economy.InOrbitAt(f, hub))
+            {
+                f.MissionBodyId = hub.Id;
+                f.MissionUntil = w.Hour + 24;
+                GoHome(sim, f, hub, FlySpeed);
+                return;
+            }
+            if (!Full(w, f))
+            {
+                f.MissionBodyId = hub.Id;
+                f.MissionUntil = w.Hour + FillHours;
+                return;
+            }
+            // Full, and still too far: it leaves that world for now and picks another next hour.
+            if (next != null) { f.ScoutLooked[next.Id] = w.Hour; return; }
         }
 
         if (next == null)
@@ -122,7 +144,7 @@ public static class Scouting
         }
         f.MissionBodyId = next.Id;
         f.MissionUntil = 0; // the look starts when it arrives
-        if (!Economy.InOrbitAt(f, next) && !Fly(sim, f, next, FlySpeed)) f.ScoutLooked[next.Id] = w.Hour; // can't get there: try others first
+        if (!Economy.InOrbitAt(f, next) && !Fly(sim, f, next, trip?.Speed ?? FlySpeed)) f.ScoutLooked[next.Id] = w.Hour; // can't get there: try others first
     }
 
     /// <summary>What the scout is doing, for its fleet panel: "Surveying Kesh" / "Looking at Rust (last seen 14 days ago)".</summary>
@@ -139,33 +161,57 @@ public static class Scouting
         return arrived ? $"Scouting: at {b.Name}" : $"Scouting: on the way to {b.Name}{(b.Owner == f.Side && SupplyLines.Short(w, f) ? " to restock" : "")}";
     }
 
-    /// <summary>Does the crew's food last to that stop, for the look there, and home again with some to spare?</summary>
-    private static bool FoodLasts(World w, Fleet f, Body? next, Body hub)
-    {
-        if (SupplyChain.FoodDays(w, f) is not double food) return true;
-        var perDay = Math.Max(1, FleetPerformance.Of(w, f).MaxSpeed * FlySpeed * 24);
-        double Days(Vec2 a, Vec2 b) => Vec2.Distance(a, b) / perDay;
-        var trip = next == null ? Days(f.Position, hub.Position)
-            : Days(f.Position, next.Position) + (WantsSurvey(next, f.Side) ? Research.T.SurveyHours : LookHours) / 24 + Days(next.Position, hub.Position);
-        return food >= trip + SpareFoodDays;
-    }
+    /// <summary>A trip to a stop: the pace out, and the days until it is home again.</summary>
+    private sealed record Outing(double Speed, double Days);
 
     /// <summary>
-    /// Can't get home by itself: out of fuel and drifting. Supply ships go out to a scout only then; one that is just
-    /// running low flies home and restocks (a tanker used to follow it round the system for months).
+    /// The trip there, at the usual pace, else the slow one, that leaves fuel to come home on (null: not even then), and how
+    /// long it takes with the look there and the way home at the pace the fuel left by then pays for. A scout that spent its
+    /// last fuel on the way out used to drift for the rest of the game, and one that set out with little food went hungry.
+    /// Nowhere to go, or already there: just the way home.
     /// </summary>
-    public static bool Stranded(World w, Fleet f) =>
-        f.Flight == null && f.Resupplying && !(f.Hold == HoldStyle.Orbit && f.OrbitBodyId is int b && w.FindBody(b)?.Owner == f.Side);
+    private static Outing? PlanOuting(World w, Fleet f, Body? next, Body? hub)
+    {
+        var perf = FleetPerformance.Of(w, f);
+        if (next == null || Economy.InOrbitAt(f, next))
+            return new Outing(FlySpeed, hub == null ? 0 : Vec2.Distance(f.Position, hub.Position) / Math.Max(1e-6, FlySpeed * perf.MaxSpeed) / 24);
+        var coast = Supply.CoastFrom(w, f, next.Position, Combat.BodyVelocity(w, next));
+        var slowest = FlightPlanner.MinSpeedFraction * perf.MaxSpeed;
+        foreach (var speed in new[] { FlySpeed, SlowSpeed })
+        {
+            if (FlightPlanner.Plan(w, f, Trip(w, next, speed)) is not { Ok: true, Flight: Flight flight } plan) continue;
+            var left = perf.DeltaVLeft - plan.DeltaV;
+            if (left < coast * SpareCoasts) continue;
+            var back = Math.Clamp(slowest + (left - coast) / 2, slowest, FlySpeed * perf.MaxSpeed);
+            return new Outing(speed, (flight.ArriveHour - w.Hour + (WantsSurvey(next, f.Side) ? Research.T.SurveyHours : LookHours)
+                                      + (hub == null ? 0 : Vec2.Distance(next.Position, hub.Position) / Math.Max(1e-6, back))) / 24);
+        }
+        return null;
+    }
+
+    /// <summary>Are its tanks and stores about as full as its hub makes them?</summary>
+    private static bool Full(World w, Fleet f) =>
+        Combat.SupplyShare(w, f) >= Supply.RefilledAt && w.ShipsOf(f).All(s => s.Food >= SupplyLines.MaxFood(s) * 0.95);
 
     /// <summary>The nearest of the side's hubs (home, shipyard or starbase world), else its home.</summary>
     private static Body? Hub(World w, Fleet f) =>
         Planets.Hubs(w, f.Side).OrderBy(h => Vec2.Distance(h.Position, f.Position)).ThenBy(h => h.Id).FirstOrDefault() ?? Economy.HomeOf(w, f.Side);
 
+    private static FlightRequest Trip(World w, Body b, double speed) => new(b.Id, b.Position, speed, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick);
+
     private static bool Fly(Simulation sim, Fleet f, Body b, double speed)
     {
-        Do(sim, new PlanFlightCommand(f.Id, new FlightRequest(b.Id, b.Position, speed, ArrivalStyle.Brake, HoldStyle.Orbit, sim.World.Tick)));
+        Do(sim, new PlanFlightCommand(f.Id, Trip(sim.World, b, speed)));
         if (f.Flight != null) return true;
-        return speed > 0.3 && Fly(sim, f, b, 0.3);
+        return speed > SlowSpeed && Fly(sim, f, b, SlowSpeed);
+    }
+
+    /// <summary>Home to its hub; too little fuel for that, the slow coast to the nearest planet it holds (or it says it is stranded).</summary>
+    private static bool GoHome(Simulation sim, Fleet f, Body hub, double speed)
+    {
+        if (Fly(sim, f, hub, speed)) return true;
+        if (sim.World.Loop) Supply.GoRefill(sim, f);
+        return false;
     }
 
     private static void Do(Simulation sim, GameCommand command) => (command with { Source = "auto" }).Apply(sim.World, sim);

@@ -330,9 +330,9 @@ public static class HelpCalls
             if (!home || !Free(w, f) || SupplyLines.CargoShare(w, f) < 0.95) continue;
             var range = RangeAu(f.RoleRules.Range) * Au;
             // A scout restocks at home by itself, unless it is stranded or the player put it on the list.
-            var want = w.Fleets.Where(t => t.Side == side && t.Id != f.Id && !SupplyOnly(w, t) && t.ShipIds.Count > 0
+            var want = w.Fleets.Where(t => t.Side == side && t.Id != f.Id && t.ShipIds.Count > 0 && (!SupplyOnly(w, t) || Supply.Stranded(t))
                                             && !w.Fleets.Any(x => x.SupplyRunFor == t.Id) && SupplyLines.Short(w, t)
-                                            && (t.Role != FleetRole.Scout || Scouting.Stranded(w, t) || f.SupplyFirst.Contains(t.Id))
+                                            && (t.Role != FleetRole.Scout || Supply.Stranded(t) || f.SupplyFirst.Contains(t.Id))
                                             && Vec2.Distance(t.Position, f.Position) <= range)
                 .OrderBy(t => Priority(f, t)).ThenBy(t => Vec2.Distance(t.Position, f.Position)).ThenBy(t => t.Id).FirstOrDefault();
             if (want == null) continue;
@@ -602,12 +602,12 @@ public static class HelpCalls
                 Aim(sim, f, c, s);
             return;
         }
+        if (f.Maneuvering) return; // in the middle of a burn: it goes back once that is over
         // Out on watch: it stays out until its time is up, even though the call is over.
         if (f.WatchUntilHour is double until && w.Hour < until && !Heat.InBattle(w, f)) return;
         f.WatchUntilHour = null;
         f.WatchPoint = null;
         f.AnsweringCallId = null;
-        if (f.Maneuvering) { Restore(f); return; }
         Restore(f);
         if (f.Role == FleetRole.ForwardGuard) return; // GuardPosts takes it back to its post
         if (!f.RoleRules.ReturnAfter)

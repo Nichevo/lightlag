@@ -554,10 +554,10 @@ public static class Economy
         var claimsGiant = kind == Works.Skimmer && b.Owner == null && !Planets.Settleable(b);
         if (claimsGiant && !b.Surveyed[(int)side]) return $"{b.Name} needs a survey first: a ship holding orbit there for a day surveys it";
         if (b.Owner != side && !claimsGiant) return "Only on a body you hold";
-        if (data.Bay is { Length: > 0 } bay) return $"Now a bay on the station line: fit a {GameData.Module(bay)?.Name.ToLowerInvariant() ?? bay} to a station over {b.Name}";
-        if (HasStation(w, side, bodyId, kind)) return $"{b.Name} already has a {data.Name.ToLowerInvariant()}";
+        if (data.Bay is { Length: > 0 } bay) return $"Now a bay on the station line: fit {Wording.A(GameData.Module(bay)?.Name.ToLowerInvariant() ?? bay)} to a station over {b.Name}";
+        if (HasStation(w, side, bodyId, kind)) return $"{b.Name} already has {Wording.A(data.Name.ToLowerInvariant())}";
         if (data.Needs is string needs && !Tech.Has(w, side, needs)) return $"Research {GameData.Research(needs).Name} first";
-        if (data.OnTypes is { Count: > 0 } types && !types.Contains(b.Type)) return types.All(x => x is "gas" or "ice-giant") ? "Only over a gas giant" : $"Only over a {string.Join(" or ", types)} world";
+        if (data.OnTypes is { Count: > 0 } types && !types.Contains(b.Type)) return types.All(x => x is "gas" or "ice-giant") ? "Only over a gas giant" : $"Only over {Wording.A(string.Join(" or ", types))} world";
         if (data.Ground && b.Board == null) return $"Only on a world with ground to anchor it ({b.Name} has none)";
         if (Core.Budget.Problem(w, side, Pot.Stations, data.Cost, $"station:{bodyId}:{kind}") is string tooLow) return tooLow;
         return null;

@@ -529,12 +529,13 @@ public static class BattleRules
     /// <summary>The situation a fleet is in, for Auto's pick and for learning the player's habits.</summary>
     public static string Situation(World w, Fleet f)
     {
+        // Ships with nothing to fight with don't hold a planet to the last, wherever they are (their rule used to change on every trip home).
+        if (w.ShipsOf(f).All(s => SupplyLines.IsSupplyShip(s) || Fitting.Spec(s) is { Railguns: 0, Lances: 0, Missiles: 0 })) return "support";
         var home = Economy.HomeOf(w, f.Side);
         var at = f.OrbitBodyId is int b ? w.FindBody(b) : null;
         if (at != null && at.Owner == f.Side && Economy.InOrbitAt(f, at) && (at.Id == home?.Id || at.Shipyard || at.Home)) return "home";
         if (at != null && at.Owner == f.Side && Economy.InOrbitAt(f, at) && Economy.Blockaded(w, at)) return "colony";
         if (f.Mission is Mission.Raid or Mission.Ambush or Mission.Hunt) return "raid";
-        if (w.ShipsOf(f).All(SupplyLines.IsSupplyShip)) return "support";
         var near = w.Sightings.Where(s => s.SeenBy == f.Side && !s.Own && w.Hour - s.Hour < 12 && Vec2.Distance(s.Position, f.Position) < 0.2 * Physics.MmPerAu).Sum(s => s.Ships);
         if (near >= f.ShipIds.Count * 2) return "outnumbered";
         return "general";
@@ -545,7 +546,7 @@ public static class BattleRules
         "home" => "home defence",
         "colony" => "colony defence",
         "raid" => "raids",
-        "support" => "support ships",
+        "support" => "unarmed ships",
         "outnumbered" => "outnumbered fleets",
         _ => "other fleets",
     };

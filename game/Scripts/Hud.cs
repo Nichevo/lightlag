@@ -469,6 +469,15 @@ public partial class Hud : CanvasLayer
             p.PivotOffset = p.Size;
             if (!Mathf.IsEqualApprox(p.Scale.X, fit)) p.Scale = new Vector2(fit, fit);
         }
+        // The windows in the middle stay clear of the top bar too: a tall one moves down, then shrinks to the room.
+        foreach (var p in new Control[] { _keyHelp, _progress, _reportPanel })
+        {
+            if (!p.Visible || p.Size.Y < 1) continue;
+            var fit = Mathf.Clamp((view.Y - 8 - top) / p.Size.Y, MinPanelScale, 1f);
+            p.Scale = new Vector2(fit, fit);
+            var size = p.Size * fit;
+            p.Position = new Vector2((view.X - size.X) / 2, Mathf.Max(top, (view.Y - size.Y) / 2));
+        }
     }
 
     /// <summary>The smallest a corner panel shrinks to fit under the top bar (below this its text gets too small to read).</summary>

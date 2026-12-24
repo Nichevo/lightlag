@@ -661,8 +661,10 @@ public static class Stewards
                 if (b.Abandoned && b.PopK <= 0)
                     Need(NeedLevel.Soon, $"abandoned:{b.Id}", $"{b.Name} was abandoned by its hungry people: it makes nothing until settlers land", b.Id,
                         act: Planets.CanSettle(_w, _side, b.Id) == null ? new SettleCommand(_side, b.Id) : null, label: "Send settlers");
+                // A moon's solar fields go dark behind its planet for a day or so on every orbit: the planet screen says so, but
+                // it isn't something to act on each time round.
                 if (b.PopK > 0 && Grid.Shedding(_w, b) && b.LastShedHour is long shed && Grid.ShedList(b).Shed.Count > 0
-                    && b.ShedSinceHour is long since && shed - since >= Grid.D.WarnHours)
+                    && b.ShedSinceHour is long since && shed - since >= (b.InShadow ? Grid.D.ShadowWarnHours : Grid.D.WarnHours))
                     Need(NeedLevel.Soon, $"grid:{b.Id}", $"{b.Name} is short of power: {string.Join(", ", Grid.ShedList(b).Shed)} shed", b.Id);
                 if (Economy.Blockaded(_w, b)) Need(NeedLevel.Urgent, $"blockaded:{b.Id}", $"{b.Name} is blockaded", b.Id);
             }
@@ -759,7 +761,7 @@ public static class Stewards
                 // Auto spends only what is spare after the next ship (urgent needs go first), and not too often.
                 if (auto && ((Budget.On(_w) ? Budget.Free(_w, _side, Pot.Buildings) : _state.Industry - (urgent ? 0 : reserve)) < data.Cost || !urgent && _w.Hour < _state.NextAutoBuildHour)) continue;
                 var mats = data.Materials is { Count: > 0 } m ? " (" + string.Join(", ", m.Select(kv => $"{kv.Value:0} {Colonies.GoodName(kv.Key).ToLowerInvariant()}")) + ")" : "";
-                if (Offer(AutoArea.Building, $"build:{b.Id}:{kind}", $"Build a {data.Name.ToLowerInvariant()} at {b.Name} for {data.Cost:0} Industry{mats}",
+                if (Offer(AutoArea.Building, $"build:{b.Id}:{kind}", $"Build {Wording.A(data.Name.ToLowerInvariant())} at {b.Name} for {data.Cost:0} Industry{mats}",
                         new BuildOnPlanetCommand(_side, b.Id, kind, x, y), "Build it", b.Id, advice: urgent ? NeedLevel.Soon : NeedLevel.Advice)
                     && !urgent)
                     _state.NextAutoBuildHour = _w.Hour + 4 * 24;
@@ -851,18 +853,22 @@ public static class Stewards
             var free = _w.Fleets.Where(f => f.Side == _side && Planner.SupplyFleet(_w, f) && !f.Retreating && !_w.Shipments.Any(s => s.FleetId == f.Id)
                                             && (f.SupplyRunFor == null || f.AutoRun && _w.FindFleet(f.SupplyRunFor.Value) is not { ShipIds.Count: > 0 }))
                 .OrderBy(f => f.Id).ToList();
-            foreach (var f in _w.Fleets.Where(f => f.Side == _side && Planner.Warfleet(_w, f)).OrderBy(f => f.Id).ToList())
+            // Warfleets that run low, and any fleet at all that drifts without the fuel to come home (a scout, a supply ship).
+            foreach (var f in _w.Fleets.Where(f => f.Side == _side && f.ShipIds.Count > 0 && (Planner.Warfleet(_w, f) || Core.Supply.Stranded(f))).OrderBy(f => f.Id).ToList())
             {
-                var low = Combat.SupplyShare(_w, f) < 1.0 / 3 || Planner.MissileShare(_w, f) < 1.0 / 3;
+                var stranded = Core.Supply.Stranded(f);
+                var low = stranded || Combat.SupplyShare(_w, f) < 1.0 / 3 || Planner.MissileShare(_w, f) < 1.0 / 3;
                 if (!low || Economy.InOrbitAt(f, _home) || _w.Fleets.Any(o => o.SupplyRunFor == f.Id)) continue;
-                var tanker = free.OrderBy(o => Vec2.Distance(o.Position, f.Position)).ThenBy(o => o.Id).FirstOrDefault();
+                var what = stranded ? $"{f.Name} is out of fuel and drifts: it can't reach a planet you hold" : $"{f.Name} is low on supplies";
+                var tanker = free.Where(o => o.Id != f.Id && !Core.Supply.Stranded(o))
+                    .OrderBy(o => Vec2.Distance(o.Position, f.Position)).ThenBy(o => o.Id).FirstOrDefault();
                 if (tanker == null)
                 {
                     _unserved.Add(f);
-                    Need(NeedLevel.Soon, $"low:{f.Id}", $"{f.Name} is low on supplies and no tanker is free", fleetId: f.Id);
+                    Need(NeedLevel.Soon, $"low:{f.Id}", stranded ? $"{what}, and no tanker is free" : $"{what} and no tanker is free", fleetId: f.Id);
                     continue;
                 }
-                if (Offer(AutoArea.Supply, $"supply:{f.Id}", $"Send {tanker.Name} on a supply run to {f.Name}",
+                if (Offer(AutoArea.Supply, $"supply:{f.Id}", stranded ? $"{what}. Send {tanker.Name} with fuel" : $"Send {tanker.Name} on a supply run to {f.Name}",
                         new SetSupplyRunCommand(_side, tanker.Id, f.Id), "Send", fleetId: f.Id, advice: NeedLevel.Soon))
                     free.Remove(tanker);
             }
@@ -887,7 +893,7 @@ public static class Stewards
             bool Counts(string id) => id is "freighter" or "bulk-freighter" or "sail-freighter" || cls == SupplyLines.TenderClass && id == cls;
             var haulers = _w.Fleets.Where(f => f.Side == _side).Sum(f => _w.ShipsOf(f).Count(s => Counts(s.ClassId)));
             if (haulers < planets && !queued.Any(o => Counts(o.Key)))
-                Offer(AutoArea.Shipyard, "yard:freighter", $"Build a {GameData.ShipClass(cls).Name.ToLowerInvariant()}: planets wait for goods and no freighter is free",
+                Offer(AutoArea.Shipyard, "yard:freighter", $"Build {Wording.A(GameData.ShipClass(cls).Name.ToLowerInvariant())}: planets wait for goods and no freighter is free",
                     new QueueOrderCommand(_side, OrderKind.Ship, cls), "Build it");
         }
     }

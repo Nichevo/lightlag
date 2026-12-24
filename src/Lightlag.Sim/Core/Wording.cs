@@ -1,0 +1,29 @@
+using System.Globalization;
+
+namespace Lightlag.Sim.Core;
+
+/// <summary>Small helpers for the texts a player reads.</summary>
+public static class Wording
+{
+    /// <summary>
+    /// Numbers are written the same way on every computer ("1,234.5", "60 %"). Event texts and reports are part of the
+    /// game's state, so on a PC set to another language the same game came out different and its replay "failed".
+    /// Every new or loaded game sets it, and the game program as it starts.
+    /// </summary>
+    public static void UseOneCulture()
+    {
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+    }
+
+    /// <summary>Starts with a vowel but is said with a "you": a uranium mine, a unit.</summary>
+    private static readonly string[] SaidWithYou = { "ura", "uni", "use" };
+
+    /// <summary>The word with its article: "a mine", "an orbital platform".</summary>
+    public static string A(string noun) =>
+        noun.Length > 0 && "aeiou".Contains(char.ToLowerInvariant(noun[0])) && !SaidWithYou.Any(s => noun.StartsWith(s, StringComparison.OrdinalIgnoreCase))
+            ? $"an {noun}" : $"a {noun}";
+
+    /// <summary>The text with its first letter in capitals, for the start of a line.</summary>
+    public static string Start(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+}

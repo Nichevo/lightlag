@@ -727,7 +727,7 @@ public partial class IntelScreen : PanelContainer
                 default:
                 {
                     var part = RivalTech.ByPart.FirstOrDefault(kv => kv.Value.Contains(id)).Key;
-                    Text(row, $"{(part != null ? $"A {Intel.PartName(part).ToLowerInvariant()} idea" : "An idea behind their buildings")}. Its name shows at Studied ({r.StudiedAt:P0}).", Ui.Dim, 12);
+                    Text(row, $"{(part != null ? $"{Wording.Start(Wording.A(Intel.PartName(part).ToLowerInvariant()))} idea" : "An idea behind their buildings")}. Its name shows at Studied ({r.StudiedAt:P0}).", Ui.Dim, 12);
                     break;
                 }
             }

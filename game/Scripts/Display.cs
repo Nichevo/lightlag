@@ -73,7 +73,7 @@ public static class Display
         _ => "Window",
     };
 
-    public static string ScaleName(float s) => s == 0f ? $"Auto ({AutoScale() * 100:0}%)" : $"{s * 100:0}%";
+    public static string ScaleName(float s) => s == 0f ? $"Auto ({AutoScale() * 100:0} %)" : $"{s * 100:0} %";
 
     public static void SetStyle(WindowStyle style)
     {
@@ -213,7 +213,7 @@ public static class Display
         var scale = new OptionButton
         {
             FocusMode = Control.FocusModeEnum.None,
-            TooltipText = "How big text, menus and the map draw. Auto grows with the window on big screens (1440 lines: 125%, 4K: 200%)",
+            TooltipText = "How big text, menus and the map draw. Auto grows with the window on big screens (1440 lines: 125 %, 4K: 200 %)",
         };
         void FillScales()
         {

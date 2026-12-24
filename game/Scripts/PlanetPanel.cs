@@ -251,7 +251,7 @@ public partial class PlanetPanel : PanelContainer
         {
             var built = b.Buildings.GroupBy(x => x).Select(g => $"{Planets.BuildingKind(g.Key)?.Name ?? g.Key} ×{g.Count()}");
             var line = "Buildings: " + (b.Buildings.Count > 0 ? string.Join(", ", built) : "none");
-            if (b.Building != null) line += $" · building a {Planets.BuildingKind(b.Building)?.Name.ToLowerInvariant()}" + (mine ? $", {b.BuildingHoursLeft / 24:0.#} days left" : "");
+            if (b.Building != null) line += $" · building {Wording.A(Planets.BuildingKind(b.Building)?.Name.ToLowerInvariant() ?? b.Building)}" + (mine ? $", {b.BuildingHoursLeft / 24:0.#} days left" : "");
             lines.Add(line);
         }
         if (mine)

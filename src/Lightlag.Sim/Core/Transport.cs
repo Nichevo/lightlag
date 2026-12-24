@@ -271,7 +271,7 @@ public static class Satellites
         if (spot != SatSpot.Orbit && (b.ParentId == null || b.Kind == BodyKind.Star)) return "Only planets and moons have leading and trailing points";
         if (k.Relay && !w.Light.On) return "Relays matter only with light lag on";
         if (Live(w, side).Count() >= D.MaxPerSide) return $"At most {D.MaxPerSide} satellites at once";
-        if (Live(w, side).Any(s => s.Kind == kind && s.BodyId == bodyId && s.Spot == spot)) return $"A {k.Name.ToLowerInvariant()} is already there";
+        if (Live(w, side).Any(s => s.Kind == kind && s.BodyId == bodyId && s.Spot == spot)) return $"{Wording.Start(Wording.A(k.Name.ToLowerInvariant()))} is already there";
         var from = LaunchSite(w, side, b.Position);
         if (from == null) return "No world of yours to launch it from";
         var cost = CostOf(w, k, from);

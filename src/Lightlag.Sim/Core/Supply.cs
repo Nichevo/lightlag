@@ -5,7 +5,8 @@ namespace Lightlag.Sim.Core;
 /// fuel a slow, cold coast to the nearest planet its side holds would take (any held planet refuels).
 /// When its fuel falls to that reserve (plus a margin) it breaks off whatever it is doing, stops firing
 /// and dodging, and coasts there to refill, and it reports that it has done so. A fleet that already
-/// cannot make it says it is stranded.
+/// cannot make it says it is stranded: its own routine stops asking for trips it can't pay for, it looks for a way
+/// home once a day, and it shows in Needs you, where a tanker can be sent (see Stewards).
 /// </summary>
 public static class Supply
 {
@@ -15,6 +16,15 @@ public static class Supply
     /// <summary>Supplies a fleet needs back before it counts as resupplied (share of full).</summary>
     public const double RefilledAt = 0.9;
 
+    /// <summary>Hours between two looks for a way home by a stranded fleet (the planets move, so one may come within reach).</summary>
+    public const int LookAgainHours = 24;
+
+    /// <summary>Out of fuel away from its side's planets: it drifts until a tanker comes, or until a planet comes within reach.</summary>
+    public static bool Stranded(Fleet f) => f.StrandedHour != null && f.Flight == null;
+
+    /// <summary>In orbit at a planet its own side holds, where it refills.</summary>
+    private static bool AtOwnPlanet(World w, Fleet f) => f.Hold == HoldStyle.Orbit && f.OrbitBodyId is int at && w.FindBody(at)?.Owner == f.Side;
+
     /// <summary>Hourly: the reserve for fleets away from home, and whether a fleet heading off to refill is full again.</summary>
     public static void Update(Simulation sim)
     {
@@ -22,14 +32,19 @@ public static class Supply
         if (!w.Loop) return;
         foreach (var f in w.Fleets.ToList())
         {
+            if (f.StrandedHour != null && AtOwnPlanet(w, f)) f.StrandedHour = null;
             if (f.Resupplying)
             {
                 if (Combat.SupplyShare(w, f) >= RefilledAt)
                 {
                     f.Resupplying = false;
+                    f.StrandedHour = null;
                     f.ReserveDeltaV = 0;
                     sim.Log.Info("supply", $"{f.Name} has refilled", new { fleetId = f.Id });
                 }
+                else if (Stranded(f) && (long)Math.Round(w.Hour - f.StrandedHour!.Value) is > 0 and var hours && hours % LookAgainHours == 0
+                         && !w.Fleets.Any(o => o.SupplyRunFor == f.Id))
+                    HeadHome(sim, f);
                 continue;
             }
             f.ReserveDeltaV = Estimate(w, f);
@@ -42,11 +57,16 @@ public static class Supply
     /// </summary>
     public static double Estimate(World w, Fleet f)
     {
-        if (f.Hold == HoldStyle.Orbit && f.OrbitBodyId is int at && w.FindBody(at)?.Owner == f.Side) return 0;
-        var body = w.Bodies.Where(b => b.Owner == f.Side).OrderBy(b => Vec2.Distance(b.Position, f.Position)).FirstOrDefault();
+        return AtOwnPlanet(w, f) ? 0 : CoastFrom(w, f, f.Position, Sensors.MotionOf(w, f));
+    }
+
+    /// <summary>The same estimate for the fleet from anywhere, moving at that velocity (say a world it means to visit).</summary>
+    public static double CoastFrom(World w, Fleet f, Vec2 at, Vec2 velocity)
+    {
+        var body = w.Bodies.Where(b => b.Owner == f.Side).OrderBy(b => Vec2.Distance(b.Position, at)).FirstOrDefault();
         if (body == null) return 0;
         var cruise = FlightPlanner.MinSpeedFraction * FleetPerformance.Of(w, f).MaxSpeed;
-        return 2 * cruise + (Sensors.MotionOf(w, f) - Combat.BodyVelocity(w, body)).Length;
+        return 2 * cruise + (velocity - Combat.BodyVelocity(w, body)).Length;
     }
 
     /// <summary>Every step (before steering): a fleet down to its reserve breaks off and coasts to refill.</summary>
@@ -91,6 +111,16 @@ public static class Supply
         f.Maneuvering = false;
         f.Chase = null;
         f.Mission = Mission.None;
+        if (HeadHome(sim, f)) return;
+        f.StrandedHour = w.Hour;
+        Autonomy.Report(sim, f, $"{f.Name} is out of supplies and drifting: it cannot reach a planet you hold", NoteKind.Supply);
+    }
+
+    /// <summary>Coasts to the nearest held planet at the quickest pace the fuel left can pay for, and says so. False: none is within reach.</summary>
+    public static bool HeadHome(Simulation sim, Fleet f)
+    {
+        var w = sim.World;
+        var drifted = Stranded(f);
         var target = Nearest(w, f);
         FlightPlan? plan = null;
         if (target is (Body b, _))
@@ -103,16 +133,13 @@ public static class Supply
             }
             plan ??= FlightPlanner.Plan(w, f, Request(w, b));
         }
-        if (plan is { Ok: true, Flight: Flight flight })
-        {
-            f.Flight = flight;
-            var body = target!.Value.Body;
-            Autonomy.Report(sim, f, $"{f.Name} is low on supplies: breaks off and coasts to {body.Name} to refill (arrives in {Hours(flight.ArriveHour - w.Hour)})", NoteKind.Supply);
-        }
-        else
-        {
-            Autonomy.Report(sim, f, $"{f.Name} is out of supplies and drifting: it cannot reach a planet you hold", NoteKind.Supply);
-        }
+        if (plan is not { Ok: true, Flight: Flight flight }) return false;
+        f.Flight = flight;
+        f.StrandedHour = null;
+        var body = target!.Value.Body;
+        Autonomy.Report(sim, f, (drifted ? $"{f.Name} has the fuel to get home again: it coasts to" : $"{f.Name} is low on supplies: breaks off and coasts to")
+            + $" {body.Name} to refill (arrives in {Hours(flight.ArriveHour - w.Hour)})", NoteKind.Supply);
+        return true;
     }
 
     private static string Hours(double h) => h < 48 ? FormattableString.Invariant($"{h:0} hours") : FormattableString.Invariant($"{h / 24:0.#} days");

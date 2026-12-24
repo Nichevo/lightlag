@@ -446,13 +446,109 @@ public class ReviewColonyTests
         Assert.DoesNotContain(w.Fleets, f => f.SupplyRunFor == scout.Id);
 
         // Stranded, it is another matter.
-        Assert.False(Scouting.Stranded(w, scout));
+        Assert.False(Supply.Stranded(scout));
         Put(sim, scout, Home(sim).Position + Au(0.6));
         foreach (var s in w.ShipsOf(scout)) s.Supplies = 0;
-        scout.Resupplying = true;
-        Assert.True(Scouting.Stranded(w, scout));
+        Run(sim, 2);
+        Assert.True(Supply.Stranded(scout));
         Run(sim, 3 * 24);
         Assert.Contains(w.Fleets, f => f.SupplyRunFor == scout.Id);
+    }
+
+    [Fact]
+    public void A_scout_waits_at_home_until_it_has_the_fuel_and_food_for_the_next_trip()
+    {
+        var sim = Game();
+        var w = sim.World;
+        var scout = w.Fleets.Single(f => f.Side == Side.Player && Scouting.ScoutOnly(w, f));
+        foreach (var b in w.Bodies.Where(b => b.Owner == Side.Player)) b.Surveyed[(int)Side.Player] = true;
+        Orbit(sim, scout, Home(sim));
+        // A third of a tank was enough for it to set out: it arrived with nothing left and drifted from then on.
+        foreach (var s in w.ShipsOf(scout)) s.Supplies = Fitting.MaxSupplies(w, s) * 0.05;
+        var next = Scouting.NextStop(w, scout)!;
+        Run(sim, 3);
+        Assert.Null(scout.Flight);
+        Assert.Contains("restocking", Scouting.Status(w, scout));
+        Run(sim, 5 * 24, () => { if (scout.Flight != null) Assert.True(FleetPerformance.Of(w, scout).DeltaVLeft > 0); });
+        Assert.True(scout.Flight?.TargetBodyId == next.Id || Economy.InOrbitAt(scout, next));
+
+        // Food: a survey takes days, so it doesn't leave with a week's worth either.
+        Orbit(sim, scout, Home(sim));
+        foreach (var s in w.ShipsOf(scout)) { s.Supplies = Fitting.MaxSupplies(w, s); s.Food = 7; }
+        scout.MissionUntil = 0;
+        scout.MissionBodyId = null;
+        Run(sim, 3);
+        Assert.Null(scout.Flight);
+    }
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void Scouts_never_run_dry_or_hungry_on_their_rounds(ulong seed)
+    {
+        var sim = Quiet(seed);
+        var w = sim.World;
+        var scouts = w.Fleets.Where(f => Scouting.ScoutOnly(w, f)).ToList();
+        foreach (var f in scouts) f.Role = FleetRole.Scout;
+        Run(sim, 150 * 24, () =>
+        {
+            foreach (var f in scouts.Where(f => f.ShipIds.Count > 0 && f.Side == Side.Player))
+            {
+                Assert.False(Supply.Stranded(f), $"{f.Name} drifts out of fuel on day {w.Hour / 24:0}");
+                Assert.All(w.ShipsOf(f), s => Assert.False(SupplyLines.Hungry(s), $"{f.Name} is out of food on day {w.Hour / 24:0}"));
+            }
+        });
+    }
+
+    [Fact]
+    public void A_fleet_out_of_fuel_is_in_Needs_you_with_a_tanker_to_send_and_comes_home_with_the_fuel()
+    {
+        var sim = Game();
+        var w = sim.World;
+        foreach (var area in Enum.GetValues<AutoArea>()) new SetAutoLevelCommand(Side.Player, area, AutoLevel.Advise).Apply(w, sim);
+        foreach (var f in w.Fleets.Where(f => HelpCalls.SupplyOnly(w, f))) f.Role = FleetRole.None; // no Supply role to see to it
+        var stuck = NewFleet(sim, Side.Player, Home(sim).Position + Au(0.4), "tanker");
+        stuck.Role = FleetRole.None;
+        foreach (var s in w.ShipsOf(stuck)) { s.Supplies = 0; s.CargoFuel = 0; s.CargoFuels.Clear(); }
+        var helper = NewFleet(sim, Side.Player, Home(sim).Position, "tanker");
+        helper.Role = FleetRole.None;
+        Orbit(sim, helper, Home(sim));
+        foreach (var s in w.ShipsOf(helper)) SupplyLines.FillCargo(s);
+        Run(sim, 6);
+        Assert.True(Supply.Stranded(stuck));
+        NeedItem Need() => Assert.Single(Economy.Of(w, Side.Player).Needs, n => n.FleetId == stuck.Id && n.Area == AutoArea.Supply);
+        Assert.Contains("out of fuel and drifts", Need().Text);
+        // It doesn't ask for the same trip every hour while it waits.
+        var before = sim.Log.Count(LogLevel.Warn);
+        Run(sim, 48);
+        Assert.InRange(sim.Log.Count(LogLevel.Warn) - before, 0, 2);
+        Order(sim, Need().Act!);
+        Assert.Contains(w.Fleets, f => f.SupplyRunFor == stuck.Id);
+        // The tanker's hold is not enough to fill it, but enough to get home on: it leaves, and the tanker is free again.
+        Run(sim, 25 * 24);
+        Assert.False(Supply.Stranded(stuck));
+        Assert.True(w.FindBody(stuck.OrbitBodyId ?? -1)?.Owner == Side.Player, $"{stuck.Name} is {stuck.Hold}, flight to {stuck.Flight?.TargetBodyId} arrives {stuck.Flight?.ArriveHour:0} of {w.Hour:0}");
+        Assert.True(Combat.SupplyShare(w, stuck) > 0.5);
+        Assert.DoesNotContain(w.Fleets, f => f.SupplyRunFor == stuck.Id);
+        Assert.DoesNotContain(Economy.Of(w, Side.Player).Needs, n => n.FleetId == stuck.Id && n.Text.Contains("out of fuel"));
+    }
+
+    [Fact]
+    public void A_stranded_fleet_heads_home_once_the_trip_comes_within_reach()
+    {
+        var sim = Game();
+        var w = sim.World;
+        foreach (var f in w.Fleets.Where(f => HelpCalls.SupplyOnly(w, f))) f.Role = FleetRole.None;
+        foreach (var area in Enum.GetValues<AutoArea>()) new SetAutoLevelCommand(Side.Player, area, AutoLevel.Manual).Apply(w, sim);
+        var fleet = NewFleet(sim, Side.Player, Home(sim).Position + Au(0.4), "gun-frigate");
+        foreach (var s in w.ShipsOf(fleet)) s.Supplies = 0;
+        Run(sim, 3);
+        Assert.True(Supply.Stranded(fleet));
+        foreach (var s in w.ShipsOf(fleet)) s.Supplies = Fitting.MaxSupplies(w, s) * 0.3;
+        Run(sim, Supply.LookAgainHours + 2);
+        Assert.Equal(Side.Player, w.FindBody(fleet.Flight!.TargetBodyId!.Value)!.Owner);
+        Assert.False(Supply.Stranded(fleet));
     }
 
     [Fact]
@@ -487,6 +583,68 @@ public class ReviewColonyTests
         freighter.SupplyRunFor = null;
         Orbit(sim, freighter, Home(sim));
         Assert.DoesNotContain(SupplyChain.Problems(w, Side.Player, 50), p => p.Key == $"chain:short:{to.Id}:{Colonies.Food}");
+    }
+
+    [Fact]
+    public void A_shortage_auto_transport_is_about_to_fix_is_on_the_Supply_tab_but_not_in_Needs_you()
+    {
+        var sim = Game();
+        var w = sim.World;
+        var home = Home(sim);
+        Order(sim, new SetAutoLevelCommand(Side.Player, AutoArea.Transport, AutoLevel.Auto));
+        Economy.Of(w, Side.Player).AutoTransport = true;
+        var to = Hungry(sim, 6);
+        var key = $"chain:short:{to.Id}:{Colonies.Food}";
+        ChainProblem Problem() => SupplyChain.Problems(w, Side.Player, 50).Single(p => p.Key == key);
+        bool Listed() { Stewards.Update(sim); return Economy.Of(w, Side.Player).Needs.Any(n => n.Key == key); }
+
+        foreach (var f in w.Fleets.Where(f => f.Side == Side.Player && w.ShipsOf(f).All(Colonies.IsHauler)).ToList()) f.SupplyRunFor = Largest(sim).Id; // all busy
+        Assert.False(Problem().Handled);
+        Assert.True(Listed());
+
+        var freighter = NewFleet(sim, Side.Player, home.Position, "freighter");
+        Orbit(sim, freighter, home);
+        Assert.True(Problem().Handled);
+        Assert.False(Listed()); // it used to come and go within an hour or two
+
+        // Out of food within three days: listed whatever Auto is about to do.
+        to.FoodStock = ShortRuns.NetUse(to, Colonies.Food) * 1.5;
+        Assert.True(Listed());
+
+        // Blockaded: Auto can't ship it, and the line says why.
+        to.FoodStock = ShortRuns.NetUse(to, Colonies.Food) * 6;
+        Orbit(sim, NewFleet(sim, Side.Rival, to.Position, "gun-frigate", "gun-frigate"), to);
+        Run(sim, 1);
+        Assert.True(Economy.Blockaded(w, to));
+        Assert.False(Problem().Handled);
+        Assert.Contains($"{to.Name} is blockaded", Problem().Cause);
+        Assert.DoesNotContain(Problem().Fixes, f => f.Command is ShipGoodsCommand);
+    }
+
+    [Fact]
+    public void A_world_that_feeds_others_does_not_ask_for_food_itself()
+    {
+        var sim = Game();
+        var home = Home(sim);
+        double use = Colonies.UsePerDay(home, Colonies.Food), made = Colonies.MadePerDay(home, Colonies.Food);
+        Assert.True(made >= use && use > 0); // the home world grows all it eats
+        Assert.True(SupplyChain.AskLine(home, Colonies.Food) < SupplyChain.ExportLine(home, Colonies.Food));
+        home.FoodStock = SupplyChain.ExportLine(home, Colonies.Food); // as low as it goes by feeding others
+        Assert.DoesNotContain(SupplyChain.Problems(sim.World, Side.Player, 50), p => p.BodyId == home.Id && p.Good == Colonies.Food);
+    }
+
+    [Theory]
+    [InlineData(2.6, "holds 2.6 of the")] // it read "holds 3 of the 3 it asks for"
+    [InlineData(1.2, "holds 1 of the 3")]
+    public void A_shortage_never_reads_as_enough(double held, string words)
+    {
+        var sim = Game();
+        var w = sim.World;
+        var home = Home(sim);
+        const string good = "helium-3";
+        Order(sim, new SetStockRuleCommand(Side.Player, home.Id, good, 6, null, 3));
+        home.Stock[good] = held;
+        Assert.Contains(words, SupplyChain.Problems(w, Side.Player, 50).Single(p => p.BodyId == home.Id && p.Good == good).Title);
     }
 
     // ---- Slipways ---------------------------------------------------------------------------------

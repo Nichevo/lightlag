@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Lightlag.Sim.Core;
 using Lightlag.Sim.Logging;
@@ -6,7 +7,7 @@ using static Lightlag.Sim.Tests.ReviewHelp;
 
 namespace Lightlag.Sim.Tests;
 
-/// <summary>Bugs from the December 2026 review: orders while paused, what screens give away, research order and days.</summary>
+/// <summary>Bugs from the December 2026 review: orders while paused, what screens give away, research order and days, wrong texts.</summary>
 public class ReviewSmallTests
 {
     // ---- Orders while paused --------------------------------------------------------------------
@@ -264,5 +265,136 @@ public class ReviewSmallTests
         Assert.Equal(JobKind.Refit, w.Minds[0].JobOf(with.Id)?.Kind);
         Assert.Equal(Economy.ShipyardOf(w, Side.Rival)!.Id, with.Flight?.TargetBodyId);
         Assert.NotNull(spare);
+    }
+
+    // ---- The rival and worlds with people of their own ---------------------------------------------
+
+    [Fact]
+    public void The_rival_wins_over_worlds_that_start_with_people_of_their_own()
+    {
+        var sim = Simulation.NewGame(Scenarios.TestSystem, 7, GameLog.Memory(), options: GameOptions.VsRival(Difficulty.Normal) with { StartPopulation = true });
+        var w = sim.World;
+        Assert.Contains(w.Bodies, b => b.Owner == null && b.PopK > 0);
+        var won = false;
+        for (var day = 0; day < 90 && !won; day++)
+        {
+            Run(sim, 24);
+            // Never an empty world: those are settled, not won over.
+            Assert.DoesNotContain(w.Minds[0].Jobs, j => j.Kind == JobKind.Claim && w.FindBody(j.BodyId ?? -1) is { Owner: null, PopK: <= 0 });
+            won = Economy.Of(w, Side.Rival).Totals.PlanetsClaimed > 0;
+        }
+        Assert.True(won, "in 90 days the rival won over none of the worlds with people");
+    }
+
+    // ---- Unarmed ships, ship names -----------------------------------------------------------------
+
+    [Theory]
+    [InlineData("supply-tender")]
+    [InlineData("freighter")]
+    [InlineData("troop-ship")]
+    public void Unarmed_ships_keep_one_pull_back_rule_at_home_and_away(string cls)
+    {
+        var sim = Quiet();
+        var f = NewFleet(sim, Side.Player, Home(sim).Position, cls);
+        Orbit(sim, f, Home(sim));
+        Assert.Equal("support", BattleRules.Situation(sim.World, f));
+        Put(sim, f, Home(sim).Position + Au(0.4));
+        Assert.Equal("support", BattleRules.Situation(sim.World, f));
+        // A warship beside it can defend the planet, so the pair does.
+        var warship = NewFleet(sim, Side.Player, Home(sim).Position, cls, "gun-frigate");
+        Orbit(sim, warship, Home(sim));
+        Assert.Equal("home", BattleRules.Situation(sim.World, warship));
+    }
+
+    [Fact]
+    public void A_lost_ships_name_is_not_given_to_a_new_ship_while_others_are_left()
+    {
+        var sim = Quiet();
+        var w = sim.World;
+        var names = ShipNames.Data.Races["human"];
+        var had = new HashSet<string>(w.Ships.Select(s => s.Name));
+        // More ships than the home yard has names for: it goes on to the race's other names before it repeats one.
+        for (var i = 0; i < names["home"].Count + 5; i++)
+        {
+            var s = Economy.NewShip(w, Side.Player, "gun-frigate");
+            Assert.True(had.Add(s.Name), $"{s.Name} was given a second time");
+            w.Ships.Remove(s);
+        }
+    }
+
+    [Fact]
+    public void Once_every_name_is_used_up_the_ship_lost_longest_ago_gives_its_name()
+    {
+        var sim = Quiet();
+        var w = sim.World;
+        var names = ShipNames.Data.Races["human"];
+        var fitting = names["home"].Concat(names["any"]).Where(n => !w.Ships.Any(s => s.Name == n)).Distinct().ToList();
+        w.ShipNamesGiven = fitting.ToList();
+        var first = Economy.NewShip(w, Side.Player, "gun-frigate");
+        Assert.Equal(fitting[0], first.Name);
+        Assert.Equal(fitting[1], Economy.NewShip(w, Side.Player, "gun-frigate").Name);
+        w.Ships.Remove(first);
+        Assert.Equal(fitting[2], Economy.NewShip(w, Side.Player, "gun-frigate").Name);
+    }
+
+    // ---- Needs you: a moon in shadow -----------------------------------------------------------------
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Short_of_power_waits_while_the_solar_fields_are_only_in_a_passing_shadow(bool shadow)
+    {
+        var sim = Quiet();
+        var w = sim.World;
+        var b = w.Bodies.First(x => x.Owner == Side.Player && !x.Home && x.PopK > 0);
+        var mine = Colonies.Built(b).First(p => Planets.BuildingKind(p.Kind) is { Power: > 0 });
+        bool Listed(double hours)
+        {
+            (b.InShadow, mine.Powered, b.LastShedHour, b.ShedSinceHour) = (shadow, false, w.Tick, w.Tick - (long)hours);
+            Stewards.Update(sim);
+            return Economy.Of(w, Side.Player).Needs.Any(n => n.Key == $"grid:{b.Id}");
+        }
+        Assert.False(Listed(Grid.D.WarnHours - 1));
+        Assert.Equal(!shadow, Listed(Grid.D.WarnHours + 1));
+        Assert.True(Listed(Grid.D.ShadowWarnHours + 1));
+    }
+
+    // ---- Texts ---------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("mine", "a mine")]
+    [InlineData("orbital platform", "an orbital platform")]
+    [InlineData("Opportunist", "an Opportunist")]
+    [InlineData("electronics plant", "an electronics plant")]
+    [InlineData("uranium mine", "a uranium mine")]
+    [InlineData("university", "a university")]
+    public void A_or_an(string noun, string with) => Assert.Equal(with, Wording.A(noun));
+
+    [Fact]
+    public void A_fight_both_sides_left_without_a_loss_is_even()
+    {
+        BattleSide Of(bool withdrew, double damage, params string[] lost) => new() { ShipsIn = 3, Withdrew = withdrew, DamageDealt = damage, ShipsLost = lost.ToList() };
+        Assert.Equal("even", Choices.Outcome(Of(true, 90), Of(true, 5)));
+        Assert.Equal("even", Choices.Outcome(Of(true, 5), Of(true, 90)));
+        // Whoever stays holds the field; a loss still decides.
+        Assert.Equal("won", Choices.Outcome(Of(false, 5), Of(true, 90)));
+        Assert.Equal("lost", Choices.Outcome(Of(true, 90, "FF-1"), Of(true, 5)));
+    }
+
+    [Fact]
+    public void Numbers_read_the_same_on_a_computer_set_to_another_language()
+    {
+        var before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            Quiet();
+            Assert.Equal("1,234.5 and 60 %", $"{1234.5:N1} and {0.6:P0}");
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            var hash = Quiet().StateHash();
+            CultureInfo.CurrentCulture = new CultureInfo("en-US");
+            Assert.Equal(Quiet().StateHash(), hash);
+        }
+        finally { CultureInfo.CurrentCulture = before; }
     }
 }

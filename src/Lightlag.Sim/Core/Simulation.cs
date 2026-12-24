@@ -19,6 +19,7 @@ public sealed class Simulation
 
     private Simulation(World world, SimRandom rng, GameLog log, BuildInfo build, ReplayFile replay)
     {
+        Wording.UseOneCulture();
         World = world;
         Rng = rng;
         Log = log;

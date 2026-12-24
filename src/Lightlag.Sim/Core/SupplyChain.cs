@@ -538,8 +538,8 @@ public static class SupplyChain
         if (best.p == null) return null;
         var name = Planets.BuildingKind(best.p.Kind)?.Name.ToLowerInvariant() ?? best.p.Kind;
         return best.p.Waiting
-            ? $"Being sorted: a {name} is queued at {best.b.Name} (it starts when the queue reaches it)."
-            : FormattableString.Invariant($"Being sorted: a {name} is being built at {best.b.Name} ({best.p.HoursLeft / 24:0.#} days left).");
+            ? $"Being sorted: {Wording.A(name)} is queued at {best.b.Name} (it starts when the queue reaches it)."
+            : FormattableString.Invariant($"Being sorted: {Wording.A(name)} is being built at {best.b.Name} ({best.p.HoursLeft / 24:0.#} days left).");
     }
 
     /// <summary>
@@ -585,8 +585,8 @@ public static class SupplyChain
                         new BuildOnPlanetCommand(side, b.Id, maker.Id, Queue: true)), null);
                 first ??= Colonies.CanPlace(w, side, b.Id, maker.Id, null, null, false, queue: true);
             }
-            return (null, places.Count == 0 ? $"A {maker.Name.ToLowerInvariant()} makes it, but you hold no planet to build on."
-                : $"A {maker.Name.ToLowerInvariant()} makes it, but none can go up: {first}.");
+            return (null, places.Count == 0 ? $"{Wording.Start(Wording.A(maker.Name.ToLowerInvariant()))} makes it, but you hold no planet to build on."
+                : $"{Wording.Start(Wording.A(maker.Name.ToLowerInvariant()))} makes it, but none can go up: {first}.");
         }
         // A mineral: a mine on a free deposit of it.
         var mine = Planets.BuildingKind("mine");

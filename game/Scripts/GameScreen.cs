@@ -1110,26 +1110,21 @@ public partial class GameScreen : Node2D
     public Hud Hud => _hud;
 
     /// <summary>
-    /// Fleets and planets list (L): shows it, closing whatever screen covers it (empire, research, planets,
-    /// fitting, the engagement view); hides it when it is already showing.
+    /// Fleets and planets list (L): shows it, closing whatever screen covers it (any menu screen, the battle view);
+    /// hides it when it is already showing.
     /// </summary>
     public void ToggleSide()
     {
         if (_hud.SideVisible) { ShowSide = false; return; }
-        ShowSide = true;
-        ShowEmpire = false;
-        ShowResearch = false;
-        ShowPlanets = false;
-        PlanetScreenId = null;
-        GroundScreenId = null;
-        FittingFleetId = null;
+        CloseMenuScreens();
         if (BattleView) CloseBattle();
+        ShowSide = true;
     }
 
-    /// <summary>Close every menu screen (empire, supply, planets, fleets, ships, research, intel, progress, the planet and ground boards, fittings), so one shows at a time.</summary>
     /// <summary>For the screenshots: the research teams panel under the menu bar.</summary>
     public void ShowResearchPopup(bool show) => _hud.ShowResearchPopup(show);
 
+    /// <summary>Close every menu screen (empire, supply, planets, fleets, ships, research, intel, progress, the planet and ground boards, fittings), so one shows at a time.</summary>
     public void CloseMenuScreens()
     {
         ShowEmpire = false;
@@ -2219,9 +2214,11 @@ public partial class GameScreen : Node2D
                 _main.Toast("Ironman: no loading back. The game saves itself as you play");
                 break;
             case Key.F9:
+                // It sits next to F8 (send a report), so the game you leave is kept: a slip of the finger costs nothing.
                 var path = SaveSlots.PathFor(_main.Paths, SaveSlots.QuickSave);
-                if (File.Exists(path)) _main.LoadGame(path);
-                else _main.Toast("No quick save yet");
+                if (!File.Exists(path)) { _main.Toast("No quick save yet"); break; }
+                if (_main.RunGuarded("saving before a quick load", () => SaveSlots.WriteAutosave(_main.Paths, Sim)))
+                    _main.LoadGame(path, "Quick save loaded. The game you left is the newest autosave (Esc, Load game)");
                 break;
             case Key.Escape when Planner != null:
                 CancelPlanning();

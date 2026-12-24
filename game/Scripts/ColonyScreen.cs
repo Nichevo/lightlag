@@ -209,7 +209,12 @@ public partial class ColonyScreen : PanelContainer
 
     private static string GoodShort(string id) => Colonies.Goods.Find(g => g.Id == id)?.Short ?? id;
 
-    /// <summary>Air and temperature, from the planet type.</summary>
+    /// <summary>Air and temperature, from the planet type; a world inside the sun's hot zone is scorching whatever its type.</summary>
+    private static string Climate(World w, Body b) => InHotZone(w, b) ? Climate(b).Split(" · ")[0] + " · scorching" : Climate(b);
+
+    private static bool InHotZone(World w, Body b) =>
+        b.Kind != BodyKind.Star && Hazards.Star(w) is Body star && Vec2.Distance(b.Position, star.Position) < Hazards.HotMm(w) && Climate(b) != "—";
+
     private static string Climate(Body b) => b.Type switch
     {
         "terran" => "Air · mild",
@@ -370,7 +375,7 @@ public partial class ColonyScreen : PanelContainer
         cells.Add(Live(w2 => mine ? Makes(w2, b) : rival ? SeenMakes(w2, b) : b.Industry > 0 ? $"Worth {b.Industry:0} Industry" : "—", 13));
         var minerals = b.Board?.Deposits.GroupBy(d => d.Mineral).Select(g => $"{GoodShort(g.Key)}{(g.Any(d => d.Rich) ? "+" : "")}") ?? Enumerable.Empty<string>();
         cells.Add(Ui.Label(string.Join(" ", minerals) is { Length: > 0 } m ? m : "—", 13));
-        cells.Add(Ui.Label(Climate(b), 13));
+        cells.Add(Ui.Label(Climate(w, b), 13));
         cells.Add(Live(w2 =>
         {
             var au = DistanceAu(w2, b);
@@ -408,7 +413,7 @@ public partial class ColonyScreen : PanelContainer
         var parts = new List<string> { $"Ind {Planets.IndustryPerDay(w, b):0.#}" };
         var food = Planets.FoodMadePerDay(b);
         if (food > 0.01) parts.Add($"food {food:0.#}");
-        foreach (var g in Colonies.Goods)
+        foreach (var g in Colonies.Goods.Where(g => g.Id != Colonies.Food))
         {
             var made = Colonies.MadePerDay(b, g.Id);
             if (made > 0.05) parts.Add($"{g.Short} {made:0.#}");
@@ -494,7 +499,7 @@ public partial class ColonyScreen : PanelContainer
     {
         var top = Row(16);
         top.AddChild(Ui.Label(b.Name, 26, Ui.Player));
-        var kind = Ui.Label($"{Format.Title(b.Kind.ToString().ToLowerInvariant())} · {b.Type} · {Climate(b)}{(b.Home ? " · home world" : "")}", 14, Ui.Dim);
+        var kind = Ui.Label($"{Format.Title(b.Kind.ToString().ToLowerInvariant())} · {b.Type} · {Climate(w, b)}{(b.Home ? " · home world" : "")}", 14, Ui.Dim);
         kind.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         top.AddChild(kind);
         top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -560,7 +565,7 @@ public partial class ColonyScreen : PanelContainer
         };
         left.AddChild(_board);
         left.AddChild(LiveWrap(_ => _placing != null
-            ? $"Placing a {Planets.BuildingKind(_placing)?.Name.ToLowerInvariant()}: R turns it, right click cancels" + (_board?.Problem is string p ? $" · {p}" : "")
+            ? $"Placing {Wording.A(Planets.BuildingKind(_placing)?.Name.ToLowerInvariant() ?? _placing)}: R turns it, right click cancels" + (_board?.Problem is string p ? $" · {p}" : "")
             : "Pick a building on the right to place it (it queues if one is under way or the Industry isn't there yet) · click a building to see it, take it down or call it off", 13, Ui.Dim));
         left.AddChild(Wrap("Tiles: brown land, blue ocean, white ice, grey mountains (nothing builds there). Diamonds are mineral deposits (+ rich). Green dots link buildings that help each other.", 12, Ui.Dim));
         if (b.Pieces.Any(p => !p.Built)) left.AddChild(BuildQueue(w, b));
@@ -779,7 +784,7 @@ public partial class ColonyScreen : PanelContainer
             ($"Staff {k.StaffK:0.#}k people · {power}", null),
             (makes.Count > 0 ? "Makes " + string.Join("; ", makes) : "", new Color("8fe0a0")),
             ((k.Uses is { Count: > 0 } uses ? "Uses " + Goods(uses, " a day") + " · " : "") + $"upkeep {k.Upkeep:0.##} spare parts a day", new Color("f2c14e")),
-            (k.Bonus is { Count: > 0 } bonus ? "Bonus beside " + string.Join(", ", bonus.Select(x => $"a {Planets.BuildingKind(x.Next)?.Name.ToLowerInvariant()} (+{x.Share:P0})")) : "", null),
+            (k.Bonus is { Count: > 0 } bonus ? "Bonus beside " + string.Join(", ", bonus.Select(x => $"{Wording.A(Planets.BuildingKind(x.Next)?.Name.ToLowerInvariant() ?? x.Next)} (+{x.Share:P0})")) : "", null),
             (k.Effect, Ui.Text),
             (note, blocked ? Ui.Rival : Ui.Dim),
         };

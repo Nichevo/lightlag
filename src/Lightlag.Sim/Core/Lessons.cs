@@ -221,7 +221,7 @@ public static class Lessons
         if (personalities.TryGetValue("*", out var any) && any.Count > 0)
         {
             var best = any.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).First();
-            if (best.Value > 1.05) notes.Add($"leans towards playing as a {best.Key}, the personality that has done best");
+            if (best.Value > 1.05) notes.Add($"leans towards playing as {Wording.A(best.Key)}, the personality that has done best");
         }
 
         // Style: the band of each leaning that has done clearly better than the leaning as a whole.
