@@ -143,6 +143,7 @@ public static class Events
         var list = new List<WideEvent>();
         if (!w.Loop) return list;
         var state = Economy.Of(w, side);
+        if (StartSituations.Banner(w) is WideEvent start) list.Add(start);
         foreach (var e in w.Events.Where(e => e.Side == side && !e.Done && !e.Hit && e.Kind == "flare").OrderBy(e => e.HitsHour))
             list.Add(new WideEvent($"flare-coming:{e.Id}", "Solar flare coming",
                 $"its radiation makes crews ill and wears armour on ships out in space (a quarter of it in orbit); all sensors dazzled for {E.FlareHours:0} h", e.HitsHour, true, null, e.Id));
@@ -288,7 +289,8 @@ public static class Events
         var warn = Tech.Has(w, side, SunWatch) ? E.FlareWatchHours : E.FlareWarnHours;
         var at = hits ?? w.Hour + warn;
         var seen = Math.Max(0, at - w.Hour);
-        var e = New(w, side, "flare", $"Solar flare in {seen:0} hours", at, seen, 0,
+        // A Hard rival with fleets out on the attack hides them in the glare (Mind.UsesGlare); everyone else shelters.
+        var e = New(w, side, "flare", $"Solar flare in {seen:0} hours", at, seen, Mind.UsesGlare(w, side) ? 2 : 0,
             $"A solar flare in {seen:0} hours{(Tech.Has(w, side, SunWatch) ? " (the sun watch saw it coming)" : "")}. Its radiation makes crews ill and wears armour on ships out in space (a quarter of it on ships in orbit); sensors are dazzled for {E.FlareHours:0} hours.",
             ("Shelter", $"Fleets not in battle turn their tanks to the sun: a quarter of the radiation, none in orbit. Your sensors see only {E.FlareShelterBlind:P0} as far while it lasts"),
             ("Ride it out", $"Ships out in space take all of the radiation. Your sensors still see {E.FlareBlind:P0} as far"),

@@ -313,7 +313,8 @@ public partial class AfterGameScreen : PanelContainer
                             + (Lessons.Summary(m) is { Length: > 0 } learned ? " " + learned : "")))
                         + (Main.Instance.LearnChoice != LearnMode.Off && w.Minds.Count > 0 ? "\n\nThis game is now in the rivals' memory: they will learn from it next time." : "")
                         + RollsText(w)
-                        + $"\n\nMap: {w.Map.Describe()}";
+                        + $"\n\nMap: {w.Map.Describe()}"
+                        + (w.Situation is StartSituation start ? $"\nStart situation: {start.Name}: {start.Text}." : "");
     }
 
     /// <summary>Research different each game: every side's leads and hard problems, and the lost ideas each turned up.</summary>

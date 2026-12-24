@@ -101,7 +101,7 @@ public partial class TitleScreen : Control
         {
             var l = level;
             var b = Ui.SmallButton($"{level} rival", () => { main.DifficultyChoice = l; ReadBack(); },
-                l == Difficulty.Easy ? "Rivals that build and fight less sharply: for learning the game" : "Rivals that play by your rules at full strength");
+                Ui.DifficultyTip(l));
             head.AddChild(b);
             _levels.Add((l, b));
         }

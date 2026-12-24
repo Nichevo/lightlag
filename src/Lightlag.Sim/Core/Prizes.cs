@@ -163,7 +163,7 @@ public static class Prizes
             (kinds[i], kinds[j]) = (kinds[j], kinds[i]);
         }
         // A game loaded from before prizes existed starts its prizes from now.
-        var open = Math.Max(rng.Range(D.FirstOpenDayMin, D.FirstOpenDayMax), w.Hour / 24 + D.AnnounceDays + 2);
+        var open = Math.Max(rng.Range(D.FirstOpenDayMin, D.FirstOpenDayMax) - StartSituations.PrizeDaysSooner(w), w.Hour / 24 + D.AnnounceDays + 2);
         var pairs = standing.SelectMany((a, i) => standing.Skip(i + 1).Select(b => (a, b))).ToList();
         for (var n = 0; n < Math.Min(count, kinds.Count); n++)
         {

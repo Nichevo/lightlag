@@ -7,6 +7,15 @@ namespace Lightlag.Game;
 /// <summary>Shared colours and small helpers. Cyan is the player, amber the rival.</summary>
 public static class Ui
 {
+    /// <summary>The tooltip for a rival difficulty button (title screen and New game screen).</summary>
+    public static string DifficultyTip(Difficulty d) => d switch
+    {
+        Difficulty.Easy => "Rivals that build and fight less sharply: for learning the game",
+        Difficulty.Hard => "Rivals that think twice as often, time attacks with solar flares and contested prizes, strike where they last saw you thin "
+                           + "and build against the ships they have seen. No bonus resources and no extra sight",
+        _ => "Rivals that play by your rules at full strength",
+    };
+
     /// <summary>
     /// Removes a node's children from the tree at once and frees them at the end of the frame. QueueFree alone
     /// leaves them in place until then, so a panel rebuilt in the same frame is measured with both the old and

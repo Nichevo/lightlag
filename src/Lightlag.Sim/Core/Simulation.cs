@@ -84,9 +84,12 @@ public sealed class Simulation
             world.Rules.EarlyEndings = options?.EarlyEndings ?? true;
             world.Rules.ResearchVariety = options?.ResearchVariety ?? true;
             world.Rules.Prizes = options?.Prizes ?? true;
+            // Off unless asked for, so replays from before start situations play the same.
+            world.Rules.Situations = options?.Situations ?? false;
             Races.Setup(world, options, seed);
             Planets.EnsureStarted(world);
             ResearchRolls.Setup(world, seed);
+            StartSituations.Setup(world, seed, log);
         }
         if (sandbox == null) Mind.Setup(world, options, seed);
         if (sandbox == null && options?.Light is LightSetup light)

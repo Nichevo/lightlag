@@ -69,6 +69,9 @@ public sealed class World
     public List<Prize> Prizes { get; set; } = new();
     public bool PrizesPlanned { get; set; }
 
+    /// <summary>The twist this game started with (see StartSituations); null: none.</summary>
+    public StartSituation? Situation { get; set; }
+
     /// <summary>A solar flare: every side's sensors are dazzled until this hour (see Events).</summary>
     public double FlareUntilHour { get; set; } = -1e9;
 
@@ -277,6 +280,9 @@ public sealed class GameRules
     public bool ResearchVariety { get; set; } = true;
     /// <summary>Contested prizes: two or three shared mid-game prizes both sides see coming (see Prizes).</summary>
     public bool Prizes { get; set; } = true;
+
+    /// <summary>Start situations: each game draws one named twist at the start (see StartSituations). Chosen at game start only.</summary>
+    public bool Situations { get; set; }
 }
 
 public enum EventRate { Off, Rare, Normal, Lively }
