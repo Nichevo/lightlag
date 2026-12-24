@@ -392,6 +392,31 @@ public class ReviewFleetTests
     // ---- Sliding round an orbit -----------------------------------------------------------------
 
     [Fact]
+    public void A_fleet_in_orbit_doesnt_climb_out_after_an_enemy_that_drifts_away_from_the_planet()
+    {
+        var sim = Quiet();
+        var w = sim.World;
+        var body = Home(sim);
+        var mine = NewFleet(sim, Side.Player, body.Position, "gun-frigate", "gun-frigate");
+        var theirs = NewFleet(sim, Side.Rival, body.Position, "gun-frigate");
+        Orbit(sim, mine, body);
+        mine.Stance = Stance.Engage;
+        theirs.Stance = Stance.HoldPosition;
+        mine.HoldOn = theirs.HoldOn = true;
+        var slid = false;
+        Run(sim, 72, () =>
+        {
+            // Always a little further out than the fleet in orbit, just out of its guns' reach.
+            theirs.Position = body.Position + new Vec2(DetMath.Cos(mine.OrbitAngle), DetMath.Sin(mine.OrbitAngle)) * (mine.OrbitRadius + 45);
+            theirs.Velocity = Combat.BodyVelocity(w, body);
+            slid |= mine.OrbitSlide != 0;
+        });
+        Assert.True(slid);
+        Assert.InRange(mine.OrbitRadius, 0, Fleets.OrbitRadiusFor(body) + GameData.Combat.ContactRangeMm + 1);
+        Assert.Equal(0, mine.OrbitSlide); // as high as it goes: no more fuel spent on it
+    }
+
+    [Fact]
     public void Fleets_on_the_edge_of_railgun_reach_dont_start_and_stop_sliding_all_day()
     {
         var sim = Quiet();

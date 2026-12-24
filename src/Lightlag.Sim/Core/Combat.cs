@@ -514,7 +514,7 @@ public static class Combat
         if (w.Hour < f.OrbitSlideRestUntil || w.Hour < f.OrbitSlideEndHour + SlideSettleHours) return 0;
         var lately = w.Hour < f.OrbitSlideEndHour + SlideRestHours; // it slid here not long ago
         if (WouldEngage(w, f, enemy, 1.0))
-            return gap > C.Railgun.RangeMm * (f.OrbitSlide != 1 && lately ? SlideAgainAt : SlideInReach) ? 1 : 0;
+            return gap > C.Railgun.RangeMm * (f.OrbitSlide != 1 && lately ? SlideAgainAt : SlideInReach) && SlideLeft(f, body, enemy.Position, 1) > SlideDoneMm ? 1 : 0;
         if (f.Stance != Stance.Engage && WouldEngage(w, enemy, f, 1.0)
             && SlideLeft(f, body, enemy.Position, -1) > (f.OrbitSlide != -1 && lately ? f.OrbitRadius * SlideAwayAgain : SlideDoneMm)) return -1;
         return 0;
@@ -530,13 +530,18 @@ public static class Combat
     public const double SlideGiveUpHours = 6;
     public const double SlideRestHours = 24;
 
-    /// <summary>Where a slide goes: the change in angle round the planet (as Mm along the orbit) and in height.</summary>
+    /// <summary>
+    /// Where a slide goes: the change in angle round the planet (as Mm along the orbit) and in height. It climbs to contact
+    /// range above low orbit at most (or stays as high as it is). A fleet once climbed after an enemy that drifted off,
+    /// day after day, until it "orbited" 2.6 million km out without fuel and the battle never ended.
+    /// </summary>
     private static (double Along, double Up) SlideTo(Fleet f, Body body, Vec2 there, int dir)
     {
         var rel = there - body.Position;
         var targetAngle = DetMath.Atan2(rel.Y, rel.X) + (dir > 0 ? 0 : Math.PI);
         var low = Math.Min(f.OrbitRadius, Fleets.OrbitRadiusFor(body));
-        var targetRadius = dir > 0 ? Math.Max(low, rel.Length) : f.OrbitRadius;
+        var top = Math.Max(f.OrbitRadius, Fleets.OrbitRadiusFor(body) + C.ContactRangeMm);
+        var targetRadius = dir > 0 ? Math.Clamp(rel.Length, low, top) : f.OrbitRadius;
         var turn = targetAngle - f.OrbitAngle;
         while (turn > Math.PI) turn -= 2 * Math.PI;
         while (turn < -Math.PI) turn += 2 * Math.PI;
