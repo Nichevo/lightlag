@@ -21,7 +21,7 @@ public class CombatTests
     private static Battle Fight(Simulation sim, int maxHours = 48)
     {
         var end = sim.World.Tick + maxHours;
-        while (sim.World.Tick < end && (sim.World.Battles.Count == 0 || sim.World.ActiveBattle != null)) sim.Step();
+        while (sim.World.Tick < end && (sim.World.Battles.Count == 0 || sim.World.OpenBattles.Any())) sim.Step();
         Assert.NotEmpty(sim.World.Battles);
         return sim.World.Battles[0];
     }
@@ -113,7 +113,7 @@ public class CombatTests
             PlayerStance: Stance.Hold, RivalStance: Stance.Hold, DistanceMm: 30));
         var rival = FleetOf(sim, Side.Rival);
         Assert.False(Combat.Unseen(sim.World, rival));
-        while (sim.World.ActiveBattle == null && sim.World.Tick < 5) sim.Step();
+        while (!sim.World.OpenBattles.Any() && sim.World.Tick < 5) sim.Step();
         rival.SurprisedUntilHour = sim.World.Hour + Combat.SurpriseHours;
         Assert.True(Combat.Surprised(sim.World, rival));
         while (sim.World.Hour < rival.SurprisedUntilHour - 0.01) sim.Step();

@@ -126,7 +126,7 @@ public static class BattleRules
         }
         if (f.HoldOn)
         {
-            if (w.ActiveBattle is Battle held && held.Has(f)) held.For(f.Side).HeldOn = true;
+            if (w.BattleOf(f) is Battle held) held.For(f.Side).HeldOn = true;
             return;
         }
         // Already in orbit where it would pull back to (its yard): there is nowhere further to go, so it stays.
@@ -412,8 +412,8 @@ public static class BattleRules
         if (Combat.Retreat(sim, f, byHand ? $"pulls back now (by order)" : $"pulls back: {why}", to, point, speed))
             Combat.StandingNote(sim, f, $"{f.Name} pulls back: {why} (rule: {PullRule.Name(rule.Preset)})");
         if (w.Loop) Economy.Of(w, f.Side).Totals.PullBacks++;
-        // Only a fleet of the battle withdraws from it: not one pulled back far away, nor a group that has just split off.
-        if (w.ActiveBattle is Battle b && b.EndHour == null && b.Has(f))
+        // Only a fleet in a battle withdraws from it: not one pulled back far away, nor a group that has just split off.
+        if (w.BattleOf(f) is Battle b)
         {
             var side = b.For(f.Side);
             side.Withdrew = true;

@@ -86,5 +86,6 @@ public static class Sides
             if (!s.Own && s.Of == s.SeenBy) s.Of = s.SeenBy == Side.Player ? Side.Rival : Side.Player;
         foreach (var b in w.Battles)
             if (b.Sides.Length < Max) b.Sides = b.Sides.Concat(Enumerable.Range(0, Max - b.Sides.Length).Select(_ => new BattleSide())).ToArray();
+        Fights.Upgrade(w);
     }
 }

@@ -5,7 +5,8 @@ using Side = Lightlag.Sim.Core.Side;
 namespace Lightlag.Game;
 
 /// <summary>
-/// The battle view's left column: your ships, grouped by fleet. Each ship has labelled bars (Hull, Weapons, Engines,
+/// The battle view's left column: your ships in the fight, grouped by fleet, and under them one folded line for your
+/// fleets that are only there. Each ship has labelled bars (Hull, Weapons, Engines,
 /// Defence, Crew, Heat), missiles and heat sinks left, Eject sink, and a tick: tick ships and press Split to make them
 /// a fleet of their own (with its own tab and orders). Hover a ship for its situation. Big fleets fold each ship to one line.
 /// </summary>
@@ -13,6 +14,7 @@ public partial class OurShipsColumn : VBoxContainer
 {
     private readonly GameScreen _screen;
     private readonly VBoxContainer _list = new();
+    private readonly AlsoHere _also;
     private readonly Button _split, _splitRun, _splitHold;
     private readonly HashSet<int> _ticked = new();
     private readonly List<Action<World>> _live = new();
@@ -28,6 +30,9 @@ public partial class OurShipsColumn : VBoxContainer
         AddChild(Ui.Label("YOUR SHIPS", 12, Ui.Dim));
         _list.AddThemeConstantOverride("separation", 4);
         AddChild(_list);
+        _also = new AlsoHere("battle-also-ours", ours: true, id => _screen.ChooseBattleTab(id),
+            "Fleets of yours close by that nobody is shooting at. Click one to give it orders: it gets a tab while it is picked");
+        AddChild(_also);
         _split = Ui.SmallButton("", () => SplitTicked(SplitThen.OwnOrders), "Make the ticked ships a fleet of their own: it gets its own tab and orders (for example to finish off a damaged enemy). In a fight it rejoins when done");
         _splitRun = Ui.SmallButton("Split and run", () => SplitTicked(SplitThen.RunHome), "Split the ticked ships off and send them to the nearest yard at once; they rejoin once mended");
         _splitHold = Ui.SmallButton("Split and hold back", () => SplitTicked(SplitThen.HoldBack),
@@ -42,8 +47,10 @@ public partial class OurShipsColumn : VBoxContainer
         AddChild(splits);
     }
 
-    public void Refresh(World w, List<Fleet> fleets, int? lit)
+    public void Refresh(World w, List<Fleet> fleets, List<Fleet> there, int? lit)
     {
+        _also.Refresh(there.Select(f => new AlsoHere.Entry(f.Id, f.Name, FleetTags.Badge(w, f),
+            Wording.Count(f.ShipIds.Count, "ship") + (f.OrbitBodyId is int o && w.FindBody(o) is Body at ? $", in orbit of {at.Name}" : ""))).ToList());
         var ships = fleets.SelectMany(f => w.ShipsOf(f)).ToList();
         _ticked.RemoveWhere(id => ships.All(s => s.Id != id));
         var key = string.Join(";", fleets.Select(f => $"{f.Id}:{string.Join(",", f.ShipIds)}"));
@@ -89,10 +96,13 @@ public partial class OurShipsColumn : VBoxContainer
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 4);
         row.SetMeta("fleet", fleetId);
+        row.AddChild(new FleetTag(fleetId, ours: true));
+        var badge = AlsoHere.BadgeLabel();
+        row.AddChild(badge);
         var name = Ui.Label("", 12, Ui.Player);
         name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        name.CustomMinimumSize = new Vector2(200, 0);
+        name.CustomMinimumSize = new Vector2(190, 0);
         row.AddChild(name);
         var rejoin = CardBuilder.Small("Rejoin", "Fly back and merge into the fleet it split from", () =>
         {
@@ -114,6 +124,8 @@ public partial class OurShipsColumn : VBoxContainer
             var all = w.ShipsOf(f).ToList();
             var hull = all.Count == 0 ? 0 : all.Average(x => x.Armour / Math.Max(1, Tech.MaxArmour(w, x)));
             var racks = all.Sum(x => Tech.Racks(w, x));
+            badge.Text = FleetTags.Badge(w, f) ?? "";
+            badge.Visible = badge.Text != "";
             name.Text = $"{f.Name} · {all.Count} ship{(all.Count == 1 ? "" : "s")} · hull {hull:P0}"
                         + (racks > 0 ? $" · missiles {all.Sum(x => x.Missiles)}/{racks}" : "") + $" · sinks {all.Sum(x => x.HeatSinks)}"
                         + (f.Retreating ? " · PULLING BACK" : f.HoldOn ? " · holding on" : "");
@@ -310,6 +322,7 @@ public partial class EnemyColumn : VBoxContainer
     private readonly OddsBar _odds = new();
     private readonly Label _oddsText;
     private readonly VBoxContainer _list = new();
+    private readonly AlsoHere _also;
     private readonly List<Action<World>> _live = new();
     private string _key = "";
 
@@ -328,10 +341,17 @@ public partial class EnemyColumn : VBoxContainer
         AddChild(_oddsText);
         _list.AddThemeConstantOverride("separation", 4);
         AddChild(_list);
+        _also = new AlsoHere("battle-also-theirs", ours: false, id =>
+        {
+            if (_screen.BattleOurFleets().FirstOrDefault() is Fleet mine) _screen.OpenEngagement(_screen.Engagement?.Mine ?? mine.Id, id);
+        }, "Enemy fleets close by that are not in the fight. Click one to look at it with your fleet");
+        AddChild(_also);
     }
 
-    public void Refresh(World w, List<Fleet> ours, List<int> enemyIds)
+    public void Refresh(World w, List<Fleet> ours, List<int> enemyIds, List<int> there)
     {
+        _also.Refresh(there.Select(id => (Id: id, Seen: Sensors.Find(w, Side.Player, id, seat: true))).Where(x => x.Seen != null).Select(x => new AlsoHere.Entry(x.Id, x.Seen!.Name,
+            w.FindFleet(x.Id) is Fleet f && x.Seen.Classes.Count > 0 ? FleetTags.Badge(w, f) : null, Wording.Count(x.Seen.Ships, "ship"))).ToList());
         var sightings = enemyIds.Select(id => Sensors.Find(w, Side.Player, id, seat: true)).OfType<Sighting>().ToList();
         var key = string.Join(";", sightings.Select(s => $"{s.FleetId}:{s.Visible}:{s.Ships}:{s.Classes.Count}:{Gone(w, s)}:{Cleared(s)}"
                                                          + (s.Visible && w.FindFleet(s.FleetId) is Fleet f ? ":" + string.Join(",", f.ShipIds) : "")));
@@ -365,10 +385,11 @@ public partial class EnemyColumn : VBoxContainer
         var id = s.FleetId;
         var head = new HBoxContainer();
         head.AddThemeConstantOverride("separation", 4);
+        head.AddChild(new FleetTag(id, ours: false));
         var name = Ui.Label("", 12, Ui.Rival);
         name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        name.CustomMinimumSize = new Vector2(220, 0);
+        name.CustomMinimumSize = new Vector2(210, 0);
         head.AddChild(name);
         if (!s.Visible)
             head.AddChild(CardBuilder.Small("Clear", "Forget the ships last seen here (they come back when seen again)", () => _screen.ClearGhost(id, s.Hour)));
@@ -426,7 +447,7 @@ public partial class EnemyColumn : VBoxContainer
     {
         var classes = s.Classes.Select(c => GameData.ShipClasses.TryGetValue(c, out var k) ? k : null).OfType<ShipClass>().ToList();
         if (classes.Count == 0) return "Missiles and heat sinks left: unknown until you make out their ships";
-        var foes = w.ActiveBattle is Battle b && b.Has(s.FleetId) ? b.Foes(Side.Player) : null;
+        var foes = w.FindFleet(s.FleetId) is Fleet f && w.BattleOf(f) is Battle b ? b.Foes(Side.Player) : null;
         var fired = foes?.MissilesFired ?? 0;
         var thrown = foes?.SinksThrown ?? 0;
         var racks = classes.Sum(k => k.Missiles);

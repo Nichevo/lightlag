@@ -523,7 +523,7 @@ public partial class FleetPanel : PanelContainer
         {
             var moving = o.Velocity.Length > 1e-9 ? $", moving at {Format.Speed(o.Velocity.Length)}" : "";
             var locked = Transfers.LockProblem(w, o, f);
-            Add($"Join {o.Name} ({o.ShipIds.Count} ships), {Format.Distance(Vec2.Distance(o.Position, f.Position))} away{moving}" + (locked != null ? " (locked)" : ""),
+            Add($"Join {o.Name} ({Wording.Count(o.ShipIds.Count, "ship")}), {Format.Distance(Vec2.Distance(o.Position, f.Position))} away{moving}" + (locked != null ? " (locked)" : ""),
                 MoreJoin + o.Id, locked == null,
                 locked != null ? $"Can't: {locked}. Unlock it, or move single ships on the fleets screen (K)" : "Fly to it and merge: to where it will stop, or on intercept tracks if it is drifting on");
         }
@@ -1205,7 +1205,7 @@ public partial class FleetPanel : PanelContainer
         foreach (var b in w.Bodies.Where(b => b.Owner is Side o && o != f.Side).OrderBy(b => Vec2.Distance(b.Position, f.Position)))
             popup.AddItem($"Raid {b.Name}", RaidBase + b.Id);
         foreach (var o in w.Fleets.Where(o => o.Side == f.Side && o.Id != f.Id).OrderBy(o => Vec2.Distance(o.Position, f.Position)))
-            popup.AddItem($"Escort {o.Name} ({o.ShipIds.Count} ships)", EscortBase + o.Id);
+            popup.AddItem($"Escort {o.Name} ({Wording.Count(o.ShipIds.Count, "ship")})", EscortBase + o.Id);
     }
 
     private void PickMission(int id)
@@ -1441,7 +1441,7 @@ public partial class GroupPanel : PanelContainer
         {
             var where = f == into ? "the others join it" : Fleets.CanJoin(f, into) ? "close by: merges at once"
                 : $"{Format.Distance(Vec2.Distance(f.Position, into.Position))} away: flies there, then merges";
-            return $"{f.Name} ({f.ShipIds.Count} ships): {where}";
+            return $"{f.Name} ({Wording.Count(f.ShipIds.Count, "ship")}): {where}";
         }));
     }
 }

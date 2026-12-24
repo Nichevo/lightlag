@@ -676,13 +676,13 @@ public static class Stewards
                 // A role fleet already on it within its rules: still listed, but not urgent.
                 var on = HelpCalls.HandledBy(_w, _side, s.FleetId);
                 Need(on != null ? NeedLevel.Info : NeedLevel.Urgent, $"enemy-near:{near.Id}",
-                    $"Enemy fleet ({s.Ships} ships) near {near.Name}" + (on != null ? $": {on.Name} is dealing with it" : ""), near.Id);
+                    $"Enemy fleet ({Wording.Count(s.Ships, "ship")}) near {near.Name}" + (on != null ? $": {on.Name} is dealing with it" : ""), near.Id);
             }
             foreach (var (enemy, from, to) in Lanes.RaidersNearRuns(_w, _side))
             {
                 var on = HelpCalls.HandledBy(_w, _side, enemy.FleetId);
                 Need(on != null ? NeedLevel.Info : NeedLevel.Urgent, $"raiders:{from.Id}:{to.Id}",
-                    $"Raiders ({enemy.Ships} ships) near the {from.Name}–{to.Name} run" + (on != null ? $": {on.Name} is dealing with it" : ""), to.Id);
+                    $"Raiders ({Wording.Count(enemy.Ships, "ship")}) near the {from.Name}–{to.Name} run" + (on != null ? $": {on.Name} is dealing with it" : ""), to.Id);
             }
             // Who covers what: a planet or moons of ours that nobody would answer for (thin places are not listed).
             Coverage.Needs(_w, _side, (key, text, bodyId, fleetId, act, label) => Need(NeedLevel.Advice, key, text, bodyId, fleetId, act, label));

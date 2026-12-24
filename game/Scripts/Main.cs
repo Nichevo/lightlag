@@ -71,7 +71,7 @@ public partial class Main : Node
         AddChild(_overlay);
         Graphics.Load(this, Paths.Root);
         var args = OS.GetCmdlineUserArgs();
-        Display.Load(this, Paths.Root, applyWindow: !args.Contains("--smoke-test") && !args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--bar-shots=") || a.StartsWith("--budget-shots=") || a.StartsWith("--fix-shots=") || a.StartsWith("--map-shots=")) && !args.Contains("--tray-probe"));
+        Display.Load(this, Paths.Root, applyWindow: !args.Contains("--smoke-test") && !args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--bar-shots=") || a.StartsWith("--budget-shots=") || a.StartsWith("--fix-shots=") || a.StartsWith("--fight-shots=") || a.StartsWith("--map-shots=")) && !args.Contains("--tray-probe"));
         PlayerInfo.Load(Paths.Root);
         PauseSettings.Load(Paths.Root);
         RivalAdvisor.Load(Paths.Root);
@@ -111,6 +111,11 @@ public partial class Main : Node
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--fix-shots=")) is string fixShots)
         {
             _ = TakeShots(fixShots["--fix-shots=".Length..].Trim('"'), ShootFixes);
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--fight-shots=")) is string fightShots)
+        {
+            _ = TakeShots(fightShots["--fight-shots=".Length..].Trim('"'), ShootFights);
             return;
         }
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--screenshots=")) is string shots)
@@ -731,6 +736,42 @@ public partial class Main : Node
     }
 
     /// <summary>Playtest fixes (--fix-shots=DIR): the research screen with every team slot filled, web open and closed.</summary>
+    /// <summary>A battle with fleets that are only close by: who is in the fight, who is also here, and the colour tags.</summary>
+    private async Task ShootFights(Func<string, Task> shoot)
+    {
+        StartSandbox(new SandboxSetup(3, 1, 2, 2, DistanceMm: 45), 7);
+        var game = (GameScreen)_screen!;
+        var w = Sim!.World;
+        var (us, them) = (Lightlag.Sim.Core.Side.Player, Lightlag.Sim.Core.Side.Rival);
+        var mine = w.Fleets.First(f => f.Side == us);
+        var theirs = w.Fleets.First(f => f.Side == them);
+        Fleet Add(Lightlag.Sim.Core.Side side, string name, Vec2 at, params string[] classes)
+        {
+            var f = Fleets.Create(w, side, classes.Select(c => Economy.NewShip(w, side, c)).ToList(), at);
+            f.Name = name;
+            f.Stance = Stance.Hold;
+            f.Velocity = (side == us ? mine : theirs).Velocity;
+            return f;
+        }
+        var away = (mine.Position - theirs.Position).Normalized();
+        Add(us, "Second squadron", mine.Position + new Vec2(-away.Y, away.X) * 14, "gun-frigate", "missile-destroyer").Stance = Stance.Engage;
+        var supply = Add(us, "Supply 2", mine.Position + away * 40, "supply-tender");
+        Add(them, "Rival troops", theirs.Position - away * 38, "troop-ship");
+        mine.Stance = theirs.Stance = Stance.Engage;
+        for (var i = 0; i < 20000 && w.Missiles.Count < 4; i++) Sim.Step();
+        if (!game.Paused) game.TogglePause();
+        game.OpenEngagement(mine.Id, theirs.Id);
+        game.Camera.FitRadius(90, instant: true);
+        await shoot("21b-battle-also-here");
+        PlayerInfo.SetOpen("battle-also-ours", true);
+        PlayerInfo.SetOpen("battle-also-theirs", true);
+        game.ChooseBattleTab(supply.Id);
+        game.Camera.FitRadius(90, instant: true);
+        await shoot("21c-battle-also-here-open");
+        PlayerInfo.SetOpen("battle-also-ours", false);
+        PlayerInfo.SetOpen("battle-also-theirs", false);
+    }
+
     private async Task ShootFixes(Func<string, Task> shoot)
     {
         BudgetChoice = false;
@@ -1144,7 +1185,7 @@ public partial class Main : Node
                 // Screenshot only: pretend the rival fleet was just seen by the home planet.
                 Sim.World.HelpCalls.Add(new HelpCall { Id = Sim.World.NextId++, Side = Lightlag.Sim.Core.Side.Player, Reasons = CallReason.EnemyNear, BodyId = homeWorld.Id,
                     EnemyFleetId = seen.FleetId, EnemyName = seen.Name, EnemyShips = seen.Ships, Position = homeWorld.Position, RaisedHour = Sim.World.Hour, LastHour = Sim.World.Hour,
-                    Text = $"{homeWorld.Name} sees {seen.Name} ({seen.Ships} ships) close by" });
+                    Text = $"{homeWorld.Name} sees {seen.Name} ({Wording.Count(seen.Ships, "ship")}) close by" });
             }
             minds.FleetScreenId = own.Id;
             minds.ShowFleets = true;
@@ -1225,7 +1266,7 @@ public partial class Main : Node
             await Shoot("22-railgun-fans");
             battle.CloseBattle();
             var end = Sim.World.Tick + 72;
-            while ((Sim.World.ActiveBattle != null || Sim.World.Sub != 0) && Sim.World.Tick < end) Sim.Step();
+            while ((Sim.World.OpenBattles.Any() || Sim.World.Sub != 0) && Sim.World.Tick < end) Sim.Step();
             battle.ShowLastReport();
             await Shoot("13-combat-report");
             // The replay of that battle, a third of the way in, with its moments listed.

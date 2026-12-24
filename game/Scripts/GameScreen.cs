@@ -100,8 +100,10 @@ public partial class GameScreen : Node2D
     private double _planAge;
     private (long, int, int) _planStamp;
     private double _lastStepHours = 1;
-    private int _lastBattleSeen;
-    private int _lastReportShown;
+    // Battles whose start, and whose end, you have been told of (several can go on at once).
+    private readonly HashSet<int> _battlesSeen = new();
+    private HashSet<int>? _reportsShown;
+    private int _focusedBattle;
     private readonly List<int> _group = new();
     private Vector2? _leftDown;
     private bool _boxing;
@@ -169,7 +171,7 @@ public partial class GameScreen : Node2D
     public Battle? Report { get; private set; }
 
     /// <summary>Battle time is running (a standoff, where nobody can fight, runs at normal speed).</summary>
-    public bool InBattle => Sim.World.Sub != 0 || (Sim.World.ActiveBattle != null && !Combat.Standoff(Sim.World));
+    public bool InBattle => Sim.World.Sub != 0 || Sim.World.OpenBattles.Any(b => !Combat.Standoff(Sim.World, b));
 
     /// <summary>Most milliseconds of simulation a frame may take: past this, a busy battle runs slower than asked rather than freeze the screen.</summary>
     private const double StepBudgetMs = 12;
@@ -256,6 +258,9 @@ public partial class GameScreen : Node2D
         SetBattlePreview(null, null);
         SetBattleReach(null);
         _map.BattleRows = new();
+        _map.OnlyThere.Clear();
+        _inFightHour.Clear();
+        FleetTags.Clear();
     }
 
     public void ToggleBattle()
@@ -276,11 +281,54 @@ public partial class GameScreen : Node2D
         UpdateEngagement(0);
     }
 
-    /// <summary>Your fleets in this fight: those in battle, the engagement's, any of yours facing the same enemy, and ones split off from them.</summary>
-    public List<Fleet> BattleOurFleets()
+    /// <summary>
+    /// The fleets of the battle on screen: the one the engagement is part of (none, while they are still coming together),
+    /// else the battle the banner is about.
+    /// </summary>
+    public List<Fleet> ViewedFleets()
     {
         var w = Sim.World;
-        var list = BattleFleets().Where(f => f.Side == Side.Player).ToList();
+        if (Engagement is not (int mine, int enemy)) return BattleFleets();
+        return ViewedBattle() is Battle b ? w.Fleets.Where(f => f.BattleId == b.Id).ToList() : new List<Fleet>();
+    }
+
+    /// <summary>The battle the engagement on screen is part of, if it has come to one.</summary>
+    public Battle? ViewedBattle() =>
+        Engagement is (int mine, int enemy) ? new[] { mine, enemy }.Select(Sim.World.FindFleet).OfType<Fleet>().Select(Sim.World.BattleOf).FirstOrDefault(b => b != null)
+        : MyFleet is Fleet f ? Sim.World.BattleOf(f) : null;
+
+    // When a fleet was last in the fight itself, so one at the edge of reach doesn't jump between the two lists.
+    private readonly Dictionary<int, double> _inFightHour = new();
+    private const double StaysInFightHours = 0.25;
+
+    /// <summary>
+    /// The battle on screen as the battle view shows it: your fleets in the fight (and the one you picked), those of yours that
+    /// are only there, and the same for the enemy fleets you know of. Worked out once a refresh.
+    /// </summary>
+    public (List<Fleet> Ours, List<Fleet> OursThere, List<int> Theirs, List<int> TheirsThere) BattleSides()
+    {
+        var w = Sim.World;
+        var ours = AllOurFleets();
+        var enemyIds = AllEnemyIds();
+        var enemies = enemyIds.Select(w.FindFleet).OfType<Fleet>().Where(f => _map.Shown(f)).ToList();
+        var fighting = Fights.Split(w, ours.Concat(enemies).ToList(), Side.Player).Fighting.Select(f => f.Id).ToHashSet();
+        foreach (var id in fighting) _inFightHour[id] = w.Hour;
+        bool In(int id) => fighting.Contains(id) || _inFightHour.TryGetValue(id, out var h) && w.Hour - h <= StaysInFightHours;
+        var picked = Engagement?.Mine ?? MyFleet?.Id;
+        // An enemy out of sight counts as in the fight: all you know is that it was there.
+        bool EnemyIn(int id) => id == Engagement?.Enemy || enemies.All(f => f.Id != id) || In(id);
+        return (ours.Where(f => In(f.Id) || f.Id == picked).ToList(), ours.Where(f => !In(f.Id) && f.Id != picked).ToList(),
+            enemyIds.Where(EnemyIn).ToList(), enemyIds.Where(id => !EnemyIn(id)).ToList());
+    }
+
+    /// <summary>Your fleets on the battle view's tabs: those in the fight, and the one you picked.</summary>
+    public List<Fleet> BattleOurFleets() => BattleSides().Ours;
+
+    /// <summary>Your fleets in this battle: those in it, the engagement's, any of yours facing the same enemy, and ones split off from them.</summary>
+    private List<Fleet> AllOurFleets()
+    {
+        var w = Sim.World;
+        var list = ViewedFleets().Where(f => f.Side == Side.Player).ToList();
         if (Engagement is (int mine, int enemy))
         {
             if (w.FindFleet(mine) is Fleet m) list.Add(m);
@@ -292,12 +340,12 @@ public partial class GameScreen : Node2D
         return list.Where(f => f.ShipIds.Count > 0).Distinct().OrderBy(f => f.Id).ToList();
     }
 
-    /// <summary>Enemy fleets in this fight you know of: the engagement's and those in battle you can see.</summary>
-    public List<int> BattleEnemyIds()
+    /// <summary>Enemy fleets in this battle you know of: the engagement's and those in it you can see.</summary>
+    private List<int> AllEnemyIds()
     {
         var ids = new List<int>();
         if (Engagement is (_, int enemy)) ids.Add(enemy);
-        ids.AddRange(BattleFleets().Where(f => f.Side != Side.Player && _map.Shown(f)).Select(f => f.Id));
+        ids.AddRange(ViewedFleets().Where(f => f.Side != Side.Player && _map.Shown(f)).Select(f => f.Id));
         return ids.Distinct().ToList();
     }
 
@@ -325,6 +373,13 @@ public partial class GameScreen : Node2D
 
     /// <summary>The battle view's fleets and their engagements, for the paths on the map.</summary>
     public void SetBattleRows(List<EngagementInfo> rows) => _map.BattleRows = rows;
+
+    /// <summary>Fleets in the battle but not in the fight: drawn dimmer on the map.</summary>
+    public void SetOnlyThere(IEnumerable<int> fleetIds)
+    {
+        _map.OnlyThere.Clear();
+        _map.OnlyThere.UnionWith(fleetIds);
+    }
 
     /// <summary>Is this fleet drawn for the player (seen, or theirs, or every fleet in debug)?</summary>
     public bool ShownFleet(Fleet f) => _map.Shown(f);
@@ -953,13 +1008,25 @@ public partial class GameScreen : Node2D
         if (_camera.TargetScale < 0.002) _camera.FitRadius(20000);
     }
 
-    /// <summary>The fleets that put the game in battle time: an active battle's, or a pair that could meet this hour.</summary>
+    /// <summary>Battles of yours going on now that you have heard of (not standoffs), oldest first.</summary>
+    private List<Battle> MyBattles() =>
+        Sim.World.OpenBattles.Where(b => Mine(b) && !Combat.Standoff(Sim.World, b) && Heard(b.StartHour, b.Where)
+                                         && Sim.World.Fleets.Any(f => f.Side == Side.Player && f.BattleId == b.Id)).ToList();
+
+    /// <summary>The battle the banner is about: yours (the one you last went to, when there are several), else any going on.</summary>
+    private Battle? BannerBattle()
+    {
+        var mine = MyBattles();
+        return mine.Find(b => b.Id == _focusedBattle) ?? mine.FirstOrDefault() ?? Sim.World.OpenBattles.FirstOrDefault(b => !Combat.Standoff(Sim.World, b));
+    }
+
+    /// <summary>The fleets that put the game in battle time: a battle's that is going on, or a pair that could meet this hour.</summary>
     public List<Fleet> BattleFleets()
     {
         var w = Sim.World;
-        if (w.ActiveBattle is Battle b && !Combat.Standoff(w))
+        if (BannerBattle() is Battle b)
         {
-            var inIt = w.Fleets.Where(b.Has).ToList();
+            var inIt = w.Fleets.Where(f => f.BattleId == b.Id).ToList();
             if (inIt.Count > 0) return inIt;
         }
         if (Combat.PossibleMeeting(w) is var (mine, theirs)) return new List<Fleet> { mine, theirs };
@@ -977,16 +1044,36 @@ public partial class GameScreen : Node2D
         var at = fleets.Count > 0 ? fleets[0].Position : Vec2.Zero;
         var near = w.Bodies.Where(b => b.Kind != BodyKind.Star).OrderBy(b => Vec2.Distance(b.Position, at)).FirstOrDefault();
         var where = near != null ? $" near {near.Name}" : "";
-        var fighting = w.ActiveBattle != null && !Combat.Standoff(w);
+        var battle = BannerBattle();
+        var fighting = battle != null;
         var who = mine.Count == 0 ? "" : fighting
             ? $": {string.Join(", ", mine)}{(seen.Count > 0 ? " against " + string.Join(", ", seen) : "")}"
             : $": {string.Join(", ", mine)} could meet {(seen.Count > 0 ? string.Join(", ", seen) : "an enemy")} within the hour";
-        var missiles = w.Missiles.Count > 0 ? $"  ·  {w.Missiles.Count} missiles in flight" : "";
-        return $"BATTLE TIME{who}{where}{missiles}  (click to go there)";
+        var flying = battle == null ? w.Missiles.Count : w.Missiles.Count(m => m.BattleId == battle.Id);
+        var missiles = flying > 0 ? $"  ·  {flying} missile{(flying == 1 ? "" : "s")} in flight" : "";
+        var others = MyBattles().Count(b => b.Id != battle?.Id);
+        var more = others > 0 ? $"  ·  and {others} more battle{(others == 1 ? "" : "s")} elsewhere (click again for the next)" : "  (click to go there)";
+        return $"BATTLE TIME{who}{where}{missiles}{more}";
     }
 
     /// <summary>Centre the map on the fleets in the battle (or about to meet) and follow the player's one.</summary>
     public void FocusBattle()
+    {
+        // Already looking at this one: on to the next battle of yours.
+        var battles = MyBattles();
+        var at = battles.FindIndex(b => b.Id == _focusedBattle);
+        if (at >= 0 && battles.Count > 1 && _follow is int f && Sim.World.FindFleet(f)?.BattleId == _focusedBattle) at = (at + 1) % battles.Count;
+        if (battles.Count > 0) _focusedBattle = battles[Math.Max(0, at)].Id;
+        ShowBattleFleets();
+    }
+
+    private void FocusBattle(Battle b)
+    {
+        _focusedBattle = b.Id;
+        ShowBattleFleets();
+    }
+
+    private void ShowBattleFleets()
     {
         var fleets = BattleFleets();
         if (fleets.Count == 0) return;
@@ -1246,15 +1333,16 @@ public partial class GameScreen : Node2D
     private (double Gap, double Closing)? OwnThreat()
     {
         var w = Sim.World;
-        var heardBattle = w.ActiveBattle is Battle b && b.For(Side.Player).Fleets.Count > 0 && Heard(b.StartHour, b.Where) ? b : null;
-        bool Known(Fleet f) => !w.Light.On || heardBattle?.Has(f) == true || Light.DelayHours(w, Side.Player, f.Position) <= 0;
+        var heard = w.OpenBattles.Where(b => Mine(b) && Heard(b.StartHour, b.Where)).Select(b => b.Id).ToHashSet();
+        bool InHeard(Fleet f) => f.BattleId is int id && heard.Contains(id);
+        bool Known(Fleet f) => !w.Light.On || InHeard(f) || Light.DelayHours(w, Side.Player, f.Position) <= 0;
         bool KnownAt(Vec2 at) => !w.Light.On || Light.DelayHours(w, Side.Player, at) <= 0;
         foreach (var m in w.Missiles)
-            if ((m.Side == Side.Player || w.FindShip(m.TargetShipId)?.Side == Side.Player) && (heardBattle != null || KnownAt(m.Position)))
+            if ((m.Side == Side.Player || w.FindShip(m.TargetShipId)?.Side == Side.Player) && (heard.Contains(m.BattleId) || KnownAt(m.Position)))
                 return (0, 0);
         var zone = ThreatZoneMm;
         var reach = ApproachReachMm;
-        var standoff = Combat.Standoff(w) ? w.ActiveBattle : null;
+        var standoffs = w.OpenBattles.Where(b => Combat.Standoff(w, b)).Select(b => b.Id).ToHashSet();
         (double Gap, double Closing)? best = null;
         var bestHours = double.PositiveInfinity;
         void Consider(Vec2 at, Vec2 motion, Fleet enemy, bool closingOnly)
@@ -1269,7 +1357,7 @@ public partial class GameScreen : Node2D
             if (d > zone && !(hours <= 2)) return;
             if (best == null || hours < bestHours) { best = (d, closing); bestHours = hours; }
         }
-        var enemies = w.Fleets.Where(e => e.Side != Side.Player && e.Position.IsFinite && (heardBattle?.Has(e) == true || Sensors.Sees(w, Side.Player, e))).ToList();
+        var enemies = w.Fleets.Where(e => e.Side != Side.Player && e.Position.IsFinite && (InHeard(e) || Sensors.Sees(w, Side.Player, e))).ToList();
         if (enemies.Count == 0) return null;
         foreach (var mine in w.Fleets.Where(f => f.Side == Side.Player && f.Position.IsFinite && Known(f)))
         {
@@ -1277,7 +1365,7 @@ public partial class GameScreen : Node2D
             foreach (var e in enemies)
             {
                 // Fleets already in contact that can't reach each other (a standoff) don't hold the clock back.
-                if (standoff != null && standoff.Has(mine) && standoff.Has(e)) continue;
+                if (mine.BattleId is int id && id == e.BattleId && standoffs.Contains(id)) continue;
                 Consider(mine.Position, motion, e, false);
             }
         }
@@ -1293,74 +1381,87 @@ public partial class GameScreen : Node2D
     /// <summary>Battle time is on for a fight of yours (worked out once a frame): the banner and the battle view button show it.</summary>
     public bool MyBattle { get; private set; }
 
-    /// <summary>Pause when a battle starts (so orders can be given), and show the report when it ends.</summary>
+    /// <summary>Pause when a battle starts (so orders can be given), and show the report when it ends: each battle once.</summary>
     private void WatchBattles()
     {
         var w = Sim.World;
-        if (w.ActiveBattle is Battle b && b.Id != _lastBattleSeen && Heard(b.StartHour, b.Where))
+        foreach (var b in w.OpenBattles.ToList())
+            if (!_battlesSeen.Contains(b.Id) && Heard(b.StartHour, b.Where))
+            {
+                _battlesSeen.Add(b.Id);
+                TellOfBattle(w, b);
+            }
+        // Battles that were over before this game was loaded have had their report.
+        _reportsShown ??= w.Battles.Where(x => x.EndHour is double end && Heard(end + 1, x.Where)).Select(x => x.Id).ToHashSet();
+        foreach (var b in w.Battles.Where(x => x.EndHour is double end && !_reportsShown.Contains(x.Id) && Heard(end, x.Where)).OrderBy(x => x.EndHour).ToList())
         {
-            _lastBattleSeen = b.Id;
-            // Other races fighting each other: no pause and no battle time, only a News line if you can see it.
-            if (!Mine(b))
-            {
-                if (SeenFight(b)) _main.AddNews($"Battle seen near {NearestBodyName(b.Where)}: {string.Join(" and ", b.Sides.Where(x => x.Fleets.Count > 0).Select(x => string.Join(", ", x.Fleets)))}", FocusBattle);
-                return;
-            }
-            // The same fleets meeting again soon after a contact ended (drifting in and out of range): no new pause.
-            var again = w.Battles.Any(o => o.Id != b.Id && o.EndHour is double end && b.StartHour - end < RecontactQuietHours
-                                           && o.For(Side.Player).FleetIds.Intersect(b.For(Side.Player).FleetIds).Any()
-                                           && o.Foes(Side.Player).FleetIds.Intersect(b.Foes(Side.Player).FleetIds).Any());
-            // Every enemy fleet in it is one you said not to pause for: a news line instead.
-            var rivals = w.Fleets.Where(f => f.Side is Side.Rival or Side.Third && b.Has(f)).Select(f => f.Id).ToList();
-            var quiet = rivals.Count > 0 && rivals.All(QuietEnemies.Contains);
-            // Our role fleets are handling every enemy in it within their rules: no pause either.
-            var handled = !quiet && QuietWhenHandled && HelpCalls.BattleInHand(w, b, Side.Player);
-            quiet |= handled;
-            var far = w.Light.On && b.For(Side.Player).LagHours > 5.0 / 60;
-            if (far)
-            {
-                // A far battle: its light is only now arriving. Watch it as the light comes in.
-                var battle = b;
-                _main.AddNews($"Battle far away ({Format.Hours(b.For(Side.Player).LagHours)} of light): {string.Join(", ", b.For(Side.Player).Fleets)} and "
-                              + $"{string.Join(", ", b.Foes(Side.Player).Fleets)}. Out of command range: your fleets fight on their standing orders ({FarOrders(battle)}), "
-                + "and anything they decide for themselves shows as ON ITS OWN. Click to watch as the light arrives", () => OpenReplay(battle), keep: true);
-                if (!(again || quiet))
-                    Alert(PauseEvent.FarBattle, $"Light from a far battle: {string.Join(", ", b.For(Side.Player).Fleets)} met {string.Join(", ", b.Foes(Side.Player).Fleets)} "
-                                + $"{Format.Hours(Sim.World.Hour - b.StartHour)} ago; click to watch", () => OpenReplay(battle), inNews: true);
-            }
-            else if (again || quiet)
-            {
-                _main.AddNews($"{(again ? "Contact again" : handled ? "Contact, role fleets handling it (no pause)" : "Contact (no pause)")}: {string.Join(", ", b.For(Side.Player).Fleets)} and {string.Join(", ", b.Foes(Side.Player).Fleets)}", FocusBattle);
-            }
-            else
-            {
-                Alert(PauseEvent.BattleStarts, $"Contact: {string.Join(", ", b.For(Side.Player).Fleets)} and {string.Join(", ", b.Foes(Side.Player).Fleets)}. Battle time",
-                    FocusBattle);
-            }
+            _reportsShown.Add(b.Id);
+            TellOfBattleOver(b);
         }
-        var last = w.Battles.LastOrDefault(x => x.EndHour is double end && Heard(end, x.Where));
-        if (last != null && last.Id > _lastReportShown)
+    }
+
+    private void TellOfBattle(World w, Battle b)
+    {
+        // Other races fighting each other: no pause and no battle time, only a News line if you can see it.
+        if (!Mine(b))
         {
-            _lastReportShown = last.Id;
-            if (!Mine(last)) return; // someone else's fight: no report for you
-            if (!last.Fought)
-            {
-                // Came within range and parted with no shots: a News line, not a battle report.
-                _main.AddNews($"Contact ended, no shots fired: {string.Join(", ", last.For(Side.Player).Fleets)} and {string.Join(", ", last.Foes(Side.Player).Fleets)}");
-                return;
-            }
-            // No pop-up report in the way: a notice to click, and the result kept in the News log for the whole game
-            // (click either for the report, which has the replay; R opens the last one).
-            var us = last.For(Side.Player);
-            var them = last.Foes(Side.Player);
-            var battle = last;
-            var lost = us.ShipsLost.Count == 0 ? "no ships lost" : $"lost {us.ShipsLost.Count} ({string.Join(", ", us.ShipsLost)})";
-            var sunk = them.ShipsLost.Count == 0 ? "none of theirs destroyed" : $"destroyed {them.ShipsLost.Count} of theirs";
-            _main.Toast($"Battle over: {lost}, {sunk}. Click for the report (R)", onClick: () => ShowReportOf(battle), addNews: false);
-            _main.AddNews($"Battle over: {string.Join(", ", us.Fleets)} and {string.Join(", ", them.Fleets)}: {lost}, {sunk}. "
-                          + $"Railgun hits {us.RailHits}/{us.RailShots}, missile hits {us.MissileHits}/{us.MissilesFired}. Click for the report",
-                () => ShowReportOf(battle), keep: true);
+            if (SeenFight(b)) _main.AddNews($"Battle seen near {NearestBodyName(b.Where)}: {string.Join(" and ", b.Sides.Where(x => x.Fleets.Count > 0).Select(x => string.Join(", ", x.Fleets)))}", () => FocusBattle(b));
+            return;
         }
+        // The same fleets meeting again soon after a contact ended (drifting in and out of range), or a fight that has
+        // drifted apart into two: no new pause.
+        var again = w.Battles.Any(o => o.Id != b.Id && (o.EndHour is not double end || b.StartHour - end < RecontactQuietHours)
+                                       && o.For(Side.Player).FleetIds.Intersect(b.For(Side.Player).FleetIds).Any()
+                                       && o.Foes(Side.Player).FleetIds.Intersect(b.Foes(Side.Player).FleetIds).Any());
+        // Every enemy fleet in it is one you said not to pause for: a news line instead.
+        var rivals = w.Fleets.Where(f => f.Side is Side.Rival or Side.Third && b.Has(f)).Select(f => f.Id).ToList();
+        var quiet = rivals.Count > 0 && rivals.All(QuietEnemies.Contains);
+        // Our role fleets are handling every enemy in it within their rules: no pause either.
+        var handled = !quiet && QuietWhenHandled && HelpCalls.BattleInHand(w, b, Side.Player);
+        quiet |= handled;
+        var far = w.Light.On && b.For(Side.Player).LagHours > 5.0 / 60;
+        if (far)
+        {
+            // A far battle: its light is only now arriving. Watch it as the light comes in.
+            var battle = b;
+            _main.AddNews($"Battle far away ({Format.Hours(b.For(Side.Player).LagHours)} of light): {string.Join(", ", b.For(Side.Player).Fleets)} and "
+                          + $"{string.Join(", ", b.Foes(Side.Player).Fleets)}. Out of command range: your fleets fight on their standing orders ({FarOrders(battle)}), "
+            + "and anything they decide for themselves shows as ON ITS OWN. Click to watch as the light arrives", () => OpenReplay(battle), keep: true);
+            if (!(again || quiet))
+                Alert(PauseEvent.FarBattle, $"Light from a far battle: {string.Join(", ", b.For(Side.Player).Fleets)} met {string.Join(", ", b.Foes(Side.Player).Fleets)} "
+                            + $"{Format.Hours(Sim.World.Hour - b.StartHour)} ago; click to watch", () => OpenReplay(battle), inNews: true);
+        }
+        else if (again || quiet)
+        {
+            _main.AddNews($"{(again ? "Contact again" : handled ? "Contact, role fleets handling it (no pause)" : "Contact (no pause)")}: {string.Join(", ", b.For(Side.Player).Fleets)} and {string.Join(", ", b.Foes(Side.Player).Fleets)}", () => FocusBattle(b));
+        }
+        else
+        {
+            Alert(PauseEvent.BattleStarts, $"Contact: {string.Join(", ", b.For(Side.Player).Fleets)} and {string.Join(", ", b.Foes(Side.Player).Fleets)}. Battle time",
+                () => FocusBattle(b));
+        }
+    }
+
+    private void TellOfBattleOver(Battle last)
+    {
+        if (!Mine(last)) return; // someone else's fight: no report for you
+        if (!last.Fought)
+        {
+            // Came within range and parted with no shots: a News line, not a battle report.
+            _main.AddNews($"Contact ended, no shots fired: {string.Join(", ", last.For(Side.Player).Fleets)} and {string.Join(", ", last.Foes(Side.Player).Fleets)}");
+            return;
+        }
+        // No pop-up report in the way: a notice to click, and the result kept in the News log for the whole game
+        // (click either for the report, which has the replay; R opens the last one).
+        var us = last.For(Side.Player);
+        var them = last.Foes(Side.Player);
+        var battle = last;
+        var lost = us.ShipsLost.Count == 0 ? "no ships lost" : $"lost {us.ShipsLost.Count} ({string.Join(", ", us.ShipsLost)})";
+        var sunk = them.ShipsLost.Count == 0 ? "none of theirs destroyed" : $"destroyed {them.ShipsLost.Count} of theirs";
+        _main.Toast($"Battle over: {lost}, {sunk}. Click for the report (R)", onClick: () => ShowReportOf(battle), addNews: false);
+        _main.AddNews($"Battle over: {string.Join(", ", us.Fleets)} and {string.Join(", ", them.Fleets)}: {lost}, {sunk}. "
+                      + $"Railgun hits {us.RailHits}/{us.RailShots}, missile hits {us.MissileHits}/{us.MissilesFired}. Click for the report",
+            () => ShowReportOf(battle), keep: true);
     }
 
     /// <summary>One of your fleets is in this battle (not only other races fighting each other).</summary>
@@ -1446,7 +1547,7 @@ public partial class GameScreen : Node2D
             {
                 // A role fleet has it in hand within its rules: a news line, no pop-up and no pause.
                 var seen = s.FleetId;
-                _main.AddNews($"Spotted {s.Name} ({s.Ships} ships). {handler.Name} ({HelpCalls.RoleName(handler.Role)}) is dealing with it", () => GoToSighting(seen));
+                _main.AddNews($"Spotted {s.Name} ({Wording.Count(s.Ships, "ship")}). {handler.Name} ({HelpCalls.RoleName(handler.Role)}) is dealing with it", () => GoToSighting(seen));
                 continue;
             }
             var nearest = w.Fleets.Where(f => f.Side == Side.Player).OrderBy(f => Vec2.Distance(f.Position, s.Position)).FirstOrDefault();
@@ -1456,7 +1557,7 @@ public partial class GameScreen : Node2D
             // heading for you is caught by the Enemy heading for one of your fleets warning).
             var near = w.Fleets.Any(f => f.Side == Side.Player && f.Position.IsFinite && Vec2.Distance(f.Position, s.Position) <= SpottedNearMm)
                        || w.Bodies.Any(b => b.Owner == Side.Player && Vec2.Distance(b.Position, s.Position) <= SpottedNearMm);
-            Alert(PauseEvent.EnemySpotted, $"Spotted {s.Name} ({s.Ships} ships, {FleetPanel.StateText(s.State)}){where}", () => GoToSighting(fleetId),
+            Alert(PauseEvent.EnemySpotted, $"Spotted {s.Name} ({Wording.Count(s.Ships, "ship")}, {FleetPanel.StateText(s.State)}){where}", () => GoToSighting(fleetId),
                 atMost: near ? null : PauseResponse.Notice);
         }
     }
@@ -1480,7 +1581,7 @@ public partial class GameScreen : Node2D
                 _chaseWarned[key] = w.Hour;
                 var enemyId = s.FleetId;
                 var mineId = mine.Id;
-                Alert(PauseEvent.EnemyClosing, $"{s.Name} ({s.Ships} ships) is heading for {mine.Name}: about {Format.Hours(eta)} away at {Format.Speed((s.Velocity - mine.Velocity).Length)} closing"
+                Alert(PauseEvent.EnemyClosing, $"{s.Name} ({Wording.Count(s.Ships, "ship")}) is heading for {mine.Name}: about {Format.Hours(eta)} away at {Format.Speed((s.Velocity - mine.Velocity).Length)} closing"
                                                 + LastSeen(s.Visible, w.Hour - s.Hour),
                     () => OpenEngagement(mineId, enemyId));
             }
@@ -1506,7 +1607,7 @@ public partial class GameScreen : Node2D
             _inboundListed[key] = w.Hour;
             if (warned) continue;
             var fleetId = t.FleetId;
-            Alert(PauseEvent.EnemyInbound, $"{t.Name} ({t.Ships} ships) looks headed for {t.BodyName}: there in about {Format.Hours(t.Hours)}" + LastSeen(t.InSight, t.SeenHoursAgo),
+            Alert(PauseEvent.EnemyInbound, $"{t.Name} ({Wording.Count(t.Ships, "ship")}) looks headed for {t.BodyName}: there in about {Format.Hours(t.Hours)}" + LastSeen(t.InSight, t.SeenHoursAgo),
                 () => GoToSighting(fleetId));
         }
     }
@@ -1662,7 +1763,9 @@ public partial class GameScreen : Node2D
 
     public void CancelOrder(int orderId) => IssueNow(new CancelOrderCommand(Side.Player, orderId), "cancelling an order");
 
-    public void ShowLastReport() => Report = Sim.World.Battles.LastOrDefault();
+    /// <summary>The report of your last battle: the one going on, else the last to end.</summary>
+    public void ShowLastReport() => Report = BattleList.Known(Sim.World).Where(Mine).OrderBy(b => b.EndHour ?? double.PositiveInfinity).LastOrDefault()
+                                             ?? Sim.World.Battles.LastOrDefault();
     public void CloseReport() => Report = null;
 
     /// <summary>The battle opened in the Battles list, marked on the map where it was fought (null: none).</summary>

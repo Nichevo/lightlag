@@ -118,7 +118,7 @@ public class PlaytestFixTests
         while (w.Hour < start + 48) sim.Step();
         Assert.Equal(HoldStyle.Orbit, mine.Hold);
         Assert.Equal(HoldStyle.Orbit, theirs.Hold);
-        Assert.NotNull(w.ActiveBattle);
+        Assert.NotNull(w.OpenBattles.LastOrDefault());
         // A standoff: after the first hour the game steps whole hours again, not 10-second battle steps.
         Assert.True(Combat.Standoff(w));
         Assert.False(Combat.BattlePossible(w));
@@ -142,7 +142,7 @@ public class PlaytestFixTests
         Assert.Equal(tamber.Id, mine.OrbitBodyId);
         while (w.Hour < start + 8) sim.Step();
         Assert.Equal(0, mine.OrbitSlide);
-        Assert.True(w.ActiveBattle?.For(Side.Player).RailShots > 0 || w.Battles.Any(b => b.For(Side.Player).RailShots > 0), "it fires once in reach");
+        Assert.True(w.OpenBattles.LastOrDefault()?.For(Side.Player).RailShots > 0 || w.Battles.Any(b => b.For(Side.Player).RailShots > 0), "it fires once in reach");
     }
 
     [Fact]

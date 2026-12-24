@@ -59,7 +59,7 @@ public static class BattleRunner
         while (w.Tick < end || w.Sub != 0)
         {
             sim.Step();
-            if (w.ActiveBattle != null) fought = true;
+            if (w.OpenBattles.Any()) fought = true;
             else if (fought) break;
             if (!w.Fleets.Any(f => f.Side == Side.Player) || !w.Fleets.Any(f => f.Side == Side.Rival)) break;
         }
@@ -71,7 +71,7 @@ public static class BattleRunner
             Add(p, b.For(Side.Player));
             Add(r, b.For(Side.Rival));
         }
-        var hours = w.Battles.Count > 0 ? (w.Battles[^1].EndHour ?? w.Hour) - w.Battles[0].StartHour : 0;
+        var hours = w.Battles.Count > 0 ? w.Battles.Max(b => b.EndHour ?? w.Hour) - w.Battles[0].StartHour : 0;
         return new BattleOutcome(Winner(w, p, r), p.ShipsLost.Count, r.ShipsLost.Count, p.DamageDealt, r.DamageDealt, hours,
             p.MissilesFired, r.MissilesFired, p.ShotDown + r.ShotDown, p.RailHits + r.RailHits);
     }

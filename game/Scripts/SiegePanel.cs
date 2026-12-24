@@ -258,7 +258,7 @@ public partial class SiegePanel : PanelContainer
                 : missiles > 0 ? $"out of reach: missiles launch at {missiles * 1000:#,0} km, guns at {rails * 1000:#,0} km"
                 : $"out of reach: guns at {rails * 1000:#,0} km";
             var held = Combat.LetsGo(mine, o) ? " HOLDING FIRE: it is pulling back, and Let fleeing go is on for your fleet (Chase it ▸ to go after it)." : "";
-            text.Text = $"{o.Name} ({o.ShipIds.Count} ships) {d * 1000:#,0} km away, {reach}.{held}";
+            text.Text = $"{o.Name} ({Wording.Count(o.ShipIds.Count, "ship")}) {d * 1000:#,0} km away, {reach}.{held}";
         }
     }
 

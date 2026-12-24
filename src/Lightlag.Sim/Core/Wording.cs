@@ -5,6 +5,9 @@ namespace Lightlag.Sim.Core;
 /// <summary>Small helpers for the texts a player reads.</summary>
 public static class Wording
 {
+    /// <summary>"1 ship", "3 ships".</summary>
+    public static string Count(int n, string thing) => $"{n} {thing}{(n == 1 ? "" : "s")}";
+
     /// <summary>
     /// Numbers are written the same way on every computer ("1,234.5", "60 %"). Event texts and reports are part of the
     /// game's state, so on a PC set to another language the same game came out different and its replay "failed".

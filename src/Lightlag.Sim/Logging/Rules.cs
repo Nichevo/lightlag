@@ -231,12 +231,16 @@ public sealed class RuleBook
             .Select(s => $"ship {s.Id} {s.Name} has missile grade {s.MissileGrade}, slug grade {s.RailGrade}")
             .Concat(w.Bodies.SelectMany(b => b.Pieces.Where(p => p.MissileGrade is < 1 or > 5 || p.RailGrade is < 1 or > 2)
                 .Select(p => $"{b.Name} piece {p.Id} has missile grade {p.MissileGrade}, slug grade {p.RailGrade}"))))
-        .Add("battle-not-endless", w => w.ActiveBattle is { } b && w.Hour - b.FightingSinceHour > 30 * 24 && !Combat.Standoff(w)
-            ? new[] { $"battle {b.Id} has been fighting without a pause since {GameTime.Format(b.FightingSinceHour)}" } : Array.Empty<string>())
+        .Add("battle-not-endless", w => w.OpenBattles.Where(b => w.Hour - b.FightingSinceHour > 30 * 24 && !Combat.Standoff(w, b))
+            .Select(b => $"battle {b.Id} has been fighting without a pause since {GameTime.Format(b.FightingSinceHour)}"))
         // Unarmed fleets passing each other are no battle: a tanker and a colony ship once kept one open for 51 days, and
         // no fleet anywhere was refuelled or mended while it lasted.
-        .Add("battle-has-weapons", w => w.ActiveBattle is { } b && w.Missiles.Count == 0 && w.Hour - Math.Max(b.LastArmedHour, b.LastActionHour) > 1
-            ? new[] { $"battle {b.Id} is open since {GameTime.Format(b.StartHour)} though no fleet in contact in it has had a weapon for an hour" } : Array.Empty<string>())
+        .Add("battle-has-weapons", w => w.OpenBattles.Where(b => w.Hour - Math.Max(b.LastArmedHour, b.LastActionHour) > 1 && !Fights.HasMissiles(w, b))
+            .Select(b => $"battle {b.Id} is open since {GameTime.Format(b.StartHour)} though no fleet in contact in it has had a weapon for an hour"))
+        // Each fight is its own battle: a fleet or missile in one that is over (or never was) would be in battle for ever.
+        .Add("in-a-battle-that-is-on", w => w.Fleets.Where(f => f.BattleId != null && (w.BattleOf(f) is not Battle b || !b.Has(f)))
+            .Select(f => $"{f.Name} ({f.Id}) counts as in battle {f.BattleId}, which is over or never had it")
+            .Concat(w.Missiles.Where(m => m.BattleId != 0 && w.OpenBattles.All(b => b.Id != m.BattleId)).Select(m => $"missile {m.Id} belongs to battle {m.BattleId}, which is over")))
         // A freighter stopped on its way to refuel once lay in space for 300 days: no fuel, no tanker, and nothing in Needs you.
         .Add("refilling-fleet-not-forgotten", w => !w.Loop ? Array.Empty<string>() : w.Fleets
             .Where(f => f.SupplyRunFor == null && !f.Maneuvering && Supply.Forgotten(w, f))

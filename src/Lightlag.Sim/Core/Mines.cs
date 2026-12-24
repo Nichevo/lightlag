@@ -132,16 +132,16 @@ public static class Mines
             if (sim.Rng.NextDouble() >= chance) continue;
             m.Mines -= 1;
             hits++;
-            if (w.ActiveBattle is Battle b) b.For(f.Side).MineHits++;
+            if (w.BattleOf(f) is Battle b) b.For(f.Side).MineHits++;
             if (w.Loop) Economy.Of(w, f.Side).Totals.MineHits++;
-            sim.AddEffect(new CombatEffect(w.Hour, EffectKind.MineBlast, ship.Position, ship.Position, m.Side));
+            sim.AddEffect(new CombatEffect(w.Hour, EffectKind.MineBlast, ship.Position, ship.Position, m.Side), w.BattleOf(f));
             Combat.Strike(sim, ship, D.DamagePerMine, m.Side);
         }
         if (hits == 0) return;
         var wasKnown = Known(m, f.Side);
         m.Known[(int)f.Side] = true;
         var own = f.Side == m.Side;
-        if (w.ActiveBattle is Battle battle) BattleRecords.Mark(w, battle, f.Side, MarkKind.Decision, $"{f.Name} runs into {(own ? "its own" : "a")} minefield: {hits} hit{(hits == 1 ? "" : "s")}");
+        if (w.BattleOf(f) is Battle battle) BattleRecords.Mark(w, battle, f.Side, MarkKind.Decision, $"{f.Name} runs into {(own ? "its own" : "a")} minefield: {hits} hit{(hits == 1 ? "" : "s")}");
         sim.Log.Info("combat", $"{f.Name} runs into a minefield", new { fleetId = f.Id, fieldId = m.Id, hits, own, wasKnown, left = m.Mines });
     }
 

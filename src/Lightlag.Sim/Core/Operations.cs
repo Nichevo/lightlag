@@ -814,7 +814,7 @@ public static class Strikes
         if (enemyId is int e)
         {
             if (HelpCalls.SightingOf(w, side, e) is not Sighting s) return (0, "the enemy fleet is no longer on record");
-            return (HelpCalls.EnemyPower(s), $"a guess from {s.Name} ({s.Ships} ships) as seen {Coverage.Age(w.Hour - s.Hour)} ago");
+            return (HelpCalls.EnemyPower(s), $"a guess from {s.Name} ({Wording.Count(s.Ships, "ship")}) as seen {Coverage.Age(w.Hour - s.Hour)} ago");
         }
         if (bodyId is not int b || w.FindBody(b) is not Body body) return (0, "");
         var seen = w.Sightings.Where(s => s.SeenBy == side && !s.Own && !Lanes.CargoSighting(s) && w.Hour - s.Hour <= Coverage.ThreatDays * 24

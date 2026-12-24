@@ -473,7 +473,7 @@ public partial class IntelScreen : PanelContainer
             what.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             top.AddChild(Ui.Label($"{sure:P0} sure", 12, color));
             Text(card, $"{Format.Title(Intentions.When(w, i))} · {(i.FleetName.Length > 0 ? i.FleetName : "fleet not caught")}"
-                       + (i.Ships > 0 ? $" · {i.Ships} ships" : "") + $" · heard {Ago(w, i.HeardHour)} ago" + (i.Times > 1 ? $", {i.Times} times" : ""), color, 12);
+                       + (i.Ships > 0 ? $" · {Wording.Count(i.Ships, "ship")}" : "") + $" · heard {Ago(w, i.HeardHour)} ago" + (i.Times > 1 ? $", {i.Times} times" : ""), color, 12);
             var acts = Row(card);
             if (i.BodyId is int b) acts.AddChild(Act("Target on map ▸", () => _screen.ShowBodyOnMap(b), "Close this screen and centre the map on the planet named"));
             if (i.FleetId > 0 && Sensors.Find(w, Side.Player, i.FleetId, seat: true) != null)

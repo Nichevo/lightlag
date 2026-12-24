@@ -258,7 +258,7 @@ public static class SupplyChain
             .Select(b => new ChainNode(ChainNodeKind.Planet, b.Id, b.Name, MakesLine(b))).ToList();
         foreach (var f in w.Fleets.Where(f => f.Side == side && f.SupplyRunFor != null).OrderBy(f => f.Id))
             if (w.FindFleet(f.SupplyRunFor!.Value) is Fleet t && nodes.All(n => n.Kind != ChainNodeKind.Fleet || n.Id != t.Id))
-                nodes.Add(new ChainNode(ChainNodeKind.Fleet, t.Id, t.Name, $"{t.ShipIds.Count} ships"));
+                nodes.Add(new ChainNode(ChainNodeKind.Fleet, t.Id, t.Name, $"{Wording.Count(t.ShipIds.Count, "ship")}"));
         return nodes;
     }
 

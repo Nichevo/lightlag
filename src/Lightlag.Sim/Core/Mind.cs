@@ -621,7 +621,7 @@ public static class Mind
             "largest" => FireAt.Largest,
             "engines" => FireAt.Engines,
             "flagship" => FireAt.Flagship,
-            "roll" => f != null && _w.ActiveBattle is Battle b && f.FightPower > 0
+            "roll" => f != null && _w.BattleOf(f) is Battle b && f.FightPower > 0
                 ? new[] { FireAt.Nearest, FireAt.Largest, FireAt.Weakest, FireAt.Split, FireAt.Engines }[(int)((ulong)(b.Id * 7 + f.Id) % 5)]
                 : f?.FireAt ?? FireAt.Nearest,
             _ => FireAt.Split,
@@ -1285,7 +1285,7 @@ public static class Mind
                 if (!Fly(f, request)) continue;
                 Assign(f, JobKind.Strafe, b.Id, b.Position, $"fast pass through {b.Name}'s orbit, firing at the besiegers");
                 Orders(f, Core.Stance.Hold);
-                Note($"{f.Name} ({f.ShipIds.Count} ships): Strafe {b.Name}: fast pass at the besiegers");
+                Note($"{f.Name} ({Wording.Count(f.ShipIds.Count, "ship")}): Strafe {b.Name}: fast pass at the besiegers");
             }
             return true;
         }
@@ -1568,7 +1568,7 @@ public static class Mind
                     Chase: Approach(group, s.FleetId));
                 if (!Fly(group, request) && !Fly(group, request with { Chase = ChaseMode.None, SpeedFraction = 0.8 }))
                 { GoHome(group, "could not reach the enemy fleet"); continue; }
-                Assign(group, JobKind.Hunt, null, at, $"{s.Name} ({s.Ships} ships) seen near our planets", s.FleetId);
+                Assign(group, JobKind.Hunt, null, at, $"{s.Name} ({Wording.Count(s.Ships, "ship")}) seen near our planets", s.FleetId);
                 Orders(group, Core.Stance.Engage);
             }
         }
@@ -1622,7 +1622,7 @@ public static class Mind
             Assign(group, JobKind.Ambush, null, mid, $"lie in wait on the {a.Name}–{b.Name} supply lane");
             if (_m.JobOf(group.Id) is FleetJob job) job.LaneId = lane.Id;
             Orders(group, Core.Stance.Engage);
-            Note($"{group.Name} ({group.ShipIds.Count} ships) lies in wait on the {a.Name}–{b.Name} supply lane");
+            Note($"{group.Name} ({Wording.Count(group.ShipIds.Count, "ship")}) lies in wait on the {a.Name}–{b.Name} supply lane");
         }
 
         /// <summary>A prize job is over when the prize is gone or settled, or the relay is ours.</summary>
@@ -1664,7 +1664,7 @@ public static class Mind
                 if (_m.JobOf(group.Id) is FleetJob added) added.PrizeId = p.Id;
                 Orders(group, Core.Stance.Engage);
                 SetGoal("Prize", $"the {p.Name.ToLowerInvariant()}");
-                Note($"{group.Name} ({group.ShipIds.Count} ships) goes for the {p.Name.ToLowerInvariant()}");
+                Note($"{group.Name} ({Wording.Count(group.ShipIds.Count, "ship")}) goes for the {p.Name.ToLowerInvariant()}");
             }
         }
 
@@ -2448,7 +2448,7 @@ public static class Mind
             }
             Assign(f, kind, target.Id, target.Position, why);
             Orders(f, stance);
-            Note($"{f.Name} ({f.ShipIds.Count} ships): {kind} {target.Name}: {why}");
+            Note($"{f.Name} ({Wording.Count(f.ShipIds.Count, "ship")}): {kind} {target.Name}: {why}");
         }
 
         /// <summary>An enemy fleet in sight whose track is closing on this fleet, if any (the nearest).</summary>

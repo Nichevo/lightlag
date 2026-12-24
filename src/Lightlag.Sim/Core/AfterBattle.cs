@@ -103,7 +103,7 @@ public static class AfterBattle
         var w = sim.World;
         if (!w.Loop) return;
         foreach (var side in Sides.InPlay(w))
-            foreach (var f in w.Fleets.Where(f => f.Side == side && f.ShipIds.Count > 0 && b.Has(f)).ToList())
+            foreach (var f in w.Fleets.Where(f => f.Side == side && f.ShipIds.Count > 0 && b.Has(f) && f.BattleId == null).ToList())
             {
                 if (f.Retreating || Busy(w, f)) continue;
                 Start(sim, f, b);

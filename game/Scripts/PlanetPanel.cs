@@ -119,7 +119,7 @@ public partial class PlanetPanel : PanelContainer
         var src2 = Planets.SettleSource(w, Side.Player, _bodyId);
         popup.AddItem("Send settlers (no escort)" + (src2 != null ? $" · risk {src2.Risk}" : ""), Ui.MenuNone);
         foreach (var f in w.Fleets.Where(f => f.Side == Side.Player && f.PeopleRun == null && Combat.Armed(w, f)).OrderBy(f => f.Id))
-            popup.AddItem($"Send settlers, escorted by {f.Name} ({f.ShipIds.Count} ships)" + (src2 != null ? $" · risk {src2.EscortedRisk}" : ""), f.Id);
+            popup.AddItem($"Send settlers, escorted by {f.Name} ({Wording.Count(f.ShipIds.Count, "ship")})" + (src2 != null ? $" · risk {src2.EscortedRisk}" : ""), f.Id);
     }
 
     /// <summary>Fleets that could go and survey: any of yours not on the Scout role (the scout picks its own stops) or carrying settlers.</summary>
@@ -129,7 +129,7 @@ public partial class PlanetPanel : PanelContainer
         popup.Clear();
         var w = Main.Instance.Sim!.World;
         foreach (var f in w.Fleets.Where(f => f.Side == Side.Player && f.ShipIds.Count > 0 && f.Role != FleetRole.Scout && f.PeopleRun == null).OrderBy(f => f.Id))
-            popup.AddItem($"{f.Name} ({f.ShipIds.Count} ships)", f.Id);
+            popup.AddItem($"{f.Name} ({Wording.Count(f.ShipIds.Count, "ship")})", f.Id);
         if (popup.ItemCount == 0)
         {
             popup.AddItem("No free fleet: your scout surveys on its own", Ui.MenuNone);

@@ -147,7 +147,18 @@ public sealed class World
     /// <summary>The game time in hours, including battle-time steps within the hour.</summary>
     public double Hour => Tick + (double)Sub / GameTime.SubSteps;
 
-    public Battle? ActiveBattle => Battles.Count > 0 && Battles[^1].EndHour == null ? Battles[^1] : null;
+    /// <summary>The battles being fought now, oldest first (see Fights): each fight on the map is its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<Battle> OpenBattles => Battles.Where(b => b.EndHour == null);
+
+    /// <summary>The battle this fleet is in now, if it is in one.</summary>
+    public Battle? BattleOf(Fleet f)
+    {
+        if (f.BattleId is not int id) return null;
+        for (var i = Battles.Count - 1; i >= 0; i--)
+            if (Battles[i].Id == id) return Battles[i].EndHour == null ? Battles[i] : null;
+        return null;
+    }
 
     // Plain loops rather than List.Find with a lambda: these are called all the time (the flight planner
     // alone asks for bodies thousands of times a plan), and the lambda cost an allocation each call.

@@ -296,6 +296,9 @@ public sealed class Fleet
     /// <summary>Missile budget: at most this many of the fleet's missiles in flight at one target ship (0: no limit).</summary>
     public int MissilesPerTarget { get; set; }
 
+    /// <summary>The battle this fleet is in now (set by Fights as fleets come into contact and leave), if any.</summary>
+    public int? BattleId { get; set; }
+
     /// <summary>Keeping tech secret (see Secrecy): the rule, when advanced weapons come out, whether they are out in this fight, and enemy fleets when it began.</summary>
     public WeaponsShown Shown { get; set; }
     public SecrecyRules Secrecy { get; set; } = new();

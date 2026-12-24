@@ -37,10 +37,11 @@ public sealed class Simulation
     /// </summary>
     public List<CombatEffect> Effects { get; } = new();
 
-    public void AddEffect(CombatEffect e)
+    /// <summary>Something to draw for a moment; it goes into the recording of <paramref name="battle"/>, if it belongs to one.</summary>
+    public void AddEffect(CombatEffect e, Battle? battle)
     {
         Effects.Add(e);
-        BattleRecords.Shot(World, e);
+        if (battle != null) BattleRecords.Shot(battle, e);
         if (Effects.Count > 400 || (Effects.Count > 0 && e.Hour - Effects[0].Hour > 0.05)) Effects.RemoveAll(x => e.Hour - x.Hour > 0.05);
     }
     public GameLog Log { get; }
@@ -211,7 +212,7 @@ public sealed class Simulation
             using (SectionTimer.Time("light")) Light.Relay(this);
             // Contacts between fleets that can't fight yet start (or end) a battle at the hour.
             using (SectionTimer.Time("combat-contacts")) Combat.UpdateContacts(this, World.Hour);
-            if (World.ActiveBattle is Battle b) BattleRecords.Record(this, b, World.Hour);
+            foreach (var b in World.OpenBattles) BattleRecords.Record(this, b, World.Hour);
         }
         World.Random = Rng.Save();
         if (World.Sub != 0) return;

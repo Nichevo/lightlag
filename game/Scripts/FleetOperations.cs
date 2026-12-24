@@ -502,7 +502,7 @@ public partial class FleetScreen
         // Target: an enemy fleet as last seen, or a planet.
         var targets = new List<(string, string)> { ("", "Pick a target…") };
         foreach (var s in w.Sightings.Where(s => s.SeenBy == Side.Player && !s.Own && !Lanes.CargoSighting(s) && w.Hour - s.Hour <= Coverage.ThreatDays * 24).OrderBy(s => s.FleetId))
-            targets.Add(($"f{s.FleetId}", $"{s.Name} ({s.Ships} ships), seen {(s.Visible ? "now" : Coverage.Age(w.Hour - s.Hour) + " ago")}"));
+            targets.Add(($"f{s.FleetId}", $"{s.Name} ({Wording.Count(s.Ships, "ship")}), seen {(s.Visible ? "now" : Coverage.Age(w.Hour - s.Hour) + " ago")}"));
         foreach (var b in w.Bodies.Where(b => b.Kind is BodyKind.Planet or BodyKind.Moon).OrderBy(b => b.Owner == Side.Player ? 2 : b.Owner == null ? 1 : 0).ThenBy(b => b.Name, StringComparer.Ordinal))
             targets.Add(($"b{b.Id}", $"{b.Name}{(b.Owner is Side o && o != Side.Player ? " (enemy)" : b.Owner == Side.Player ? " (yours)" : "")}"));
         var current = _strikeEnemy is int e ? $"f{e}" : _strikeBody is int tb ? $"b{tb}" : "";

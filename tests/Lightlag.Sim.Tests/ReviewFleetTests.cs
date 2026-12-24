@@ -24,7 +24,7 @@ public class ReviewFleetTests
         // Who it is and where it is going (a split copies the flight and the chase itself).
         "Id", "Name", "NamedByPlayer", "Side", "ShipIds", "Position", "Flight", "Chase",
         // The fight in hand, and pulling back from it.
-        "LastVolley", "LastVolleyHour", "FightPower", "FightShips", "FightLost", "FightPulledPower", "FightLastHour", "FightEnemyFleets",
+        "LastVolley", "LastVolleyHour", "FightPower", "FightShips", "FightLost", "FightPulledPower", "FightLastHour", "FightEnemyFleets", "BattleId",
         "PullReason", "Retreating", "PullUntilClear", "AutoRuleHour", "HeldBack", "CombatBurning", "SteerThrust", "HardApproach",
         "OrbitSlide", "OrbitSlideFromId", "OrbitSlideSince", "OrbitSlideStartGap", "OrbitSlideRestUntil", "OrbitSlideEndHour", "LostContact",
         // The shape it was last laid out in.
@@ -382,11 +382,11 @@ public class ReviewFleetTests
         mine.HoldOn = theirs.HoldOn = true;
         var far = NewFleet(sim, Side.Player, Home(sim).Position + Au(0, 1), "gun-frigate");
         Run(sim, 0.2);
-        Assert.NotNull(w.ActiveBattle);
+        Assert.NotNull(w.OpenBattles.LastOrDefault());
         Order(sim, new PullBackNowCommand(far.Id));
-        Assert.False(w.ActiveBattle!.For(Side.Player).Withdrew);
+        Assert.False(w.OpenBattles.Last().For(Side.Player).Withdrew);
         Order(sim, new PullBackNowCommand(mine.Id));
-        Assert.True(w.ActiveBattle!.For(Side.Player).Withdrew);
+        Assert.True(w.OpenBattles.Last().For(Side.Player).Withdrew);
     }
 
     // ---- Sliding round an orbit -----------------------------------------------------------------
