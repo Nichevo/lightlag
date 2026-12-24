@@ -17,7 +17,7 @@ public static class Wording
     }
 
     /// <summary>Starts with a vowel but is said with a "you": a uranium mine, a unit.</summary>
-    private static readonly string[] SaidWithYou = { "ura", "uni", "use" };
+    private static readonly string[] SaidWithYou = { "ura", "unit", "uniq", "unif", "univ", "unio", "use" };
 
     /// <summary>The word with its article: "a mine", "an orbital platform".</summary>
     public static string A(string noun) =>

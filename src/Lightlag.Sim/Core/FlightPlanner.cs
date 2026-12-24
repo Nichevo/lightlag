@@ -43,6 +43,10 @@ public static partial class FlightPlanner
 {
     public const double MinSpeedFraction = 0.2;
     public const int WaitSearchDays = 120;
+
+    /// <summary>A moving fleet stops first, instead of swinging round onto its new course, when that gets it there this much sooner (hours).</summary>
+    public const double StopFirstSavesHours = 12;
+
     private const double MaxSearchHours = 3 * 365.25 * 24;
 
     public static FlightPlan Plan(World w, Fleet fleet, FlightRequest req)
@@ -87,8 +91,11 @@ public static partial class FlightPlanner
         return steered;
     }
 
-    /// <summary>Plans the flight in straight stretches, without looking for planets in the way.</summary>
-    private static FlightPlan PlanStraight(World w, Fleet fleet, FlightRequest req)
+    /// <summary>
+    /// Plans the flight in straight stretches, without looking for planets in the way. A fleet already moving swings round
+    /// onto the new course, unless stopFirst is set: then it brakes to a stop and leaves from there.
+    /// </summary>
+    private static FlightPlan PlanStraight(World w, Fleet fleet, FlightRequest req, bool stopFirst = false)
     {
         // Sail ships fly with the average push of sunlight (and laser stations) along the way.
         var perf = Sails.ForRoute(w, fleet, req, out var push);
@@ -157,8 +164,14 @@ public static partial class FlightPlanner
         if (fleet.Velocity.Length > 1e-9 && req.DepartTick <= now + 1e-9)
         {
             var cruiseNow = Math.Clamp(req.SpeedFraction, MinSpeedFraction, 1.0) * perf.MaxSpeed;
-            if (relV.Length > 1e-9 && Redirect(fleet.Position, relV, now, perf.Accel, cruiseNow, req.Arrival, RelAim) is { } turn)
-                return FinishInFrame(w, req, body, enemy, perf, frame, turn.Legs, turn.Aim, turn.Speed, now);
+            if (!stopFirst && relV.Length > 1e-9 && Redirect(fleet.Position, relV, now, perf.Accel, cruiseNow, req.Arrival, RelAim) is { } turn)
+            {
+                var swing = FinishInFrame(w, req, body, enemy, perf, frame, turn.Legs, turn.Aim, turn.Speed, now);
+                if (!Roundabout(turn, fleet.Position, relV, now, perf.Accel, cruiseNow, EndSpeed(req.Arrival), RelAim)) return swing;
+                var stopped = PlanStraight(w, fleet, req, stopFirst: true);
+                return stopped.Flight is Flight sooner && (stopped.Ok || !swing.Ok)
+                       && (swing.Flight is not Flight wide || sooner.ArriveHour < wide.ArriveHour - StopFirstSavesHours) ? stopped : swing;
+            }
         }
 
         // A fleet still moving (after a fast pass, or mid-flight) first brakes to a stop (in the trip's frame).
@@ -363,6 +376,9 @@ public static partial class FlightPlanner
     private static FlightPlan Finish(World w, FlightRequest req, Body? body, Fleet? enemy, FleetPerformance perf,
         List<FlightLeg> legs, Vec2 aim, double cruise, double depart, double dv)
     {
+        // Never hand out a course without real numbers in it: a fleet that flew one was gone from the map.
+        if (!double.IsFinite(dv) || !aim.IsFinite || legs.Any(l => !double.IsFinite(l.End) || !l.P0.IsFinite || !l.V0.IsFinite))
+            return FlightPlan.Fail("No course there works out at this speed: try another speed", perf.DeltaVLeft);
         var flight = new Flight
         {
             TargetBodyId = body?.Id,
@@ -517,14 +533,18 @@ public static partial class FlightPlanner
     /// Fly from a point at a velocity to a (possibly moving) aim point: a curving burn if already
     /// moving, otherwise burn, coast and (when braking) brake, timed to meet the target where it will be.
     /// </summary>
-    private static StretchPlan? Stretch(Vec2 p, Vec2 v, double t, double a, double cruise, double endSpeed, Func<Vec2, double, Vec2> aimFrom)
+    private static StretchPlan? Stretch(Vec2 p, Vec2 v, double t, double a, double cruise, double endSpeed, Func<Vec2, double, Vec2> aimFrom, bool stopFirst = false)
     {
         var legs = new List<FlightLeg>();
         double dv = 0;
         if (v.Length > 1e-9)
         {
-            if (Redirect(p, v, t, a, cruise, endSpeed, aimFrom) is { } turn)
-                return Ended(turn.Legs, turn.Aim, turn.DeltaV, p, v, t);
+            if (!stopFirst && Redirect(p, v, t, a, cruise, endSpeed, aimFrom) is { } turn)
+            {
+                var swing = Ended(turn.Legs, turn.Aim, turn.DeltaV, p, v, t);
+                if (!Roundabout(turn, p, v, t, a, cruise, endSpeed, aimFrom)) return swing;
+                return Stretch(p, v, t, a, cruise, endSpeed, aimFrom, stopFirst: true) is StretchPlan stopped && stopped.EndT < swing.EndT - StopFirstSavesHours ? stopped : swing;
+            }
             // Cannot curve onto it (too close to stop in time, say): brake to a stop first.
             var tb = v.Length / a;
             var brake = new FlightLeg(t, t + tb, p, v, v.Normalized() * -a);
@@ -592,6 +612,17 @@ public static partial class FlightPlanner
     /// </summary>
     private static Turn? Redirect(Vec2 p, Vec2 v, double now, double a, double cruise, ArrivalStyle arrival, Func<Vec2, double, Vec2> aimFrom) =>
         Redirect(p, v, now, a, cruise, EndSpeed(arrival), aimFrom);
+
+    /// <summary>
+    /// Does this turn take far longer than the way there should? Close to a planet on the move, a wide turn can end up after
+    /// it for months: then it is worth seeing whether stopping first is quicker.
+    /// </summary>
+    private static bool Roundabout(Turn turn, Vec2 p, Vec2 v, double now, double a, double cruise, double endSpeed, Func<Vec2, double, Vec2> aimFrom)
+    {
+        var toStop = v.Length / a;
+        var way = Vec2.Distance(aimFrom(p, now), p) + v.Length * toStop / 2;
+        return turn.Legs[^1].End - now > (toStop + Profile(way, cruise, a, endSpeed).Total) * 2 + StopFirstSavesHours;
+    }
 
     /// <summary>Rounds of the damped search for the heading out of a turn (fewer are run once it settles).</summary>
     private const int TurnRounds = 200;
@@ -667,6 +698,8 @@ public static partial class FlightPlanner
             var coast = (d - brakeDist) / speed;
             var brake = (speed - end) / a;
             var arrive = now + t1 + coast + brake;
+            // The aim runs away faster than the course is put right: it would never settle, and the numbers grow without end.
+            if (!(arrive - now <= MaxSearchHours)) return null;
             var newAim = aimFrom(p1, arrive);
             if (Vec2.Distance(newAim, aim) > 1e-3)
             {

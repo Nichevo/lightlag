@@ -145,6 +145,29 @@ public class ReviewSuspectTests
         Assert.False(Told(sim, $"{fleet.Name} pulls back"));
     }
 
+    [Fact]
+    public void A_fleet_set_to_avoid_that_cannot_leave_says_so_once_a_day()
+    {
+        var sim = Quiet(options: new GameOptions { Light = new LightSetup(On: true), Hazards = false, Events = EventRate.Off });
+        var w = sim.World;
+        var fleet = NewFleet(sim, Side.Player, Home(sim).Position + Au(0, 1), "gun-frigate");
+        fleet.Stance = Stance.Avoid;
+        // An enemy straight for it, 15 hours away: too far for a fight, near enough to want to be gone.
+        var enemy = NewFleet(sim, Side.Rival, fleet.Position + new Vec2(0, 1500), "gun-frigate", "gun-frigate");
+        enemy.Velocity = new Vec2(0, -100);
+        var warned = 0;
+        Run(sim, 12, () =>
+        {
+            foreach (var s in w.ShipsOf(fleet)) s.Supplies = 0;
+            Sensors.Reveal(w, Side.Player, enemy);
+            Sensors.Find(w, Side.Player, enemy.Id)!.Visible = true; // somebody keeps it in sight
+            if (Combat.Threat(w, fleet) != null) warned++;
+        });
+        Assert.InRange(warned, 5, 12);
+        Assert.Null(fleet.Flight);
+        Assert.Single(w.Light.Notes, n => n.FleetId == fleet.Id && n.Text.Contains("hasn't the fuel to get there"));
+    }
+
     // ---- Orders called off -------------------------------------------------------------------------
 
     [Fact]

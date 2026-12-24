@@ -198,4 +198,31 @@ public class ReviewBattleTests
         battle.EndHour = w.Hour;
         Assert.DoesNotContain(RuleBook.Default().Check(w), v => v.Rule == "battle-has-weapons");
     }
+
+    [Fact]
+    public void A_warship_that_leaves_its_fleet_in_a_standoff_breaks_no_rule()
+    {
+        var sim = Quiet();
+        var w = sim.World;
+        var ours = NewFleet(sim, Side.Player, Home(sim).Position + Au(1), "supply-tender", "supply-tender");
+        var theirs = NewFleet(sim, Side.Rival, ours.Position + new Vec2(10, 0), "gun-frigate", "supply-tender");
+        Sensors.Update(sim);
+        Assert.True(Sensors.Sees(w, Side.Rival, ours));
+        Combat.UpdateContacts(sim, w.Hour);
+        var battle = Assert.IsType<Battle>(w.ActiveBattle);
+        battle.LastActionHour = w.Hour - 5; // nobody has fired for hours
+        // The warship goes after the tender on its own: the battle hears of the new fleet at the next step.
+        var gun = w.ShipsOf(theirs).Single(s => s.ClassId == "gun-frigate");
+        Order(sim, new SplitFleetCommand(theirs.Id, new() { gun.Id }));
+        Assert.False(battle.Has(w.FleetOf(gun)!));
+        Assert.DoesNotContain(RuleBook.Default().Check(w), v => v.Rule == "battle-has-weapons");
+        Sensors.Update(sim);
+        Combat.UpdateContacts(sim, w.Hour);
+        Assert.True(battle.Has(w.FleetOf(gun)!));
+        // With no warship about, the tenders are no battle.
+        w.Fleets.Remove(w.FleetOf(gun)!);
+        w.Ships.Remove(gun);
+        Combat.UpdateContacts(sim, w.Hour);
+        Assert.Null(w.ActiveBattle);
+    }
 }

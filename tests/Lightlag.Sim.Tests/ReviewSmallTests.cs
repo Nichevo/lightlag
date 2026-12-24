@@ -286,6 +286,22 @@ public class ReviewSmallTests
         Assert.True(won, "in 90 days the rival won over none of the worlds with people");
     }
 
+    [Fact]
+    public void A_world_that_is_won_over_has_food_in_store_until_the_first_run_can_reach_it()
+    {
+        var sim = Quiet(options: new GameOptions(StartPopulation: true));
+        var w = sim.World;
+        var world = w.Bodies.First(b => b.Owner == null && b.PopK > 0);
+        Orbit(sim, Largest(sim), world);
+        Run(sim, Economy.ClaimHoursFor(world) + 1);
+        Assert.Equal(Side.Player, world.Owner);
+        Assert.InRange(world.FoodStock / Planets.FoodNeedPerDay(world), 55, 60.01);
+
+        // A food run takes a month or more to come. Nobody is hungry by then: everyone used to be gone after 20 days.
+        Run(sim, 40 * 24, before: () => Assert.False(world.Hungry));
+        Assert.True(world.PopK > 1);
+    }
+
     // ---- Unarmed ships, ship names -----------------------------------------------------------------
 
     [Theory]

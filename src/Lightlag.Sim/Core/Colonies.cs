@@ -1197,9 +1197,11 @@ public static class Colonies
             run.EscortFleetId = null;
             Tell($"{gone.Name} joined {into.Name}: the run from {Named(run.FromBodyId)} to {Named(run.ToBodyId)} has no escort now");
         }
-        foreach (var route in Economy.Of(w, into.Side).Supply.Routes.Where(r => r.EscortFleetId == gone.Id))
+        var routes = Economy.Of(w, into.Side).Supply.Routes;
+        foreach (var route in routes.Where(r => r.EscortFleetId == gone.Id).ToList())
         {
             route.EscortFleetId = null;
+            if (route.ViaBodyId == null) routes.Remove(route); // nothing is set for it any more: back to plain Auto
             Tell($"{gone.Name} joined {into.Name}: the route from {Named(route.FromBodyId)} to {Named(route.ToBodyId)} has no escort now");
         }
     }

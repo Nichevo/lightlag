@@ -122,6 +122,9 @@ public sealed class Battle
     /// <summary>When the fighting last started: the battle's start, or the end of its last standoff.</summary>
     public double FightingSinceHour { get; set; }
 
+    /// <summary>The last time a fleet with a working weapon was in contact in it (a rule checks that no battle stays open without one).</summary>
+    public double LastArmedHour { get; set; }
+
     /// <summary>
     /// Anyone actually fought: shots or missiles, damage, ships lost or hurt, cargo caught. A contact where the
     /// fleets only came within range and parted again is not a fight (no battle report for it).
@@ -868,7 +871,6 @@ public static class Combat
     internal static bool Retreat(Simulation sim, Fleet f, string why, Body? to = null, Vec2? point = null, double speed = 1.0)
     {
         var w = sim.World;
-        var already = f.Retreating;
         f.Retreating = true;
         f.PullUntilClear = false;
         f.Maneuvering = false;
@@ -903,10 +905,13 @@ public static class Combat
             return true;
         }
         if (Economy.InOrbitAt(f, home)) return true; // it is there
-        sim.Log.Info("combat", $"{f.Name} has no fuel to fly home", new { fleetId = f.Id, why });
-        f.Refused = $"pull back to {home.Name}: too little fuel to get there";
+        // A standing order (Avoid, say) asks again and again while the enemy is about: said once a day.
+        var cant = $"pull back to {home.Name}: too little fuel to get there";
+        if (f.Refused == cant && w.Hour - f.RefusedHour < 24) return false;
+        f.Refused = cant;
         f.RefusedHour = w.Hour;
-        if (!already) StandingNote(sim, f, $"{f.Name} should pull back to {home.Name} but hasn't the fuel to get there: it stays and defends itself");
+        sim.Log.Info("combat", $"{f.Name} has no fuel to fly home", new { fleetId = f.Id, why });
+        StandingNote(sim, f, $"{f.Name} should pull back to {home.Name} but hasn't the fuel to get there: it stays and defends itself");
         return false;
     }
 
@@ -1403,6 +1408,7 @@ public static class Combat
             });
         }
         if (battle == null) return;
+        if (inContact.Any(p => Armed(w, p.A) || Armed(w, p.B))) battle.LastArmedHour = t1;
         if (w.Missiles.Count > 0 || inContact.Any(p => p.A.Maneuvering || p.B.Maneuvering || p.A.OrbitSlide != 0 || p.B.OrbitSlide != 0)) battle.Action(t1);
         foreach (var (a, b) in inContact)
         {

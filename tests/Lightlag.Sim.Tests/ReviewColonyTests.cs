@@ -677,4 +677,21 @@ public class ReviewColonyTests
         inOrbit.Berth = Yards.Ground;
         Assert.Equal(inOrbit, Planets.OnSlipway(w, other));
     }
+
+    [Fact]
+    public void A_route_whose_escort_joins_another_fleet_keeps_only_what_is_still_set()
+    {
+        var sim = Quiet();
+        var w = sim.World;
+        var home = Home(sim);
+        var (a, b) = (w.Bodies.First(x => x.Kind == BodyKind.Planet && x.Id != home.Id), w.Bodies.Last(x => x.Kind == BodyKind.Planet && x.Id != home.Id));
+        var escort = NewFleet(sim, Side.Player, home.Position + Au(0, 1), "gun-frigate");
+        var into = NewFleet(sim, Side.Player, escort.Position, "gun-frigate");
+        Order(sim, new SetRouteCommand(Side.Player, a.Id, b.Id, escort.Id, null));
+        Order(sim, new SetRouteCommand(Side.Player, b.Id, a.Id, escort.Id, home.Id));
+        Order(sim, new MergeFleetsCommand(into.Id, escort.Id));
+        var left = Assert.Single(SupplyChain.Book(w, Side.Player).Routes); // the other is plain Auto again
+        Assert.Equal((null, home.Id), (left.EscortFleetId, left.ViaBodyId));
+        Assert.Empty(sim.CheckRules());
+    }
 }

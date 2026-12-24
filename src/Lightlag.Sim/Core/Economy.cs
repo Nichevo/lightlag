@@ -902,6 +902,13 @@ public static class Economy
             if (before is Side loser) Of(w, loser).Totals.PlanetsLost++;
             b.ClaimSide = null;
             b.ClaimHours = 0;
+            if (before == null)
+            {
+                // Its people fed themselves until now. They have as much in store as settlers bring, so the first food run
+                // can reach them before they go hungry.
+                Planets.SyncRaces(w);
+                b.FoodStock = Math.Max(b.FoodStock, Planets.FoodNeedPerDay(b) * Planets.D.SettlerFoodDays);
+            }
             sim.Log.Info("economy", $"{side} claims {b.Name}", new { side = side.ToString(), bodyId = b.Id, from = before?.ToString() });
         }
     }
