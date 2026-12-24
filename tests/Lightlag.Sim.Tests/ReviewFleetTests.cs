@@ -32,7 +32,7 @@ public class ReviewFleetTests
         // Errands and jobs.
         "Refit", "Rescue", "RejoinFleetId", "RejoinWhen", "RejoinTryHour", "ZoneId", "NextRoamHour", "ZoneBurnHours", "JoinFleetId", "Helper", "WatchPoint", "WatchUntilHour",
         "Mission", "MissionBodyId", "MissionFleetId", "MissionLeg", "MissionUntil", "Loop", "Strike", "CoverKey", "CoverName", "Bombing", "PeopleRun",
-        "AnsweringCallId", "PostBodyId", "PostMission", "PostMissionBodyId", "PostMissionLeg", "GuardPosting",
+        "AnsweringCallId", "PostBodyId", "PostMission", "PostMissionBodyId", "PostMissionLeg", "GuardPosting", "BackToBodyId", "BackSinceHour", "BackProblem",
         "Resupplying", "StrandedHour", "RefillHeldHour", "AutoRun", "SupplyRunFor", "SupplyRunByRole", "SupplyRunProblem", "SupplyRunLastCargo", "SupplyRunFuelSince", "SupplyMeetAt", "TenderOf",
         "Locked", "Roster", "Transfers", "TransferTo", "YardPoolBodyId", "PlaceBodyId", "Refused", "RefusedHour",
     };

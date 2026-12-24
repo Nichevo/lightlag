@@ -436,6 +436,11 @@ public sealed class Fleet
     public Mission PostMission { get; set; }
     public int? PostMissionBodyId { get; set; }
 
+    /// <summary>On its way back to its post after a call or a chase (see Posts): the planet, since when, and why it can't leave yet.</summary>
+    public int? BackToBodyId { get; set; }
+    public double? BackSinceHour { get; set; }
+    public string? BackProblem { get; set; }
+
     /// <summary>Forward guard role: the planets it guards (see GuardPosts), and whether its flight now is only the trip to its post.</summary>
     public List<int> GuardBodyIds { get; set; } = new();
     public bool GuardPosting { get; set; }

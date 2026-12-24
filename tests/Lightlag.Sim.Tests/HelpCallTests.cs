@@ -191,6 +191,98 @@ public class HelpCallTests
         Assert.Equal(home.Id, guard.MissionBodyId);
     }
 
+    /// <summary>Turns the enemy of Setup into troop ships only.</summary>
+    private static void MakeTroops(Simulation sim, Fleet enemy)
+    {
+        var w = sim.World;
+        foreach (var s in w.ShipsOf(enemy).ToList()) w.Ships.Remove(s);
+        enemy.ShipIds.Clear();
+        var ship = Economy.NewShip(w, enemy.Side, "troop-ship");
+        if (w.FindShip(ship.Id) == null) w.Ships.Add(ship);
+        enemy.ShipIds.Add(ship.Id);
+        Fleets.Arrange(w, enemy);
+        w.Sightings.RemoveAll(s => s.FleetId == enemy.Id);
+        Sensors.Reveal(w, Side.Player, enemy);
+    }
+
+    [Fact]
+    public void Troop_ships_near_a_planet_raise_a_call_that_waits_for_armed_enemies()
+    {
+        var sim = NewGame();
+        var w = sim.World;
+        var (guard, enemy, home) = Setup(sim);
+        MakeTroops(sim, enemy);
+        new SetFleetRoleCommand(guard.Id, FleetRole.Defence).Apply(w, sim);
+        HelpCalls.Update(sim);
+        var call = HelpCalls.CallAbout(w, Side.Player, enemy.Id)!;
+        Assert.True(call.OnlyTroops);
+        Assert.Matches("^Troops near [A-Za-z]+: .*1 ship", call.Text);
+        Assert.Equal(call.Id, guard.AnsweringCallId);
+        var post = guard.PostBodyId;
+        Assert.Equal(home.Id, post);
+        // A warship comes close: the fleet turns to it, and keeps its post in mind.
+        var warship = Fleets.Create(w, Side.Rival, new[] { Economy.NewShip(w, Side.Rival, "gun-frigate") }.ToList(), home.Position + new Vec2(0, 0.06 * Physics.MmPerAu));
+        warship.Velocity = Vec2.Zero;
+        Sensors.Reveal(w, Side.Player, warship);
+        guard.Maneuvering = false;
+        HelpCalls.Update(sim);
+        var armed = HelpCalls.CallAbout(w, Side.Player, warship.Id)!;
+        Assert.False(armed.OnlyTroops);
+        Assert.Equal(armed.Id, guard.AnsweringCallId);
+        Assert.Equal(post, guard.PostBodyId);
+        // Supply ships alone raise no call.
+        Assert.DoesNotContain(w.HelpCalls, c => c.Open && c.EnemyFleetId != enemy.Id && c.EnemyFleetId != warship.Id);
+    }
+
+    [Fact]
+    public void A_defence_fleet_that_answered_from_open_space_goes_to_the_planet_it_is_named_for()
+    {
+        var sim = NewGame();
+        var w = sim.World;
+        var (guard, enemy, home) = Setup(sim);
+        new SetFleetRoleCommand(guard.Id, FleetRole.Defence).Apply(w, sim);
+        Assert.Equal(home.Id, guard.PlaceBodyId);
+        // It was waiting for the enemy in open space, not in orbit, when the call came.
+        guard.Position = home.Position + new Vec2(0, 0.12 * Physics.MmPerAu);
+        Fleets.EnterDrift(guard);
+        guard.Velocity = Vec2.Zero;
+        HelpCalls.Update(sim);
+        Assert.NotNull(guard.AnsweringCallId);
+        w.Sightings.RemoveAll(s => s.FleetId == enemy.Id);
+        HelpCalls.Update(sim);
+        Assert.Null(guard.AnsweringCallId);
+        Assert.Null(guard.Chase);
+        Assert.Equal(home.Id, guard.Flight?.TargetBodyId);
+        Assert.StartsWith($"Going back to its post at {home.Name}, there about Day ", Posts.Status(w, guard));
+        // An order from command comes first.
+        Autonomy.Heard(sim, new StopFleetCommand(guard.Id));
+        Assert.Null(guard.BackToBodyId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_defence_fleet_whose_quarry_is_gone_goes_home_unless_its_rules_say_it_stays(bool returns)
+    {
+        var sim = NewGame();
+        var w = sim.World;
+        var (guard, enemy, home) = Setup(sim);
+        new SetFleetRoleCommand(guard.Id, FleetRole.Defence, new RoleRules { ReturnAfter = returns, Range = RoleRange.Near }).Apply(w, sim);
+        // Chasing on an order of its own, far out.
+        guard.Position = home.Position + new Vec2(0.5 * Physics.MmPerAu, 0);
+        Fleets.EnterDrift(guard);
+        guard.Velocity = new Vec2(100, 0);
+        guard.Chase = new ChaseOrder { TargetFleetId = enemy.Id, Mode = ChaseMode.GunRange };
+        foreach (var s in w.ShipsOf(enemy).ToList()) w.Ships.Remove(s);
+        w.Fleets.Remove(enemy);
+        w.Sightings.RemoveAll(s => s.FleetId == enemy.Id);
+        Chases.Update(sim);
+        Assert.Null(guard.Chase);
+        HelpCalls.Update(sim);
+        Assert.Equal(returns ? home.Id : null, guard.Flight?.TargetBodyId);
+        Assert.Equal(returns, guard.BackToBodyId != null);
+    }
+
     [Fact]
     public void Calls_and_roles_survive_a_save()
     {

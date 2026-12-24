@@ -106,6 +106,9 @@ public static class Lanes
     public static bool CargoSighting(Sighting s) =>
         s.Ships > 0 && s.Classes.Count >= s.Ships && s.Classes.All(c => GameData.ShipClasses.TryGetValue(c, out var k) && k.Cargo > 0 && k.Railguns == 0 && k.Missiles == 0);
 
+    /// <summary>Unarmed ships with troops among them: no danger to a fleet, but they can take a planet.</summary>
+    public static bool TroopSighting(Sighting s) => CargoSighting(s) && s.Classes.Any(c => GameData.ShipClass(c).CargoKind == "troops");
+
     public static double Confidence(World w, Lane l) =>
         Math.Clamp(Math.Min(1, l.Seen / 4.0) * (1 - (w.Hour - l.LastHour) / (ForgetDays * 24)), 0, 1);
 

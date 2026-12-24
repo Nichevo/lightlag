@@ -1294,6 +1294,7 @@ public partial class FleetPanel : PanelContainer
         list.AddRange(Operations.Status(w, f));
         list.AddRange(Transfers.Status(w, f));
         if (HelpCalls.WatchStatus(w, f) is string watch) list.Add(watch);
+        if (Posts.Status(w, f) is string back) list.Add(back);
         if (Prizes.FleetStatus(w, f) is string prize) list.Add(prize);
         if (Sails.Status(w, f) is string sails) list.Add(sails);
         if (Colonies.LoadStatus(w, f) is string load) list.Add(load);

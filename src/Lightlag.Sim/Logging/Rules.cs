@@ -217,6 +217,9 @@ public sealed class RuleBook
             .Select(g => $"{g.Count()} ships of {g.Key.Side} are in repair bays at body {g.Key.Id}")
             .Concat(w.Ships.Where(s => (s.Crippled || s.Knocked.Count > 0) && !s.NeedsYard && w.Loop && w.Sub == 0 && w.Tick % GameTime.TicksPerDay == 0)
                 .Select(s => $"ship {s.Id} {s.Name} is crippled or has parts out, but is not down as needing a yard")))
+        .Add("back-to-post", w => w.Fleets.Where(f => f.BackToBodyId is int post && f.BackSinceHour is double since && w.Hour - since > 48 && f.BackProblem == null
+                && f.Flight?.TargetBodyId != post && !f.Maneuvering && !Heat.InBattle(w, f))
+            .Select(f => $"fleet {f.Id} {f.Name} should be on its way back to body {f.BackToBodyId} since hour {f.BackSinceHour:0}, but isn't flying there"))
         .Add("wrecks-sane", w => w.Wrecks.Where(r => !r.Position.IsFinite || !r.Velocity.IsFinite || r.Salvage.Values.Any(v => !(v > 0)))
             .Select(r => $"wreck {r.Id} at {r.Position} holds {string.Join(",", r.Salvage)}"))
         .Add("zones-sane", w => w.Zones.Where(z => !z.Center.IsFinite || !(z.RadiusMm > 0) || z.T < 0 || z.T > 1)

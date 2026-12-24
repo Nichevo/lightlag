@@ -156,7 +156,8 @@ public static class Chases
             {
                 f.Chase = null;
                 sim.Log.Info("fleet", $"{f.Name} gives up the chase", new { fleetId = f.Id, targetFleetId = c.TargetFleetId, hours = Math.Round(now - c.StartHour) });
-                Autonomy.Report(sim, f, $"{f.Name} gives up chasing {s.Name}: it has not closed in for {GiveUpHours / 24:0} days. It flies on to where it was heading and waits there.", NoteKind.StandingOrder);
+                Autonomy.Report(sim, f, $"{f.Name} gives up chasing {s.Name}: it has not closed in for {GiveUpHours / 24:0} days. "
+                                        + (Posts.AfterChase(w, f) is Body post ? $"It goes back to its post at {post.Name}." : "It flies on to where it was heading and waits there."), NoteKind.StandingOrder);
                 continue;
             }
             if (f.Maneuvering) continue; // in a fight: combat steers
@@ -250,7 +251,8 @@ public static class Chases
         sim.Log.Info("fleet", $"{f.Name} loses track of its quarry and stops chasing", new { fleetId = f.Id, targetFleetId = c.TargetFleetId, gone, c.LastBodyId });
         if (gone)
         {
-            Autonomy.Report(sim, f, $"{f.Name} stops chasing: {name} is gone", NoteKind.StandingOrder);
+            var post = Posts.AfterChase(w, f);
+            Autonomy.Report(sim, f, $"{f.Name} stops chasing: {name} is gone" + (post != null ? $". It goes back to its post at {post.Name}" : ""), NoteKind.StandingOrder);
             return;
         }
         if (c.LastBodyId is int bodyId && w.FindBody(bodyId) is Body body)

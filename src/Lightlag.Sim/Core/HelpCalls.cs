@@ -14,9 +14,9 @@ public enum RoleRange { Near, Region, Anywhere }
 /// <summary>What odds a role fleet wants (with any other fleets answering) before it goes: any, about even, or clearly stronger.</summary>
 public enum RoleOdds { Any, Even, Stronger }
 
-/// <summary>Why a call for help went out (one call can have several reasons).</summary>
+/// <summary>Why a call for help went out (one call can have several reasons). Troops: unarmed troop ships near a planet, a call that waits until nothing armed needs a fleet.</summary>
 [Flags]
-public enum CallReason { None = 0, EnemyNear = 1, Raiding = 2, FleetThreatened = 4 }
+public enum CallReason { None = 0, EnemyNear = 1, Raiding = 2, FleetThreatened = 4, Troops = 8 }
 
 /// <summary>A fleet's role rules: how far it goes, the odds it wants, whether it goes back after, and how worn it may be.</summary>
 public sealed class RoleRules
@@ -62,6 +62,9 @@ public sealed class HelpCall
 
     public double? OverHour { get; set; }
     public bool Open => OverHour == null;
+
+    /// <summary>Only about unarmed troop ships: armed enemies come first (they take a fleet off this call), and one fleet is enough.</summary>
+    public bool OnlyTroops => Reasons == CallReason.Troops;
 
     /// <summary>What the call says, e.g. "Pale sees Rival fleet 2 (3 ships) close by".</summary>
     public string Text { get; set; } = "";
@@ -119,7 +122,7 @@ public static class HelpCalls
 
     public static string RoleHelp(FleetRole r) => r switch
     {
-        FleetRole.Defence => "Answers planets that see an enemy fleet close",
+        FleetRole.Defence => "Answers planets that see an enemy fleet close (warships first, then troop ships)",
         FleetRole.AntiPiracy => "Answers raids on cargo runs and cargo ships in trouble",
         FleetRole.Support => "Answers every call: planets, raids and fleets in trouble",
         FleetRole.Supply => "Takes fuel, ammunition and food to fleets in range that run short (the fleets you list first), then goes home to load",
@@ -147,10 +150,10 @@ public static class HelpCalls
     /// <summary>Does this role answer a call with these reasons?</summary>
     public static bool Covers(FleetRole role, CallReason reasons) => role switch
     {
-        FleetRole.Defence => (reasons & CallReason.EnemyNear) != 0,
+        FleetRole.Defence => (reasons & (CallReason.EnemyNear | CallReason.Troops)) != 0,
         FleetRole.AntiPiracy => (reasons & CallReason.Raiding) != 0,
         FleetRole.Support => reasons != CallReason.None,
-        FleetRole.ForwardGuard => (reasons & CallReason.EnemyNear) != 0,
+        FleetRole.ForwardGuard => (reasons & (CallReason.EnemyNear | CallReason.Troops)) != 0,
         _ => false,
     };
 
@@ -187,7 +190,8 @@ public static class HelpCalls
             GuardPosts(sim, side);
             foreach (var f in w.Fleets.Where(f => f.Side == side && f.AnsweringCallId != null).OrderBy(f => f.Id).ToList())
                 KeepAt(sim, f);
-            foreach (var c in w.HelpCalls.Where(c => c.Side == side && c.Open).OrderBy(c => c.Id).ToList())
+            Posts.Update(sim, side);
+            foreach (var c in w.HelpCalls.Where(c => c.Side == side && c.Open).OrderBy(c => c.OnlyTroops).ThenBy(c => c.Id).ToList())
                 Answer(sim, c);
         }
         w.HelpCalls.RemoveAll(c => c.OverHour is double end && w.Hour - end > KeepHours);
@@ -352,7 +356,7 @@ public static class HelpCalls
     {
         var w = sim.World;
         var mine = w.Bodies.Where(b => b.Owner == side).OrderBy(b => b.Id).ToList();
-        var fresh = w.Sightings.Where(s => s.SeenBy == side && !s.Own && w.Hour - s.Hour <= FreshHours && !Lanes.CargoSighting(s))
+        var fresh = w.Sightings.Where(s => s.SeenBy == side && !s.Own && w.Hour - s.Hour <= FreshHours && (!Lanes.CargoSighting(s) || Lanes.TroopSighting(s)))
             .OrderBy(s => s.FleetId).ToList();
         var raids = Lanes.RaidersNearRuns(w, side).ToList();
         var threatRange = GameData.Combat.ContactRangeMm * ThreatContactRanges;
@@ -363,18 +367,20 @@ public static class HelpCalls
             var reasons = CallReason.None;
             Body? planet = mine.Where(b => Vec2.Distance(at, b.Position) < NearAu * Au)
                 .OrderBy(b => Vec2.Distance(at, b.Position)).ThenBy(b => b.Id).FirstOrDefault();
-            if (planet != null) reasons |= CallReason.EnemyNear;
+            // Troop ships without an escort are no danger to a fleet or a cargo run, but they come to take a planet.
+            var troops = Lanes.CargoSighting(s);
+            if (planet != null) reasons |= troops ? CallReason.Troops : CallReason.EnemyNear;
 
             (Body From, Body To)? run = null;
-            foreach (var (e, a, b) in raids)
+            if (!troops) foreach (var (e, a, b) in raids)
                 if (e.FleetId == s.FleetId) { run = (a, b); reasons |= CallReason.Raiding; break; }
             // Cargo lost near it lately: it is raiding.
-            if ((reasons & CallReason.Raiding) == 0
+            if (!troops && (reasons & CallReason.Raiding) == 0
                 && w.LossSpots.Any(l => l.Side == side && w.Hour - l.Hour < 24 && Vec2.Distance(l.At, at) < Lanes.LossRadiusMm))
                 reasons |= CallReason.Raiding;
 
             Fleet? threatened = null;
-            foreach (var f in w.Fleets.Where(f => f.Side == side && f.ShipIds.Count > 0).OrderBy(f => Vec2.Distance(f.Position, at)).ThenBy(f => f.Id))
+            foreach (var f in w.Fleets.Where(f => !troops && f.Side == side && f.ShipIds.Count > 0).OrderBy(f => Vec2.Distance(f.Position, at)).ThenBy(f => f.Id))
             {
                 if (Vec2.Distance(f.Position, at) > threatRange) break;
                 if (f.AnsweringCallId != null) continue; // a fleet sent to fight it is not in trouble from it
@@ -397,7 +403,8 @@ public static class HelpCalls
             }
             var isNew = call.Reasons == CallReason.None;
             var added = reasons & ~call.Reasons;
-            call.Reasons |= reasons;
+            // Told apart since: what looked like an enemy fleet is only troop ships, or the other way round.
+            call.Reasons = troops ? reasons : call.Reasons & ~CallReason.Troops | reasons;
             call.LastHour = w.Hour;
             call.Position = at;
             call.EnemyName = s.Name;
@@ -423,6 +430,7 @@ public static class HelpCalls
     {
         var enemy = $"{c.EnemyName} ({c.EnemyShips} ship{(c.EnemyShips == 1 ? "" : "s")})";
         var parts = new List<string>();
+        if ((c.Reasons & CallReason.Troops) != 0 && w.FindBody(c.BodyId ?? -1) is Body wanted) parts.Add($"Troops near {wanted.Name}: {enemy}");
         if ((c.Reasons & CallReason.EnemyNear) != 0 && w.FindBody(c.BodyId ?? -1) is Body b) parts.Add($"{b.Name} sees {enemy} close by");
         if ((c.Reasons & CallReason.Raiding) != 0)
             parts.Add(w.FindBody(c.FromBodyId ?? -1) is Body a && w.FindBody(c.ToBodyId ?? -1) is Body z
@@ -433,7 +441,7 @@ public static class HelpCalls
 
     /// <summary>Where a call is about, in a word or two (for news lines).</summary>
     public static string Where(World w, HelpCall c) =>
-        w.FindBody(c.BodyId ?? -1) is Body b && (c.Reasons & CallReason.EnemyNear) != 0 ? b.Name
+        w.FindBody(c.BodyId ?? -1) is Body b && (c.Reasons & (CallReason.EnemyNear | CallReason.Troops)) != 0 ? b.Name
         : w.FindFleet(c.FleetId ?? -1) is Fleet f && (c.Reasons & CallReason.FleetThreatened) != 0 ? f.Name
         : w.FindBody(c.ToBodyId ?? -1) is Body t ? $"the run to {t.Name}" : "a cargo run";
 
@@ -450,6 +458,10 @@ public static class HelpCalls
         // A patrol between stops is still free; any other flight is an order being carried out.
         return f.Flight == null || f.Mission == Mission.Patrol;
     }
+
+    /// <summary>Out after unarmed troop ships only: it turns to an armed enemy as if it were free.</summary>
+    private static bool OnTroops(World w, Fleet f) =>
+        f.AnsweringCallId is int id && !f.Retreating && !f.Maneuvering && w.HelpCalls.Find(c => c.Id == id) is { Open: true, OnlyTroops: true };
 
     /// <summary>
     /// Why this fleet would not answer this call now (null: it would, as far as its own rules go). Odds are
@@ -468,7 +480,7 @@ public static class HelpCalls
         if (c.FleetId == f.Id) return "it is the fleet in trouble";
         var guarded = f.Role == FleetRole.ForwardGuard;
         if (guarded && (c.BodyId is not int called || !f.GuardBodyIds.Contains(called))) return "it guards other planets";
-        if (checkFree && !Free(w, f)) return "it is busy";
+        if (checkFree && !Free(w, f) && (c.OnlyTroops || !OnTroops(w, f))) return "it is busy";
         if (!Combat.Armed(w, f)) return "it has no working weapons";
         if (f.Stance is Stance.Avoid or Stance.ReturnHome) return "its contact order is to avoid fights";
         if (!guarded && Vec2.Distance(f.Position, c.Position) > RangeAu(f.RoleRules.Range) * Au) return "it is out of range";
@@ -485,7 +497,8 @@ public static class HelpCalls
         var going = Answering(w, c);
         var have = going.Sum(f => Stats.Power(w, f));
         var wanted = enemy * WantedRatio;
-        if (have >= wanted) return;
+        // Troop ships can't fight back: one fleet is enough.
+        if (have >= wanted && (going.Count > 0 || !c.OnlyTroops)) return;
 
         var picked = new List<Fleet>();
         var total = have;
@@ -507,10 +520,14 @@ public static class HelpCalls
     private static void Go(Simulation sim, Fleet f, HelpCall c, Sighting s)
     {
         var w = sim.World;
-        f.PostBodyId = f.Hold == HoldStyle.Orbit && f.OrbitBodyId != null ? f.OrbitBodyId : f.MissionBodyId;
-        f.PostMission = f.Mission;
-        f.PostMissionBodyId = f.MissionBodyId;
-        f.PostMissionLeg = f.MissionLeg;
+        if (f.AnsweringCallId == null) // else it turns from one call to another, and its post stays what it was
+        {
+            f.PostBodyId = f.Hold == HoldStyle.Orbit && f.OrbitBodyId != null ? f.OrbitBodyId : f.MissionBodyId ?? f.BackToBodyId ?? f.PlaceBodyId;
+            f.PostMission = f.Mission;
+            f.PostMissionBodyId = f.MissionBodyId;
+            f.PostMissionLeg = f.MissionLeg;
+        }
+        Posts.Forget(f);
         f.Mission = Mission.None;
         f.AnsweringCallId = c.Id;
         f.GuardPosting = false;
@@ -607,21 +624,34 @@ public static class HelpCalls
         if (f.Role == FleetRole.ForwardGuard) return; // GuardPosts takes it back to its post
         if (!f.RoleRules.ReturnAfter)
         {
+            // It stops where it is: the enemy it was after is no longer its business.
+            if (f.Chase != null || f.Flight != null) Do(sim, new StopFleetCommand(f.Id));
             Autonomy.Report(sim, f, $"{f.Name}: the call is over; it stays where it is.", NoteKind.StandingOrder);
             return;
         }
-        if (f.Mission == Mission.None && w.FindBody(f.PostBodyId ?? -1) is Body post)
+        var post = w.FindBody(f.PostBodyId ?? f.MissionBodyId ?? -1);
+        if (f.Mission == Mission.None)
         {
-            if (f.Chase != null) f.Chase = null;
-            Do(sim, new PlanFlightCommand(f.Id, new FlightRequest(post.Id, post.Position, 0.5, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick)));
+            f.Chase = null;
+            if (post?.Owner != f.Side) post = Posts.HomeOf(w, f);
+            if (post != null && Economy.InOrbitAt(f, post))
+            {
+                Autonomy.Report(sim, f, $"{f.Name}: the call is over; it stays at {post.Name}.", NoteKind.StandingOrder);
+                return;
+            }
+            if (!Posts.Send(w, f, post)) // no planet left to go to
+            {
+                Do(sim, new StopFleetCommand(f.Id));
+                return;
+            }
         }
-        else if (f.Mission != Mission.None)
+        else
         {
             f.Chase = null;
             if (f.Flight != null && !f.Flight.Started) f.Flight = null;
             Autonomy.Start(sim, f);
         }
-        Autonomy.Report(sim, f, $"{f.Name}: the call is over; it goes back to {(w.FindBody(f.PostBodyId ?? f.MissionBodyId ?? -1)?.Name ?? "its post")}.", NoteKind.StandingOrder);
+        Autonomy.Report(sim, f, $"{f.Name}: the call is over; it goes back to {post?.Name ?? "its post"}.", NoteKind.StandingOrder);
     }
 
     /// <summary>Put back the mission it had before it answered.</summary>
@@ -645,6 +675,7 @@ public static class HelpCalls
         f.WatchPoint = null;
         f.PostMission = Mission.None;
         f.PostMissionBodyId = null;
+        Posts.Forget(f);
     }
 
     private static void Do(Simulation sim, GameCommand command) => (command with { Source = "auto" }).Apply(sim.World, sim);
@@ -697,7 +728,9 @@ public static class HelpCalls
     {
         var at = s.Guess(w.Hour);
         var r = CallReason.None;
-        if (w.Bodies.Any(b => b.Owner == side && Vec2.Distance(at, b.Position) < NearAu * Au)) r |= CallReason.EnemyNear;
+        var troops = Lanes.TroopSighting(s);
+        if (w.Bodies.Any(b => b.Owner == side && Vec2.Distance(at, b.Position) < NearAu * Au)) r |= troops ? CallReason.Troops : CallReason.EnemyNear;
+        if (troops) return r;
         if (Lanes.RaidersNearRuns(w, side).Any(x => x.Enemy.FleetId == s.FleetId)
             || w.Fleets.Any(f => f.Side == side && Lanes.CargoOnly(w, f) && Vec2.Distance(f.Position, at) < GameData.Combat.ContactRangeMm * ThreatContactRanges))
             r |= CallReason.Raiding;

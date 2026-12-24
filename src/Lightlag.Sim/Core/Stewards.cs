@@ -675,6 +675,12 @@ public static class Stewards
                 if (near == null) continue;
                 // A role fleet already on it within its rules: still listed, but not urgent.
                 var on = HelpCalls.HandledBy(_w, _side, s.FleetId);
+                if (HelpCalls.SightingOf(_w, _side, s.FleetId) is Sighting seen && Lanes.TroopSighting(seen))
+                {
+                    Need(on != null ? NeedLevel.Info : NeedLevel.Soon, $"troops-near:{near.Id}",
+                        $"Troops near {near.Name}: {Wording.Count(s.Ships, "unarmed ship")}" + (on != null ? $", and {on.Name} is dealing with it" : ""), near.Id);
+                    continue;
+                }
                 Need(on != null ? NeedLevel.Info : NeedLevel.Urgent, $"enemy-near:{near.Id}",
                     $"Enemy fleet ({Wording.Count(s.Ships, "ship")}) near {near.Name}" + (on != null ? $": {on.Name} is dealing with it" : ""), near.Id);
             }
