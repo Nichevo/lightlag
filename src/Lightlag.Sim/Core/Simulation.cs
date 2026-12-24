@@ -229,6 +229,7 @@ public sealed class Simulation
         using (SectionTimer.Time("intel")) Intel.Update(this);
         using (SectionTimer.Time("intel")) Intentions.Update(this);
         using (SectionTimer.Time("prizes")) Prizes.Update(this);
+        using (SectionTimer.Time("decoys")) Decoys.Hourly(this);
         using (SectionTimer.Time("contact")) Contact.Update(this);
         using (SectionTimer.Time("weapons"))
         {

@@ -769,6 +769,7 @@ public static class Economy
         ship.BuiltAtBodyId = yard.Id;
         Crews.Man(w, ship, yard);
         Of(w, side).Totals.ShipsBuilt++;
+        if (Decoys.IsDecoy(ship)) Of(w, side).Totals.DecoysBuilt++;
         Choices.Note(w, side, "ship", classId, yard.Name, string.Join(" ", ship.Fit));
         // The crew comes from the shipyard planet's people.
         if (yard.PopK > 0 && Crews.Crewed(ship)) yard.PopK = Math.Max(1, yard.PopK - Crews.CrewPeopleK(w, side, classId));
@@ -779,7 +780,7 @@ public static class Economy
             ship.CargoTroops = troops;
             yard.PopK -= troops;
         }
-        var target = joinFleetId is int j && w.FindFleet(j) is Fleet t && t.Side == side ? t : null;
+        var target = joinFleetId is int j && w.FindFleet(j) is Fleet t && t.Side == side && !Decoys.IsDecoy(ship) ? t : null;
         // Built for a locked fleet: that order names it, so the new ship is one of its own.
         if (target is { Locked: true } && !target.Roster.Contains(ship.Id)) target.Roster.Add(ship.Id);
         Fleet? waiting;
@@ -794,8 +795,8 @@ public static class Economy
             // A new supply ship keeps out of it too, and starts on the Supply role by itself: in with new warships it did
             // nothing, while planets waited for goods and fleets for fuel.
             var pool = Mind.Of(w, side) == null;
-            waiting = order?.SettleBodyId != null || pool && Colonies.IsHauler(ship) ? null : w.Fleets.FirstOrDefault(f => f.Side == side && f.Flight == null && f.JoinFleetId == null && !f.Retreating
-                                                   && f.PeopleRun == null && InOrbitAt(f, yard) && w.ShipsOf(f).All(Planets.IsColonyShip) == colony
+            waiting = order?.SettleBodyId != null || pool && Colonies.IsHauler(ship) || Decoys.IsDecoy(ship) ? null : w.Fleets.FirstOrDefault(f => f.Side == side && f.Flight == null && f.JoinFleetId == null && !f.Retreating
+                                                   && f.PeopleRun == null && InOrbitAt(f, yard) && !Decoys.IsDecoyFleet(w, f) && w.ShipsOf(f).All(Planets.IsColonyShip) == colony
                                                    && (!pool || f.YardPoolBodyId == yard.Id && !f.Locked && f.Role == FleetRole.None));
         }
         if (waiting != null)
@@ -815,6 +816,7 @@ public static class Economy
             waiting.Position = yard.Position + new Vec2(DetMath.Cos(angle), DetMath.Sin(angle)) * waiting.OrbitRadius;
             // A new supply ship on its own starts on the Supply role, unless it is built to join a fleet.
             if (target == null && HelpCalls.SupplyOnly(w, waiting)) waiting.Role = FleetRole.Supply;
+            else if (Decoys.IsDecoy(ship)) (waiting.MimicClass, waiting.MimicShips) = Decoys.DefaultMimic(w, side);
             else if (target == null && order?.SettleBodyId == null && Mind.Of(w, side) == null) waiting.YardPoolBodyId = yard.Id;
             FleetNames.Refresh(w, waiting);
         }
@@ -891,7 +893,8 @@ public static class Economy
             // An empty world nobody holds is not claimed by holding orbit: it is owned only when settlers land
             // (a gas giant: when a skimmer is built over it).
             if (b.Shipyard || b.Owner != null && b.PopK > 0 || b.Owner == null && b.PopK <= 0) { b.ClaimSide = null; b.ClaimHours = 0; continue; }
-            var sides = w.Fleets.Where(f => Starbases.Besieging(f, b)).Select(f => f.Side).Distinct().ToList();
+            // Signature drones can't claim: they only look like a fleet.
+            var sides = w.Fleets.Where(f => Starbases.Besieging(f, b) && !Decoys.IsDecoyFleet(w, f)).Select(f => f.Side).Distinct().ToList();
             // A moon under an enemy planet's guns can't be held while the planet still shoots.
             if (sides.Count != 1 || b.Owner == sides[0] || Starbases.CoveredBy(w, b, sides[0]) != null)
             {
@@ -1122,6 +1125,7 @@ public static class Economy
             if (cls.Needs.Length > 0 && !Tech.Has(w, side, cls.Needs)) return $"Needs {GameData.Research(cls.Needs).Name}";
             if (ShipyardOf(w, side) == null) return "No shipyard";
             if (key != Planets.SettlerClass && Starbases.YardFor(w, side, key) == null) return Starbases.NeedsYard(cls);
+            if (key == Decoys.Class && Decoys.QueueProblem(w, side) is string decoys) return decoys;
             return null;
         }
         if (!GameData.ResearchById.TryGetValue(key, out var idea)) return $"Unknown research '{key}'";

@@ -35,6 +35,8 @@ public class ReviewFleetTests
         "AnsweringCallId", "PostBodyId", "PostMission", "PostMissionBodyId", "PostMissionLeg", "GuardPosting", "BackToBodyId", "BackSinceHour", "BackProblem",
         "Resupplying", "StrandedHour", "RefillHeldHour", "AutoRun", "SupplyRunFor", "SupplyRunByRole", "SupplyRunProblem", "SupplyRunLastCargo", "SupplyRunFuelSince", "SupplyMeetAt", "TenderOf",
         "Locked", "Roster", "Transfers", "TransferTo", "YardPoolBodyId", "PlaceBodyId", "Refused", "RefusedHour",
+        // A decoy's close looks and a feint in hand.
+        "DecoyLooks", "Feint", "FeintedHour",
     };
 
     [Fact]

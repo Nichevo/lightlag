@@ -76,6 +76,8 @@ public static class Transfers
         if (into.Locked && from.ShipIds.Any(id => !into.Roster.Contains(id))) return $"{into.Name} is locked";
         // A locked fleet's ships are not gathered into another fleet (its own ships going back to it are fine).
         if (from.Locked && from.ShipIds.Any(id => !into.Roster.Contains(id))) return $"{from.Name} is locked";
+        // Signature drones fly on their own: in with real ships they would only slow them down.
+        if (from.ShipIds.Count > 0 && into.ShipIds.Count > 0 && Decoys.IsDecoyFleet(w, from) != Decoys.IsDecoyFleet(w, into)) return "signature drones fly on their own";
         return null;
     }
 

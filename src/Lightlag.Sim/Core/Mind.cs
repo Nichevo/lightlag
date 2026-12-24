@@ -578,6 +578,7 @@ public static class Mind
             Routes();
             FoodRuns();
             Scouts();
+            Feints();
             Settle();
             Siege();
             Spend();
@@ -776,7 +777,7 @@ public static class Mind
 
         private double War(Side side) => _w.Ships.Where(s => s.Side == side).Sum(WarShip);
 
-        private double SightingPower(Sighting s) => (s.Ships - UnarmedSeen(s) * 0.8) * A.EnemyShipValue;
+        private double SightingPower(Sighting s) => Decoys.SeenThrough(s) ? 0 : (s.Ships - UnarmedSeen(s) * 0.8) * A.EnemyShipValue;
 
         /// <summary>Tankers and freighters identified in a sighting (they carry no guns).</summary>
         private static int UnarmedSeen(Sighting s) =>
@@ -795,7 +796,8 @@ public static class Mind
 
         /// <summary>A fleet of only tankers, freighters and colony ships: it runs supplies or people and is left out of the fighting.</summary>
         private bool SupplyOnly(Fleet f) => f.ShipIds.Count > 0 && (_w.ShipsOf(f).All(s => SupplyLines.IsSupplyShip(s) || SupplyLines.IsFreighter(s) || Planets.IsColonyShip(s))
-                                                                    || f.Role == FleetRole.Scout); // the scout works on its own (Scouting)
+                                                                    || f.Role == FleetRole.Scout // the scout works on its own (Scouting)
+                                                                    || Decoys.IsDecoyFleet(_w, f)); // so do signature drones (Feints)
 
         /// <summary>
         /// Freighters built into the home fleet split off at once, on their own, for Auto transport (food to the
@@ -870,6 +872,52 @@ public static class Mind
         }
 
         /// <summary>Its scouts work as the player's do on the Scout role: surveys first, then careful looks at the enemy.</summary>
+        /// <summary>A signature drone to order: it has the research, the war is on, and it is under the cap with none on order.</summary>
+        private bool WantDecoy(List<WorkOrder> orders) =>
+            !Easy && _w.Day >= _m.FirstProbeDay && War(_side) > 0 && !orders.Any(o => o.Kind == OrderKind.Ship && o.Key == Decoys.Class)
+            && Economy.CanQueue(_w, _side, OrderKind.Ship, Decoys.Class) == null;
+
+        /// <summary>
+        /// Signature drones (same rules as the player's): each idle drone at home with full tanks passes for the biggest
+        /// fleet it can, and feints at an enemy world well away from where its warships are going (its home when none
+        /// are out), to pull the enemy's guard the wrong way.
+        /// </summary>
+        /// <summary>Days a computer drone rests between feints, so the same trick isn't played every week.</summary>
+        private const double FeintRestDays = 15;
+
+        private void Feints()
+        {
+            if (Easy) return;
+            var drones = _w.Fleets.Where(f => f.Side == _side && Decoys.IsDecoyFleet(_w, f) && f.Feint == null && f.Flight == null && !Busy(f)
+                                              && f.Hold == HoldStyle.Orbit && (f.Refused == null || _w.Hour - f.RefusedHour > 48)
+                                              && Supplies(f) >= 0.95 && _w.Hour - f.FeintedHour >= FeintRestDays * 24).OrderBy(f => f.Id).ToList();
+            if (drones.Count == 0) return;
+            var aims = _m.Jobs.Where(j => j.Kind is JobKind.Strike or JobKind.Break or JobKind.Claim or JobKind.Strafe or JobKind.Probe or JobKind.Prize)
+                .Select(j => j.Point).ToList();
+            var worlds = _w.Bodies.Where(b => b.Owner == _enemy && b.PopK > 0).OrderBy(b => b.Id).ToList();
+            if (worlds.Count == 0) return;
+            drones = drones.Where(AtHome).ToList(); // out and back from its yard, not hopping between worlds
+            var (cls, n) = Decoys.MimicClasses(_w, _side).Select(c => (c, Decoys.MostOf(_w, _side, c))).Where(x => x.Item2 > 0 && GameData.ShipClass(x.c).Railguns + GameData.ShipClass(x.c).Missiles > 0)
+                .OrderByDescending(x => Decoys.SizeOf(x.c, x.Item2)).ThenBy(x => x.c, StringComparer.Ordinal).FirstOrDefault();
+            var used = _w.Fleets.Where(f => f.Side == _side && f.Feint != null).Select(f => f.Feint!.BodyId).ToHashSet();
+            foreach (var f in drones)
+            {
+                // Away from the real blows; with none out, at the enemy's home, where a threat keeps its fleet in.
+                var target = aims.Count == 0 ? Economy.HomeOf(_w, _enemy) is Body home && !used.Contains(home.Id) ? home : worlds.FirstOrDefault(b => !used.Contains(b.Id))
+                    : worlds.Where(b => !used.Contains(b.Id)).OrderByDescending(b => aims.Min(a => Vec2.Distance(a, b.Position))).ThenBy(b => b.Id).FirstOrDefault();
+                if (target == null) return;
+                if (Decoys.FeintProblem(_w, f, target.Id) != null)
+                {
+                    target = worlds.Where(b => !used.Contains(b.Id) && Decoys.FeintProblem(_w, f, b.Id) == null).OrderBy(b => b.Id).FirstOrDefault();
+                    if (target == null) continue;
+                }
+                if (cls != null && (f.MimicClass != cls || f.MimicShips != n)) Do(new SetMimicCommand(f.Id, cls, n));
+                if (!Do(new FeintCommand(f.Id, target.Id))) continue;
+                used.Add(target.Id);
+                Note($"{f.Name} (a signature drone passing for {Wording.Count(n, GameData.ShipClass(cls ?? "gun-frigate").Name.ToLowerInvariant())}) feints at {target.Name}");
+            }
+        }
+
         private void Scouts()
         {
             foreach (var f in _w.Fleets.Where(f => f.Side == _side && f.ShipIds.Count > 0 && f.Role == FleetRole.Scout).OrderBy(f => f.Id).ToList())
@@ -1893,6 +1941,12 @@ public static class Mind
             {
                 Do(new QueueOrderCommand(_side, OrderKind.Ship, hauler, Front: true));
                 Note($"Puts {Wording.A(GameData.ShipClass(hauler).Name.ToLowerInvariant())} first in the queue: its colonies need food shipped in");
+                orders = _w.Orders.Where(o => o.Side == _side).ToList();
+            }
+            if (orders.Count(o => o.Kind == OrderKind.Ship) < 2 && WantDecoy(orders))
+            {
+                Do(new QueueOrderCommand(_side, OrderKind.Ship, Decoys.Class));
+                Note("Orders a signature drone to fake a fleet");
                 orders = _w.Orders.Where(o => o.Side == _side).ToList();
             }
             if (orders.Count(o => o.Kind == OrderKind.Ship) < 2)

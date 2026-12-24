@@ -76,6 +76,10 @@ public sealed class RuleBook
         // Contested prizes: work never negative or past what the prize needs, nobody works on one that is over or not open,
         // and only a boarded derelict, a held relay or a mined comet has a holder.
         .Add("prizes-sane", PrizesSane)
+        // Fake fleets: no side has more signature drones than its cap, and no fleet mixes drones with real ships.
+        .Add("decoys-sane", w => Sides.InPlay(w).Where(s => w.Ships.Count(x => x.Side == s && Decoys.IsDecoy(x)) > Decoys.Cap(w, s))
+                .Select(s => $"{s} has {w.Ships.Count(x => x.Side == s && Decoys.IsDecoy(x))} signature drones, over its cap of {Decoys.Cap(w, s)}")
+            .Concat(w.Fleets.Where(f => w.ShipsOf(f).Any(Decoys.IsDecoy) && !Decoys.IsDecoyFleet(w, f)).Select(f => $"fleet {f.Id} mixes signature drones with real ships")).ToArray())
         // Overheard plans (Intentions): news is never heard before it was sent, timings run forwards, and a planted plan is aimed at the listener.
         .Add("heard-plans-sane", w => Sides.InPlay(w).SelectMany(s => Intel.Files(w, s).SelectMany(f => f.Intercepts.Where(i =>
                 i.HeardHour < i.SentHour || i.EtaLow > i.EtaHigh || i.Sure is < 0 or > 1 || i.Times < 1

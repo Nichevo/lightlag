@@ -924,6 +924,36 @@ def s_stealth_drones(c):
         c.add(col("#6a9ad8"), np.clip(c.mask(lambda d, s, x=x, y=y: d.line([x * s, y * s, (x + 50) * s, (y + 8) * s], fill=255, width=s)), 0, 1) * .5)
 
 
+def ghost(c, kind, x, y, scale, tint="#7cc4ff", alpha=.35, seed=0):
+    """A ship as a sensor sees a fake one: a faint tinted outline with no lights or plume."""
+    t = Canvas(c.seed + 700 + seed)
+    t.img[:] = 0
+    ship(t, kind, x, y, scale, plume=None, lights=False, base="#c8d4e4", seed=seed)
+    lum = np.clip(t.img.max(-1) * 3, 0, 1)
+    edge = np.clip(np.abs(lum - t.blur(lum, 3)) * 6, 0, 1)
+    c.add(col(tint), np.clip(lum * alpha * .45 + edge * alpha, 0, 1))
+
+
+def s_signature_drones(c):
+    space(c, ("#1a2a4a", "#2a1a3a"), .5)
+    c.planet(1010, 330, 120, "rust", light=(-.6, -.6, .5), atmo="#ffb08a", atmo_w=.02)
+    ship(c, "escort", 170, 210, .32, plume="#9fd8ff", plume_len=1.0, heat=.4)
+    c.glow_dot(250, 210, 6, "#bfeaff", .9)
+    waves(c, 250, 210, 30, 5, 34, "#7cc4ff", 0.0, .55, .35)
+    for k, (x, y) in enumerate(((430, 120), (560, 230), (420, 320))):
+        ghost(c, "frigate", x, y, .7, seed=k)
+
+
+def s_better_mimicry(c):
+    space(c, ("#2a1a4a", "#1a2a4a"), .55)
+    ship(c, "escort", 120, 200, .3, plume="#c8a8ff", plume_len=1.0, heat=.4)
+    c.glow_dot(196, 200, 6, "#e0c8ff", .9)
+    waves(c, 196, 200, 30, 6, 36, "#c08aff", 0.0, .6, .35)
+    ghost(c, "cruiser", 420, 200, 1.0, tint="#c08aff", alpha=.4, seed=1)
+    ghost(c, "frigate", 520, 80, .6, tint="#c08aff", seed=2)
+    ghost(c, "frigate", 520, 320, .6, tint="#c08aff", seed=3)
+
+
 def s_decode_signals(c):
     space(c, ("#3a1a5a", "#1a3a5a"), .55)
     X, Y = c.x, c.y
