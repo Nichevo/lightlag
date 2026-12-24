@@ -131,6 +131,8 @@ public partial class GameScreen : Node2D
     private void Alert(PauseEvent e, string text, Action? onClick = null, bool inNews = false, PauseResponse? atMost = null)
     {
         var response = PauseSettings.Rules[e];
+        // Watching the computers play: nothing stops or slows the game, it only pops up.
+        if (Watching && response < PauseResponse.Notice) response = PauseResponse.Notice;
         if (atMost is PauseResponse cap && response < cap) response = cap; // the enum runs from Pause (most) to Ignore (least)
         switch (response)
         {
@@ -163,6 +165,18 @@ public partial class GameScreen : Node2D
     public MapView.SightView Sight { get => _map.Sight; set => _map.Sight = value; }
 
     public void ToggleRevealAll() { RevealAll = !RevealAll; _map.RevealAll = RevealAll; }
+
+    /// <summary>Watching the computers play (spectator mode): your side is run by the computer too, until you take over.</summary>
+    public bool Watching => Spectate.Watching(Sim.World);
+
+    /// <summary>Take your side back from the computer: from now on it is your game, with your automation running it as set.</summary>
+    public void TakeOver()
+    {
+        if (!Watching) return;
+        IssueNow(new TakeOverCommand(Side.Player), "taking over");
+        if (RevealAll) ToggleRevealAll();
+        _main.Toast("Your side is yours now: orders are open, and the fog is back (F7 still shows everything)");
+    }
 
     /// <summary>Map panning with the keyboard, in screen pixels per real second (Shift for faster).</summary>
     private const float KeyPanSpeed = 900;
@@ -549,6 +563,9 @@ public partial class GameScreen : Node2D
         // Start on the home planet's neighbourhood: the inner system.
         _camera.Center = Vec2.Zero;
         _camera.FitRadius(1.8 * Physics.MmPerAu, instant: true);
+
+        // Watching the computers play: show everything from the start.
+        if (Watching) ToggleRevealAll();
 
         _hud = new Hud(this);
         AddChild(_hud);
@@ -1782,6 +1799,11 @@ public partial class GameScreen : Node2D
     /// </summary>
     public void IssueNow(GameCommand command, string what)
     {
+        if (Watching && command is not (SetEarlyEndingsCommand or TakeOverCommand))
+        {
+            _main.Toast("You are watching: the computer plays your side. Take over (top of the screen) to give orders");
+            return;
+        }
         Sim.Issue(command);
         _main.RunGuarded(what, Sim.ApplyPending);
     }
