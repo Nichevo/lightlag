@@ -826,9 +826,11 @@ public static class Planets
             var aboard = PeopleAboard(w, f);
             if (f.PeopleRun!.EscortFleetId is int e && w.FindFleet(e) is Fleet escort)
                 return $"{f.Name} ({aboard:0.#}k people) waits for {escort.Name} to escort it";
-            if (f.Flight is { } fl)
+            if (f.Flight is { } fl && fl.TargetBodyId == bodyId)
                 return $"{f.Name} ({aboard:0.#}k people) lands in {SpanText(Math.Max(0, fl.ArriveHour - w.Hour))}";
-            return Economy.InOrbitAt(f, w.FindBody(bodyId)!) ? $"{f.Name} ({aboard:0.#}k people) is landing" : $"{f.Name} ({aboard:0.#}k people) is on its way";
+            if (Economy.InOrbitAt(f, w.FindBody(bodyId)!)) return $"{f.Name} ({aboard:0.#}k people) is landing";
+            return $"{f.Name} ({aboard:0.#}k people) " + (Supply.Status(w, f) is string refill ? $"has to refuel first: {refill}"
+                : Supply.Filling(w, f) ? "sets out once its tanks are full" : "is on its way");
         }
         var orders = w.Orders.Where(o => o.Side == side && o.Kind == OrderKind.Ship).ToList();
         var order = orders.Find(o => o.SettleBodyId == bodyId);
@@ -840,7 +842,7 @@ public static class Planets
         return order.Waiting != null ? $"Settler ship waiting to start: {order.Waiting}" : "Settler ship starts next hour";
     }
 
-    public static string SpanText(double hours) => hours < 48
+    public static string SpanText(double hours) => hours is > 0 and <= 1 ? "1 hour" : hours < 48
         ? FormattableString.Invariant($"{Math.Ceiling(hours):0} hours")
         : FormattableString.Invariant($"{hours / 24:0.#} days");
 
@@ -1013,7 +1015,7 @@ public static class Planets
             if (run.Back)
             {
                 if (Economy.InOrbitAt(f, to)) LandBack(sim, f, to, ships, run.OneTrip);
-                else if (f.Flight == null) FlyBack(sim, f, to);
+                else Supply.SetOut(sim, f, to);
                 continue;
             }
             if (Economy.InOrbitAt(f, to) && aboard > 1e-6)
@@ -1041,7 +1043,7 @@ public static class Planets
                     Autonomy.Report(sim, f, $"Settlers land on {to.Name}: the settler ship is taken apart for the colony", NoteKind.Supply);
                     continue;
                 }
-                if (run.Repeat && from.Owner == f.Side) { Fly(sim, f, from); continue; }
+                if (run.Repeat && from.Owner == f.Side) { Supply.SetOut(sim, f, from); continue; }
                 f.PeopleRun = null;
                 Autonomy.Report(sim, f, $"{f.Name} has landed its settlers on {to.Name}", NoteKind.Supply);
                 continue;
@@ -1063,8 +1065,7 @@ public static class Planets
                 }
                 if (aboard <= 1e-6) continue; // waiting for people to spare
             }
-            if (f.Flight != null) continue;
-            Fly(sim, f, ships.Sum(s => s.CargoPeople) > 1e-6 ? to : from);
+            Supply.SetOut(sim, f, ships.Sum(s => s.CargoPeople) > 1e-6 ? to : from);
         }
     }
 

@@ -69,6 +69,7 @@ public static class Autonomy
         if (command is not IFleetCommand fc || command.Source.StartsWith("ai:", StringComparison.Ordinal) || command.Source == "auto") return;
         if (sim.World.FindFleet(fc.FleetId) is not Fleet f) return;
         f.LastOrderHour = sim.World.Hour;
+        if (f.Resupplying && command is PlanFlightCommand or StopFleetCommand or SetHoldCommand or GatherFleetsCommand or SendAheadCommand) f.RefillHeldHour = sim.World.Hour;
         if (f.AnsweringCallId != null && command is PlanFlightCommand or StopFleetCommand or SetHoldCommand or GatherFleetsCommand or SendAheadCommand or SetMissionCommand or SetZoneFleetCommand or HuntCommand)
         {
             sim.Log.Info("fleet", "Off its call for help: new orders", new { fleetId = f.Id, callId = f.AnsweringCallId });

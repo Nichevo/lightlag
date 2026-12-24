@@ -1217,7 +1217,9 @@ public static class Colonies
             : s.Loaded ? $"Carrying {load} from {Named(s.FromBodyId)} to {Named(s.ToBodyId)}"
             : $"Fetching {load} at {Named(s.FromBodyId)} for {Named(s.ToBodyId)}";
         if (f.Flight != null || w.FindBody(next) is Body b && Economy.InOrbitAt(f, b)) return text;
-        return AtRepairs(f) ? $"{text}, once it is fit to fly" : $"{text}. It can't get to {Named(next)} on the fuel it has: send a supply ship";
+        return AtRepairs(f) ? $"{text}, once it is fit to fly"
+            : Supply.Filling(w, f) ? $"{text}, once its tanks are full"
+            : $"{text}. It can't get to {Named(next)} on the fuel it has: send a supply ship";
     }
 
     public static string? ShipmentTo(World w, Side side, int bodyId, string good) =>
@@ -1543,7 +1545,10 @@ public static class Colonies
                 else if (ViaCut(w, s, fleet, by) is string cut)
                 {
                     // No use going by there any more: straight on instead.
-                    if (AtRepairs(fleet) || !Fleets.FlyTo(w, fleet, to)) continue;
+                    if (AtRepairs(fleet)) continue;
+                    if (fleet.Flight == null) Supply.SetOut(sim, fleet, to);
+                    else Fleets.FlyTo(w, fleet, to);
+                    if (fleet.Flight?.TargetBodyId != to.Id) continue;
                     s.ViaDone = true;
                     Autonomy.Report(sim, fleet, $"{fleet.Name} goes straight to {to.Name}: {cut}", NoteKind.Supply);
                 }
@@ -1565,7 +1570,7 @@ public static class Colonies
 
     private static void Fly(Simulation sim, Fleet f, Body body)
     {
-        if (f.Flight == null && !AtRepairs(f)) Fleets.FlyTo(sim.World, f, body);
+        if (!AtRepairs(f)) Supply.SetOut(sim, f, body);
     }
 
     /// <summary>Pulling back, being mended after it, or in for a refit: a load waits until that is done.</summary>

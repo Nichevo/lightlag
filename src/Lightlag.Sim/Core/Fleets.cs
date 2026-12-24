@@ -309,6 +309,12 @@ public sealed class Fleet
     /// <summary>Out of fuel since this hour: it can't even coast to a planet its side holds (null: it can). See Supply.Stranded.</summary>
     public double? StrandedHour { get; set; }
 
+    /// <summary>
+    /// Its player stopped it, or sent it elsewhere, while it was on its way to refill: since when it has lain where that
+    /// order left it (null: no such order). See Supply.HeldFor.
+    /// </summary>
+    public double? RefillHeldHour { get; set; }
+
     /// <summary>Supply fleets on an Auto supply run: the fleet they keep topped up (see SupplyLines).</summary>
     /// <summary>The supply run was given by automation (so automation may change it; a hand-given one is left alone).</summary>
     public bool AutoRun { get; set; }
@@ -327,7 +333,7 @@ public sealed class Fleet
     /// <summary>A supply run's cargo share an hour ago, to tell a hold still filling from one the planet can't fill further.</summary>
     public double SupplyRunLastCargo { get; set; }
 
-    /// <summary>Since when a loaded supply run has waited at a planet only for its own tanks to fill (null: it isn't).</summary>
+    /// <summary>Since when a loaded supply run, freighter or settler ship has waited at a planet only for its own tanks to fill (null: it isn't).</summary>
     public double? SupplyRunFuelSince { get; set; }
 
     /// <summary>Fired on by an enemy it had not seen: caught unawares until this hour (Combat.SurpriseHours).</summary>
@@ -1103,10 +1109,13 @@ public static class Fleets
     /// <summary>Speeds tried for a trip a ship makes on its own (a load, settlers going back): the usual one first, then what its fuel still pays for.</summary>
     private static readonly double[] TripSpeeds = { Economy.ReinforceSpeed, 0.5, 0.3, FlightPlanner.MinSpeedFraction };
 
-    /// <summary>Sets a fleet flying to hold orbit at a body, as fast as its fuel allows. False: it can't get there now, and its course stays as it was.</summary>
-    public static bool FlyTo(World w, Fleet f, Body goal)
+    /// <summary>
+    /// Sets a fleet flying to hold orbit at a body, as fast as its fuel allows (or at the usual pace or not at all).
+    /// False: it can't get there now, and its course stays as it was.
+    /// </summary>
+    public static bool FlyTo(World w, Fleet f, Body goal, bool usualPace = false)
     {
-        foreach (var speed in TripSpeeds)
+        foreach (var speed in usualPace ? TripSpeeds.Take(1) : TripSpeeds)
             if (FlightPlanner.Plan(w, f, new FlightRequest(goal.Id, goal.Position, speed, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick)) is { Ok: true, Flight: Flight flight })
             {
                 f.Flight = flight;

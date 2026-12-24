@@ -932,7 +932,8 @@ public partial class FleetPanel : PanelContainer
                               : pr.Back ? $" · going back to {pt.Name}: the planet they were bound for was lost or full"
                                 + (f.Flight is { } bf ? $", there in {Format.Hours(Math.Max(0, bf.ArriveHour - w.Hour))}" : f.Hold == HoldStyle.Orbit ? "" : ", waiting for fuel")
                               : $" · bound for {pt.Name}, where the ship lands for good{(pr.Auto ? " (Auto top-up)" : "")}"
-                                + (f.Flight is { } sf ? $", landing in {Format.Hours(Math.Max(0, sf.ArriveHour - w.Hour))}" : "") : ""));
+                                + (f.Flight is { } sf && sf.TargetBodyId == pt.Id ? $", landing in {Format.Hours(Math.Max(0, sf.ArriveHour - w.Hour))}"
+                                    : f.Flight == null && Supply.Filling(w, f) ? ", once its tanks are full" : "") : ""));
             if (ships.Any(Planets.IsTroopShip))
                 lines.Add($"Troops aboard: {Planets.TroopsAboard(w, f):0.##}k (they load at your planets with people to spare)");
             if (Planets.BombStatus(w, f) is string bombing) lines.Add(bombing);

@@ -237,6 +237,10 @@ public sealed class RuleBook
         // no fleet anywhere was refuelled or mended while it lasted.
         .Add("battle-has-weapons", w => w.ActiveBattle is { } b && w.Missiles.Count == 0 && w.Hour - Math.Max(b.LastArmedHour, b.LastActionHour) > 1
             ? new[] { $"battle {b.Id} is open since {GameTime.Format(b.StartHour)} though no fleet in contact in it has had a weapon for an hour" } : Array.Empty<string>())
+        // A freighter stopped on its way to refuel once lay in space for 300 days: no fuel, no tanker, and nothing in Needs you.
+        .Add("refilling-fleet-not-forgotten", w => !w.Loop ? Array.Empty<string>() : w.Fleets
+            .Where(f => f.SupplyRunFor == null && !f.Maneuvering && Supply.Forgotten(w, f))
+            .Select(f => $"{f.Name} ({f.Id}) broke off to refill and lies still: not going home, not stranded, nobody coming"))
         // Ships that split off for a while (repairs, a tender restocking) used to lose their way when their fleet joined another.
         .Add("no-link-to-a-merged-fleet", Fleets.StillNamed)
         .Add("ship-speed-sane", w => w.Ships.Where(s => !(s.MaxSpeed > 0 && double.IsFinite(s.MaxSpeed)))

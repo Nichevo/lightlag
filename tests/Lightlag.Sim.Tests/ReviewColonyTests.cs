@@ -560,6 +560,172 @@ public class ReviewColonyTests
         Assert.Null(Supply.Status(w, fleet));
     }
 
+    [Theory]
+    [InlineData(0.3)] // enough to get home
+    [InlineData(0.0)] // not a drop left
+    public void A_fleet_stopped_on_its_way_to_refuel_waits_a_day_and_goes_on_home_or_is_listed_as_stranded(double left)
+    {
+        var sim = Game();
+        var w = sim.World;
+        foreach (var f in w.Fleets.Where(f => HelpCalls.SupplyOnly(w, f))) f.Role = FleetRole.None;
+        foreach (var area in Enum.GetValues<AutoArea>()) new SetAutoLevelCommand(Side.Player, area, AutoLevel.Advise).Apply(w, sim);
+        var fleet = NewFleet(sim, Side.Player, Home(sim).Position + Au(0.4), "gun-frigate");
+        foreach (var s in w.ShipsOf(fleet)) s.Supplies = Fitting.MaxSupplies(w, s) * 0.4;
+        Supply.GoRefill(sim, fleet);
+        Assert.True(Combat.CoastingToRefill(fleet));
+        Run(sim, 5);
+        // Stopped by hand, it used to lie there "waiting to refill" for the rest of the game, and nothing said so.
+        Order(sim, new StopFleetCommand(fleet.Id));
+        foreach (var s in w.ShipsOf(fleet)) s.Supplies = Fitting.MaxSupplies(w, s) * left;
+        if (left <= 0) fleet.Flight = null;
+        Run(sim, 12);
+        Assert.Null(fleet.Flight);
+        Assert.Equal(left <= 0, Supply.Stranded(fleet));
+        if (left <= 0)
+        {
+            Assert.True(Told(sim, $"{fleet.Name} is out of supplies and drifting"));
+            Assert.Contains(Economy.Of(w, Side.Player).Needs, n => n.FleetId == fleet.Id && n.Text.Contains("out of fuel and drifts"));
+            return;
+        }
+        // The order holds for a day, and its panel says so.
+        Assert.StartsWith("waiting for your orders, goes on to refill in ", Supply.Status(w, fleet));
+        Assert.False(Supply.Forgotten(w, fleet));
+        Run(sim, Supply.HeldHours);
+        Assert.Equal(Side.Player, w.FindBody(fleet.Flight?.TargetBodyId ?? -1)?.Owner);
+        Assert.StartsWith("coasting to ", Supply.Status(w, fleet));
+    }
+
+    [Fact]
+    public void A_low_fuel_fleet_sent_elsewhere_stays_there_for_a_day_and_one_without_such_an_order_goes_on_at_once()
+    {
+        var sim = Game();
+        var w = sim.World;
+        foreach (var f in w.Fleets.Where(f => HelpCalls.SupplyOnly(w, f))) f.Role = FleetRole.None;
+        foreach (var area in Enum.GetValues<AutoArea>()) new SetAutoLevelCommand(Side.Player, area, AutoLevel.Manual).Apply(w, sim);
+        var fleet = NewFleet(sim, Side.Player, Home(sim).Position + Au(0.4), "gun-frigate");
+        foreach (var s in w.ShipsOf(fleet)) s.Supplies = Fitting.MaxSupplies(w, s) * 0.5;
+        Supply.GoRefill(sim, fleet);
+        Order(sim, new PlanFlightCommand(fleet.Id, new FlightRequest(null, fleet.Position + Au(0.05), 0.2, ArrivalStyle.Brake, HoldStyle.Drift, w.Tick)));
+        var arrive = fleet.Flight!.ArriveHour;
+        Assert.True(arrive - w.Hour > Supply.HeldHours, "the trip takes longer than the wait, so the wait has to start where it ends");
+        Run(sim, (int)Math.Ceiling(arrive - w.Hour) + 2);
+        Assert.Null(fleet.Flight);
+        Assert.InRange(Supply.HeldFor(w, fleet), Supply.HeldHours - 4, Supply.HeldHours);
+        Run(sim, Supply.HeldHours);
+        Assert.Equal(Side.Player, w.FindBody(fleet.Flight?.TargetBodyId ?? -1)?.Owner);
+
+        fleet.Flight = null; // the planet it was bound for is lost
+        fleet.Velocity = Vec2.Zero;
+        Run(sim, 1);
+        Assert.Equal(Side.Player, w.FindBody(fleet.Flight?.TargetBodyId ?? -1)?.Owner);
+    }
+
+    [Fact]
+    public void A_fleet_that_waits_for_a_tanker_or_for_company_stays_where_they_will_look_for_it()
+    {
+        var sim = Game();
+        var w = sim.World;
+        foreach (var f in w.Fleets.Where(f => HelpCalls.SupplyOnly(w, f))) f.Role = FleetRole.None;
+        foreach (var area in Enum.GetValues<AutoArea>()) new SetAutoLevelCommand(Side.Player, area, AutoLevel.Manual).Apply(w, sim);
+        var fleet = NewFleet(sim, Side.Player, Home(sim).Position + Au(0.4), "gun-frigate");
+        foreach (var s in w.ShipsOf(fleet)) s.Supplies = Fitting.MaxSupplies(w, s) * 0.3;
+        fleet.Resupplying = true;
+        var friend = NewFleet(sim, Side.Player, Home(sim).Position + Au(0.5), "gun-frigate");
+        friend.JoinFleetId = fleet.Id;
+        Run(sim, 6);
+        Assert.Null(fleet.Flight);
+
+        friend.JoinFleetId = null;
+        var tanker = NewFleet(sim, Side.Player, Home(sim).Position, "tanker");
+        Orbit(sim, tanker, Home(sim));
+        tanker.SupplyRunFor = fleet.Id;
+        Run(sim, 6);
+        Assert.Null(fleet.Flight);
+        Assert.False(Supply.Stranded(fleet));
+
+        // Nobody comes any more: it goes home on what it has.
+        tanker.SupplyRunFor = null;
+        Run(sim, 2);
+        Assert.Equal(Side.Player, w.FindBody(fleet.Flight?.TargetBodyId ?? -1)?.Owner);
+    }
+
+    [Fact]
+    public void A_freighter_out_in_space_without_the_fuel_for_its_load_refuels_first_or_waits_for_a_tanker()
+    {
+        var sim = Game();
+        var w = sim.World;
+        var home = Home(sim);
+        var far = Named(sim, "tamber");
+        Take(far, Side.Player, 2);
+        var (fleet, load) = Freighter(sim, home, far, loaded: true);
+        Put(sim, fleet, home.Position + Au(0.05));
+        fleet.Velocity = Combat.BodyVelocity(w, home);
+        var ship = w.ShipsOf(fleet).Single();
+        // Enough to get back home, not to brake at a world half a system away.
+        while (Fleets.FlyTo(w, fleet, far)) { fleet.Flight = null; ship.Supplies *= 0.95; }
+        Assert.True(Supply.Nearest(w, fleet) is (Body near, _) && near.Id != far.Id);
+        Run(sim, 2);
+        var stop = w.FindBody(fleet.Flight!.TargetBodyId!.Value)!;
+        Assert.NotEqual(far.Id, stop.Id);
+        Assert.Equal(Side.Player, stop.Owner);
+        Assert.Equal($"coasting to {stop.Name} to refill", Supply.Status(w, fleet));
+        // Refilled, it goes on with its load.
+        Orbit(sim, fleet, stop);
+        ship.Supplies = Fitting.MaxSupplies(w, ship);
+        Run(sim, 2);
+        Assert.Equal(far.Id, fleet.Flight?.TargetBodyId);
+        Assert.Contains(load, w.Shipments);
+
+        // Adrift with nothing left it doesn't work out the same trip again hour after hour (it slowed long games down).
+        Put(sim, fleet, home.Position + Au(0.3));
+        fleet.Velocity = new Vec2(300, 0);
+        ship.Supplies = 0;
+        Run(sim, 2);
+        Assert.True(Supply.Stranded(fleet));
+        Assert.Contains("send a supply ship", Colonies.LoadStatus(w, fleet));
+        foreach (var o in w.Fleets.Where(o => o.Id != fleet.Id).ToList()) { o.Role = FleetRole.None; o.Autonomy = AutonomyLevel.Strict; }
+        var timer = new SectionTimer(System.Diagnostics.Stopwatch.GetTimestamp, System.Diagnostics.Stopwatch.Frequency);
+        SectionTimer.Active = timer;
+        try { Run(sim, 20); }
+        finally { SectionTimer.Active = null; }
+        Assert.InRange(timer.Rows.TryGetValue("route-planner", out var plans) ? plans.Calls : 0, 0, 20);
+    }
+
+    [Fact]
+    public void A_freighter_at_home_fills_its_tanks_rather_than_crawl_and_goes_slowly_only_when_they_do_not_fill()
+    {
+        var sim = Game();
+        var w = sim.World;
+        var home = Home(sim);
+        var far = Named(sim, "tamber");
+        Take(far, Side.Player, 2);
+        var (fleet, _) = Freighter(sim, home, far, loaded: true);
+        Orbit(sim, fleet, home);
+        var ship = w.ShipsOf(fleet).Single();
+        double Usual() => FlightPlanner.Plan(w, fleet, new FlightRequest(far.Id, far.Position, Economy.ReinforceSpeed, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick)) is { Ok: true, Flight: Flight f } ? f.ArriveHour - w.Hour : double.NaN;
+        ship.Supplies = Fitting.MaxSupplies(w, ship);
+        var days = Usual() / 24;
+        while (!double.IsNaN(Usual())) ship.Supplies *= 0.95;
+        var held = ship.Supplies *= 0.9;
+        Assert.True(Supply.Filling(w, fleet) && Fleets.FlyTo(w, fleet, far));
+        fleet.Flight = null;
+
+        // Something keeps the tanks from filling: it goes at the pace it can pay for after two days.
+        Run(sim, SupplyLines.FuelWaitHours - 2, () => ship.Supplies = held);
+        Assert.Null(fleet.Flight);
+        Assert.Contains("once its tanks are full", Colonies.LoadStatus(w, fleet));
+        Run(sim, 4, () => ship.Supplies = held);
+        Assert.Equal(far.Id, fleet.Flight?.TargetBodyId);
+        Assert.True(fleet.Flight!.ArriveHour - w.Hour > days * 24 * 1.2);
+
+        // With the tanks filling it leaves sooner, and at the usual pace.
+        Orbit(sim, fleet, home);
+        ship.Supplies = held;
+        for (var h = 0; h < 40 && fleet.Flight == null; h++) Run(sim, 1);
+        Assert.InRange((fleet.Flight!.ArriveHour - w.Hour) / 24, days * 0.8, days * 1.2);
+        Assert.Null(fleet.SupplyRunFuelSince);
+    }
+
     [Fact]
     public void Food_running_out_is_listed_well_ahead_with_the_true_reason()
     {
