@@ -432,7 +432,7 @@ public static class SupplyChain
                 var waiting = held < Colonies.Want(to, good) - 1e-6;
                 var hungryWorld = good == Colonies.Food && Colonies.UsePerDay(to, good) > Colonies.MadePerDay(to, good) + 1e-9;
                 var under = held < line - 1e-6 && (Colonies.Target(to, good) > 0.5 || hungryWorld || Rule(to, good)?.ImportBelow != null);
-                var early = hungryWorld && !(free && state.AutoTransport) && FoodLeftDays(to) is double left && left < FoodWarnDays;
+                var early = hungryWorld && !(free && state.AutoTransport) && FoodLeftDays(to) is double left && left < Math.Max(FoodWarnDays, Feeding.LeadDays(w, side, to));
                 if (!under && !waiting && !early) continue;
                 if (w.Shipments.Any(s => s.Side == side && s.ToBodyId == to.Id && s.Cargo.ContainsKey(good))) continue; // on its way
                 var name = Colonies.GoodName(good).ToLowerInvariant();

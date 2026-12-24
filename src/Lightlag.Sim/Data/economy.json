@@ -321,6 +321,6 @@
                 "militiaPerHousingK": 0.02, "landingLossPerGun": 0.02, "gunLossPerDay": 0.01, "bunkerHold": 3, "hungryPerDay": 0.08,
                 "weekWeakens": 0.08, "weakestShare": 0.4, "partisanDays": 20, "sabotageEveryDays": 5, "garrisonStaysK": 0.3, "strikeMissiles": 6, "strikeHappiness": -3,
                 "helpComingDays": 60, "helpComingLoss": 0.4, "moraleLoss": 0.4 },
-    "after": { "reachMm": 150, "rescueHoursPerWreck": 2, "salvageHoursPerWreck": 4, "podShare": 0.5, "podDays": 6, "boatShare": 0.8, "boatDays": 20, "boatSpeedMmPerHour": 6, "podScatterMmPerHour": 1.5, "orbitDrift": 0.2, "pickupMm": 3, "homeMm": 2, "sendEveryTicks": 6, "rescueSpeed": 0.7, "towSpeed": 0.3, "prisonersPerScrapK": 0.05 }
+    "after": { "reachMm": 150, "rescueHoursPerWreck": 2, "salvageHoursPerWreck": 4, "podShare": 0.5, "podDays": 6, "boatShare": 0.8, "boatDays": 20, "boatSpeedMmPerHour": 6, "podScatterMmPerHour": 1.5, "orbitDrift": 0.2, "pickupMm": 3, "homeMm": 2, "sendEveryTicks": 6, "rescueSpeed": 0.7, "towSpeed": 0.6, "prisonersPerScrapK": 0.05 }
   }
 }

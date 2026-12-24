@@ -12,9 +12,9 @@ public partial class RepairRow : VBoxContainer
 {
     private const float Width = 330;
     private readonly GameScreen _screen;
-    private readonly Label _line, _away;
+    private readonly Label _line, _tow, _away;
     private readonly HBoxContainer _buttons;
-    private readonly Button _damaged, _whole;
+    private readonly Button _damaged, _whole, _sendTow;
 
     public RepairRow() : this(null!) { }
 
@@ -34,6 +34,12 @@ public partial class RepairRow : VBoxContainer
             _buttons.AddChild(b);
         }
         AddChild(_buttons);
+        _tow = Wrapped(Ui.Warn);
+        AddChild(_tow);
+        _sendTow = Ui.SmallButton("Send a tow", SendTow, "");
+        _sendTow.AddThemeFontSizeOverride("font_size", 13);
+        _sendTow.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        AddChild(_sendTow);
         _away = Wrapped(Ui.Dim);
         AddChild(_away);
     }
@@ -52,6 +58,25 @@ public partial class RepairRow : VBoxContainer
             _screen.IssueNow(new SendForRepairCommand(f.Id, null, HurtOnly: hurtOnly), hurtOnly ? "sending damaged ships for repair" : "sending the fleet for repair");
     }
 
+    private void SendTow()
+    {
+        if (_screen.SelectedFleet is Fleet f) _screen.IssueNow(new SendHelpCommand(f.Id), "sending a tow");
+    }
+
+    /// <summary>The offer of a tow when the trip home is very long, or the tow that is on its way. True if either shows.</summary>
+    private bool RefreshTow(World w, Fleet f, bool shown)
+    {
+        var offer = shown ? Tows.For(w, f) : null;
+        var coming = shown && w.Loop ? Tows.Status(w, f) : null;
+        _tow.Visible = offer != null || coming != null;
+        _sendTow.Visible = offer != null;
+        _tow.Text = offer != null ? Tows.Text(w, f, offer) : coming ?? "";
+        _tow.AddThemeColorOverride("font_color", offer != null ? Ui.Warn : Ui.Dim);
+        if (offer != null)
+            _sendTow.TooltipText = $"{offer.Helper.Name} leaves {offer.From.Name}, flies out, takes the crippled ship on the line and brings it to {offer.Yard.Name}";
+        return _tow.Visible;
+    }
+
     /// <summary>"Repair at Weald: 3 d there, mended about Day 72", for these ships of the fleet.</summary>
     public static string Offer(World w, Fleet f, IReadOnlyCollection<Ship> ships, Body yard)
     {
@@ -64,11 +89,12 @@ public partial class RepairRow : VBoxContainer
         var away = shown && w.Loop ? Repairs.Away(w, f) : new();
         _away.Text = away.Count == 0 ? "" : "Away for repairs: " + string.Join("; ", away.Select(a => a.Text));
         _away.Visible = away.Count > 0;
+        var tow = RefreshTow(w, f, shown);
         var ships = w.ShipsOf(f).ToList();
         var hurt = BattleRules.ForRepair(w, f);
         var offer = shown && w.Loop && hurt.Count > 0 && !f.Retreating && Repairs.Status(w, f) == null;
         _line.Visible = _buttons.Visible = offer;
-        Visible = offer || away.Count > 0;
+        Visible = offer || tow || away.Count > 0;
         if (!offer) return;
         var why = BattleRules.RepairProblem(w, f);
         var heavy = hurt.Any(s => s.NeedsYard);

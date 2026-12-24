@@ -349,7 +349,8 @@ public static class Planets
     /// </summary>
     public static IEnumerable<Body> RefugeWorlds(World w, Body from, Side side) =>
         w.Bodies.Where(o => o.Owner == side && o.Id != from.Id && o.PopK > 0 && !o.Abandoned && !Economy.Blockaded(w, o) && Cap(o) > o.PopK + 1e-6)
-            .OrderBy(o => !o.Hungry ? 0 : FoodMadePerDay(o) > FoodNeedPerDay(o) ? 1 : 2)
+            // One with food for a good while first: people who fled a hungry world for one about to run dry starved it sooner.
+            .OrderBy(o => o.Hungry ? FoodMadePerDay(o) > FoodNeedPerDay(o) ? 2 : 3 : Feeding.DaysLeft(o) < Feeding.MostLeadDays ? 1 : 0)
             .ThenBy(o => Vec2.Distance(o.Position, from.Position)).ThenBy(o => o.Id);
 
     /// <summary>Move up to this many thousand people from a planet to the side's refuge worlds. Returns how many moved.</summary>

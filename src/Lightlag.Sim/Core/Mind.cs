@@ -1866,7 +1866,8 @@ public static class Mind
             // Colonies that grow less food than they eat live on food shipped in: a freighter for them comes first
             // (balance runs showed colonies starving once the only freighter was lost).
             var fed = FedColonies();
-            if (fed > 0 && freighters < 1 + fed / 3 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
+            var forFood = Math.Max(1 + fed / 3, Math.Min(1 + fed, Feeding.FreightersNeeded(_w, _side)));
+            if (fed > 0 && freighters < forFood && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
             if (!Easy && tankers == 0 && warships >= 4 && Economy.CanQueue(_w, _side, OrderKind.Ship, "tanker") == null) return "tanker";
             if (!Easy && colonies >= 2 && freighters < 1 + colonies / 2 + _p.ExtraFreighters && warships >= 4 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null) return hauler;
             // Under decapitation a second destroyer comes early: without one the flagship can never leave home.
@@ -1881,9 +1882,12 @@ public static class Mind
         private void Spend()
         {
             var orders = _w.Orders.Where(o => o.Side == _side).ToList();
-            // Colonies living on shipped food and not one freighter left: one goes to the front of the queue.
+            // Colonies living on shipped food, and not one freighter left or too few while one is running out: one goes to the front of the queue.
             var hauler = SupplyLines.HaulerClass(_w, _side) is var h && h == "bulk-freighter" ? "freighter" : h;
-            if (FedColonies() > 0 && !_w.Ships.Any(s => s.Side == _side && SupplyLines.IsFreighter(s))
+            var fed = FedColonies();
+            var freighters = _w.Ships.Count(s => s.Side == _side && SupplyLines.IsFreighter(s));
+            var tooFew = freighters == 0 || ShortRuns.FoodWaits(_w, _side) > 0 && freighters < Math.Min(1 + fed, Feeding.FreightersNeeded(_w, _side));
+            if (fed > 0 && tooFew
                 && !orders.Any(o => o.Kind == OrderKind.Ship && o.Key is "freighter" or "bulk-freighter" or "sail-freighter")
                 && Economy.CanQueue(_w, _side, OrderKind.Ship, hauler) == null)
             {

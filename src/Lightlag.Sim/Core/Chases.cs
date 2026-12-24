@@ -320,7 +320,7 @@ public static class Chases
         if (f.Maneuvering) return;
         // The fleet to join has settled into orbit (or is flying to stop at a planet): stop chasing a point that
         // circles the planet and fly to the planet instead; the two merge once both hold orbit there.
-        if (Fleets.Meeting(w, into, c.SpeedFraction) is { TargetBodyId: int meetAt } && w.FindBody(meetAt) is Body body)
+        if (!(f.Helper && Tows.Limping(w, into)) && Fleets.Meeting(w, into, c.SpeedFraction) is { TargetBodyId: int meetAt } && w.FindBody(meetAt) is Body body)
         {
             var problem = Fleets.FlyToJoin(w, f, into, c.SpeedFraction);
             if (f.SupplyRunFor != into.Id) f.JoinFleetId = into.Id; // a supply run meets it there without merging

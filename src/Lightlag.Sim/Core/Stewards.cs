@@ -684,6 +684,10 @@ public static class Stewards
                 Need(on != null ? NeedLevel.Info : NeedLevel.Urgent, $"enemy-near:{near.Id}",
                     $"Enemy fleet ({Wording.Count(s.Ships, "ship")}) near {near.Name}" + (on != null ? $": {on.Name} is dealing with it" : ""), near.Id);
             }
+            // A crippled ship with months of limping ahead of it: offer the tow, rather than leave it to be found in a menu.
+            foreach (var f in _w.Fleets.Where(f => f.Side == _side && f.ShipIds.Count > 0).OrderBy(f => f.Id))
+                if (Tows.For(_w, f) is Tows.Offer tow)
+                    Need(NeedLevel.Soon, $"tow:{f.Id}", Tows.Text(_w, f, tow), fleetId: f.Id, act: new SendHelpCommand(f.Id), label: "Send a tow");
             foreach (var (enemy, from, to) in Lanes.RaidersNearRuns(_w, _side))
             {
                 var on = HelpCalls.HandledBy(_w, _side, enemy.FleetId);

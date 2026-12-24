@@ -922,6 +922,7 @@ public static class Combat
         f.PullUntilClear = false;
         f.Maneuvering = false;
         f.Chase = null;
+        Tows.Start(w, f); // out of battle its healthy ships take the crippled ones on the line
         if (point is Vec2 at && to == null)
         {
             var reqAt = new FlightRequest(null, at, speed, ArrivalStyle.Brake, HoldStyle.Drift, w.Tick);

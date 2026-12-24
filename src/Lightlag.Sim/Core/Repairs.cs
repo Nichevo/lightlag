@@ -231,7 +231,7 @@ public static class Repairs
     /// <summary>If these ships left for this yard now: when they would be there, and when the last would be mended (at cruise, behind the line as it is).</summary>
     public static (double Arrive, double Hour) Estimate(World w, Fleet f, IReadOnlyCollection<Ship> ships, Body yard)
     {
-        var speed = Math.Max(1e-9, ships.Select(Fleets.ShipSpeed).DefaultIfEmpty(0).Min() * 0.5);
+        var speed = Math.Max(1e-9, Tows.Speed(ships) * 0.5);
         var arrive = w.Hour + (Economy.InOrbitAt(f, yard) ? 0 : Vec2.Distance(yard.Position, f.Position) / speed);
         var bays = Enumerable.Repeat(arrive, Math.Max(1, BaysForRepair(w, yard, f.Side))).ToList();
         void Put(double from, double hours)
@@ -269,7 +269,7 @@ public static class Repairs
         }
         if (!f.Retreating) return null;
         if (f.Flight is { TargetBodyId: int to } flight && w.FindBody(to) is Body yard && Colonies.RepairsHere(w, yard, f.Side))
-            return $"Going for repairs at {yard.Name}, arrives {Wording.Day(flight.EndHour)}"
+            return $"{(f.Towing ? $"Towing {Tows.Names(w, f)} to" : "Going for repairs at")} {yard.Name}, arrives {Wording.Day(flight.EndHour)}"
                    + (MendedBy(w, f) is { } done ? $", mended about {Wording.Day(done.Hour)}" : "") + then;
         return $"Heading for repairs{(f.PullReason != null ? $" ({f.PullReason})" : "")}";
     }

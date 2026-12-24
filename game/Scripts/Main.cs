@@ -837,6 +837,14 @@ public partial class Main : Node
         game.ShipCardId = w.ShipsOf(out1).Last().Id;
         await shoot("33-ship-card");
         game.ShipCardId = null;
+        var lost = Add("Long Watch", home.Position + new Vec2(Physics.MmPerAu * 1.1, 0), "gun-frigate");
+        var lame = w.ShipsOf(lost).Single();
+        lame.Crippled = true;
+        lame.CrippleLeft = 20;
+        Hurt(lame, 0.05, Module.Engines);
+        Sim.StepMany(3);
+        game.Select(lost.Id);
+        await shoot("35-offer-of-a-tow");
         MessagesForShots();
         await shoot("34-messages");
     }

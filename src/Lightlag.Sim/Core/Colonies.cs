@@ -1218,6 +1218,7 @@ public static class Colonies
             : $"Fetching {load} at {Named(s.FromBodyId)} for {Named(s.ToBodyId)}";
         if (f.Flight != null || w.FindBody(next) is Body b && Economy.InOrbitAt(f, b)) return text;
         return AtRepairs(f) ? $"{text}, once it is fit to fly"
+            : Supply.AtOwnPlanet(w, f) && BattleRules.KeptIn(w, f) != null ? $"{text}, once the enemy outside is gone"
             : Supply.Filling(w, f) ? $"{text}, once its tanks are full"
             : $"{text}. It can't get to {Named(next)} on the fuel it has: send a supply ship";
     }
@@ -1232,7 +1233,9 @@ public static class Colonies
         if (w.Tick % 6 != 0) return;
         foreach (var side in Sides.InPlay(w))
         {
-            // Planets that ask come first; fixed runs take the freighters left over.
+            // People eat first: the food runs that are due go before any new load of goods. Then the planets that ask,
+            // and the other fixed runs take the freighters left over.
+            FixedRuns(sim, side, foodFirst: true);
             if (Economy.Of(w, side).AutoTransport) AutoTransport(sim, side);
             FixedRuns(sim, side);
         }
@@ -1251,14 +1254,21 @@ public static class Colonies
         if (free.Count == 0) return;
         // Sources also take in stations' stores (a skimmer's helium-3 over a gas giant).
         var sources = w.Bodies.Where(b => b.Owner == side && (b.Board != null || b.Stock.Count > 0)).OrderBy(b => b.Id).ToList();
-        var asks = new List<(Body To, string Good, double UpTo, double Severity)>();
+        var asks = new List<(Body To, string Good, double UpTo, double Severity, double FoodLeft)>();
         foreach (var to in w.Bodies.Where(b => b.Owner == side && b.Board != null && !Economy.Blockaded(w, b)).OrderBy(b => b.Id))
+        {
+            var hungry = Feeding.Hungry(w, side, to);
             foreach (var good in Goods.Select(g => g.Id))
-                if (Asks(to, good, out var upTo) && ShipmentTo(w, side, to.Id, good) == null)
-                    asks.Add((to, good, upTo, SupplyChain.ShortSeverity(to, good)));
+            {
+                if (!Asks(to, good, out var upTo) && !(hungry && good == Food) || ShipmentTo(w, side, to.Id, good) != null) continue;
+                if (good == Food) upTo = Math.Max(upTo, Held(to, Food) + Feeding.Room(w, side, to));
+                asks.Add((to, good, upTo, SupplyChain.ShortSeverity(to, good), hungry && good == Food ? Feeding.DaysLeft(to) : double.PositiveInfinity));
+            }
+        }
         var served = new HashSet<int>();
-        // Food for a world about to run out goes before anything else: people go hungry at once, a building can wait.
-        foreach (var (to, good, upTo, _) in asks.OrderBy(a => a.Good == Food && SupplyChain.FoodLeftDays(a.To) < RunOutDays ? 0 : 1)
+        // Food for a world that would run dry before a later load got there goes before anything else (see Feeding):
+        // people go hungry at once, a building can wait.
+        foreach (var (to, good, upTo, _, _) in asks.OrderBy(a => a.FoodLeft)
                      .ThenByDescending(a => a.Severity).ThenBy(a => a.To.Id).ThenBy(a => a.Good, StringComparer.Ordinal))
         {
             if (free.Count == 0) return;
@@ -1266,6 +1276,7 @@ public static class Colonies
             var from = sources.Where(b => b.Id != to.Id && !Economy.Blockaded(w, b) && SpareOf(b, good) >= 1)
                 .Select(b => (Body: b, Risk: SupplyChain.RiskOf(w, side, b.Position, to.Position, null, false).Risk))
                 .OrderBy(x => x.Risk).ThenByDescending(x => SpareOf(x.Body, good)).ThenBy(x => x.Body.Id).FirstOrDefault();
+            if (good == Food && Feeding.Source(w, side, to) is var (near, risk)) from = (near, risk);
             if (from.Body == null) continue;
             var fleet = free.OrderBy(f => Vec2.Distance(f.Position, from.Body.Position)).ThenBy(f => f.Id).First();
             // Bring it up to half again its target (at least 20), so a freighter isn't sent for a handful.
@@ -1273,7 +1284,9 @@ public static class Colonies
             if (amount < 0.5) continue;
             free.Remove(fleet);
             served.Add(to.Id);
-            Start(sim, side, fleet, from.Body, to, new Dictionary<string, double> { [good] = amount }, null);
+            var cargo = new Dictionary<string, double> { [good] = amount };
+            Feeding.TopUp(w, side, from.Body, to, cargo, Hold(w, fleet) - amount);
+            Start(sim, side, fleet, from.Body, to, cargo, null);
             if (from.Risk == RouteRisk.High || Lanes.RiskyRun(w, side, from.Body, to)) EscortRisky(sim, fleet);
         }
     }
@@ -1413,7 +1426,8 @@ public static class Colonies
         return null;
     }
 
-    private static void FixedRuns(Simulation sim, Side side)
+    /// <summary>The runs that are due take the free freighters. With foodFirst, only the food runs: the player's own, and Auto's to a world that can't wait.</summary>
+    private static void FixedRuns(Simulation sim, Side side, bool foodFirst = false)
     {
         var w = sim.World;
         foreach (var run in w.FixedRuns.Where(r => r.Side == side).ToList())
@@ -1429,7 +1443,7 @@ public static class Colonies
         }
         // Food to a world about to run dry first (it goes hungry at once); then most overdue first, so one freighter
         // serves the runs one after another until more are built.
-        foreach (var run in w.FixedRuns.Where(r => r.Side == side && w.Hour >= r.NextHour)
+        foreach (var run in w.FixedRuns.Where(r => r.Side == side && w.Hour >= r.NextHour && (!foodFirst || r.Good == Food && (!r.Auto || ShortRuns.FoodUrgent(w, r))))
                      .OrderBy(r => ShortRuns.FoodUrgent(w, r) ? 0 : 1).ThenBy(r => r.NextHour).ThenBy(r => r.Id).ToList())
         {
             if (w.FindBody(run.FromBodyId) is not Body from || w.FindBody(run.ToBodyId) is not Body to) continue;
@@ -1471,6 +1485,7 @@ public static class Colonies
             }
             run.DrySkips = 0;
             run.LastSkip = null;
+            if (run.Good != "" && Economy.Of(w, side).AutoTransport) Feeding.TopUp(w, side, from, to, cargo, room);
             Start(sim, side, fleet, from, to, cargo, run.Id);
             if (run.Auto && run.EscortFleetId == null && (SupplyChain.RiskOf(w, side, from.Position, to.Position, null, false).Risk == RouteRisk.High || Lanes.RiskyRun(w, side, from, to)))
                 EscortRisky(sim, fleet);
@@ -1525,9 +1540,11 @@ public static class Colonies
                 CallOff(sim, s, fleet, from, to, $"{to.Name} is blockaded");
                 continue;
             }
+            // Food for people who are about to run out of it flies at full speed, and so does the ship that fetches it.
+            var hurry = !s.Back && s.Cargo.GetValueOrDefault(Food) > 0 && fleet.Flight == null && Feeding.Hurry(w, s.Side, fleet, to);
             if (!s.Loaded)
             {
-                if (!Economy.InOrbitAt(fleet, from)) { Fly(sim, fleet, from); continue; }
+                if (!Economy.InOrbitAt(fleet, from)) { Fly(sim, fleet, from, hurry); continue; }
                 foreach (var good in s.Cargo.Keys.ToList())
                 {
                     var take = Math.Min(s.Cargo[good], Held(from, good));
@@ -1552,9 +1569,9 @@ public static class Colonies
                     s.ViaDone = true;
                     Autonomy.Report(sim, fleet, $"{fleet.Name} goes straight to {to.Name}: {cut}", NoteKind.Supply);
                 }
-                else { Fly(sim, fleet, by!); continue; }
+                else { Fly(sim, fleet, by!, hurry); continue; }
             }
-            if (!Economy.InOrbitAt(fleet, to)) { Fly(sim, fleet, to); continue; }
+            if (!Economy.InOrbitAt(fleet, to)) { Fly(sim, fleet, to, hurry); continue; }
             foreach (var (good, amount) in s.Cargo) to.Stock[good] = Held(to, good) + amount;
             w.Shipments.Remove(s);
             if (s.Back)
@@ -1568,9 +1585,9 @@ public static class Colonies
         }
     }
 
-    private static void Fly(Simulation sim, Fleet f, Body body)
+    private static void Fly(Simulation sim, Fleet f, Body body, bool hurry = false)
     {
-        if (!AtRepairs(f)) Supply.SetOut(sim, f, body);
+        if (!AtRepairs(f)) Supply.SetOut(sim, f, body, hurry);
     }
 
     /// <summary>Pulling back, being mended after it, or in for a refit: a load waits until that is done.</summary>

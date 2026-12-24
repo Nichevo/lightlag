@@ -84,7 +84,7 @@ public static class AfterBattle
         HomeChoice.MendHere => "The crews mend light damage on station; ships with heavy damage stay weak until a yard mends them",
         HomeChoice.SendDamagedHome => "Crippled and badly hurt ships head for the nearest yard (with an escort if the rule says); the rest carry on",
         HomeChoice.AllHome => "Everyone limps back together at the slowest ship's speed; the station is left open",
-        HomeChoice.Tow => "A healthy ship tows each crippled one home: saves the ship, but both crawl",
+        HomeChoice.Tow => "A healthy ship takes the crippled one on the line: far faster than it limps alone, but that ship is away until then",
         HomeChoice.Scuttle => "Blow up a ship that can't be saved, so the enemy can't capture or salvage it; the crew leave first",
         _ => "Nothing to mend: the fleet carries on",
     };
@@ -183,6 +183,8 @@ public static class AfterBattle
             var days = yard == null ? double.PositiveInfinity
                 : Vec2.Distance(yard.Position, f.Position) / Math.Max(1e-6, crippled.Min(s => s.MaxSpeed) * Wounds.D.CrippledSpeed * 0.5) / 24;
             if (enemy && days > 20) return (HomeChoice.Scuttle, $"A crippled ship is about {days:0} days from a yard with the enemy close: scuttle it rather than lose it to them");
+            if (days > Tows.LongDays && !double.IsInfinity(days))
+                return (HomeChoice.Tow, $"A crippled ship is about {days:0} days from {yard!.Name} at its own speed: a healthy ship tows it, far faster");
             if (crippled.Any(s => s.Out(Module.Engines))) return (HomeChoice.Tow, "A crippled ship has no engines: a healthy ship tows it home");
             if (!job && enemy && rule.Who == PullWho.WholeFleet) return (HomeChoice.AllHome, "The enemy is close and the fleet has no job to hold: all go home");
             return (HomeChoice.SendDamagedHome, job ? "The fleet has a job to hold: only the damaged go home" + (rule.Escort ? ", with an escort" : "")
@@ -334,6 +336,7 @@ public static class AfterBattle
             if (f.Retreating || f.Refit != null || Busy(w, f) || Heat.InBattle(w, f)) continue;
             if (f.OrbitBodyId is int id && w.FindBody(id) is Body at && Economy.InOrbitAt(f, at) && Colonies.RepairsHere(w, at, side)) continue;
             if (f.Flight?.TargetBodyId is int to && w.FindBody(to) is Body dest && Colonies.RepairsHere(w, dest, side)) continue;
+            if (Tows.For(w, f) != null) continue; // the offer of a tow says it all
             var ships = w.ShipsOf(f).ToList();
             var cripple = ships.FirstOrDefault(s => s.Crippled);
             var hurt = ships.Where(s => !s.Crippled && s.NeedsYard).OrderBy(s => s.Id).FirstOrDefault();

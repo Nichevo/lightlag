@@ -222,6 +222,9 @@ public sealed class Fleet
     /// <summary>Flying out to help a damaged fleet (Send help): on joining it mends them as a tender, or tows a crippled ship home.</summary>
     public bool Helper { get; set; }
 
+    /// <summary>Its healthy ships have the crippled ones on the line, for as long as it has both and is out of battle (see Tows).</summary>
+    public bool Towing { get; set; }
+
     /// <summary>When Auto last changed this fleet's pull-back rule (it waits a day before changing it again).</summary>
     public double? AutoRuleHour { get; set; }
 
@@ -614,6 +617,7 @@ public readonly record struct FleetPerformance(double MaxSpeed, double Accel, do
     /// </summary>
     public static FleetPerformance Of(World w, Fleet f, double? sailPush = null)
     {
+        if (f.Towing && Tows.Performance(w, f) is FleetPerformance towing) return towing;
         double speed = double.MaxValue, accel = double.MaxValue, dv = double.MaxValue;
         double? push = null;
         foreach (var s in w.ShipsOf(f))
@@ -952,10 +956,13 @@ public static class Fleets
         return new FlightRequest(null, into.Position, speedFraction, ArrivalStyle.Brake, HoldStyle.Drift, world.Tick);
     }
 
-    /// <summary>Plan a flight for a fleet to where another fleet will be stopped. Returns why not, or null when on its way.</summary>
-    public static string? FlyToJoin(World world, Fleet f, Fleet into, double speedFraction)
+    /// <summary>
+    /// Plan a flight for a fleet to where another fleet will be stopped (or, on the way, to meet it in flight).
+    /// Returns why not, or null when on its way.
+    /// </summary>
+    public static string? FlyToJoin(World world, Fleet f, Fleet into, double speedFraction, bool onTheWay = false)
     {
-        var (flight, chase, problem) = PlanJoin(world, f, into, speedFraction);
+        var (flight, chase, problem) = PlanJoin(world, f, into, speedFraction, onTheWay);
         if (problem != null) return problem;
         f.Flight = flight;
         f.Chase = chase ? Chases.Order(world, f, into.Id, ChaseMode.Join, speedFraction) : null;
@@ -973,9 +980,9 @@ public static class Fleets
         return CanJoin(f, into) ? null : PlanJoin(world, f, into, speedFraction).Problem;
     }
 
-    private static (Flight? Flight, bool Chase, string? Problem) PlanJoin(World world, Fleet f, Fleet into, double speedFraction)
+    private static (Flight? Flight, bool Chase, string? Problem) PlanJoin(World world, Fleet f, Fleet into, double speedFraction, bool onTheWay = false)
     {
-        if (Meeting(world, into, speedFraction) is not FlightRequest request)
+        if (onTheWay || Meeting(world, into, speedFraction) is not FlightRequest request)
         {
             // It is drifting on: chase it on intercept tracks, matching its speed, and join on arrival.
             var chase = FlightPlanner.PlanChase(world, f, into, ChaseMode.Join, speedFraction, FleetPerformance.Of(world, f));
@@ -1119,11 +1126,12 @@ public static class Fleets
 
     /// <summary>
     /// Sets a fleet flying to hold orbit at a body, as fast as its fuel allows (or at the usual pace or not at all).
-    /// False: it can't get there now, and its course stays as it was.
+    /// In a hurry it tries full speed first. False: it can't get there now, and its course stays as it was.
     /// </summary>
-    public static bool FlyTo(World w, Fleet f, Body goal, bool usualPace = false)
+    public static bool FlyTo(World w, Fleet f, Body goal, bool usualPace = false, bool hurry = false)
     {
-        foreach (var speed in usualPace ? TripSpeeds.Take(1) : TripSpeeds)
+        var speeds = usualPace ? TripSpeeds.Take(1) : TripSpeeds;
+        foreach (var speed in hurry ? speeds.Prepend(1.0) : speeds)
             if (FlightPlanner.Plan(w, f, new FlightRequest(goal.Id, goal.Position, speed, ArrivalStyle.Brake, HoldStyle.Orbit, w.Tick)) is { Ok: true, Flight: Flight flight })
             {
                 f.Flight = flight;
