@@ -41,6 +41,7 @@ public partial class Main : Node
 
     private Node? _screen;
     private CanvasLayer _overlay = null!;
+    private readonly ToastStack _toasts = new();
     private ReportDialog? _report;
     private bool _crashing;
 
@@ -69,6 +70,7 @@ public partial class Main : Node
 
         _overlay = new CanvasLayer { Layer = 100 };
         AddChild(_overlay);
+        _overlay.AddChild(_toasts);
         Graphics.Load(this, Paths.Root);
         var args = OS.GetCmdlineUserArgs();
         Display.Load(this, Paths.Root, applyWindow: !args.Contains("--smoke-test") && !args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--bar-shots=") || a.StartsWith("--budget-shots=") || a.StartsWith("--fix-shots=") || a.StartsWith("--fight-shots=") || a.StartsWith("--yard-shots=") || a.StartsWith("--map-shots=")) && !args.Contains("--tray-probe"));
@@ -415,7 +417,7 @@ public partial class Main : Node
 
     public void Toast(string text, string? folderToOpen = null, Action? onClick = null, bool addNews = true)
     {
-        _overlay.AddChild(new Toast(text, folderToOpen, onClick));
+        _toasts.Say(text, folderToOpen, onClick);
         if (Sim == null || folderToOpen != null || !addNews) return;
         AddNews(text, onClick);
     }
@@ -772,6 +774,7 @@ public partial class Main : Node
         PlayerInfo.SetOpen("battle-also-theirs", true);
         game.ChooseBattleTab(supply.Id);
         game.Camera.FitRadius(90, instant: true);
+        MessagesForShots();
         await shoot("21c-battle-also-here-open");
         PlayerInfo.SetOpen("battle-also-ours", false);
         PlayerInfo.SetOpen("battle-also-theirs", false);
@@ -833,6 +836,17 @@ public partial class Main : Node
         game.CancelPlanning();
         game.ShipCardId = w.ShipsOf(out1).Last().Id;
         await shoot("33-ship-card");
+        game.ShipCardId = null;
+        MessagesForShots();
+        await shoot("34-messages");
+    }
+
+    /// <summary>A few messages at once, one of them long and one said twice.</summary>
+    private void MessagesForShots()
+    {
+        foreach (var text in new[] { "Saved: Day 22, 03:00", "Enemy fleet (3 ships) near Pale. Paused.", "Saved: Day 22, 03:00",
+                     "Second squadron can't reach Verdant in time: it would take 14 days at cruise, and the enemy is there in 9. Pick a faster trip or another fleet" })
+            Toast(text, onClick: text.StartsWith("Enemy") ? () => { } : null, addNews: false);
     }
 
     private async Task ShootFixes(Func<string, Task> shoot)

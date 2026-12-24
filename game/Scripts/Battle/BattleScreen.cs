@@ -141,6 +141,9 @@ public partial class BattleScreen : Control
     /// <summary>The top of the cards and timeline panel (for the news line above it).</summary>
     public float BottomTop => _bottomPanel.Position.Y;
 
+    /// <summary>Where the header, and a folded siege line under it, end.</summary>
+    public float HeadBottom => _siege.Visible && _siege.Size.Y * _siege.Scale.Y < 80 ? _siege.Position.Y + _siege.Size.Y * _siege.Scale.Y : _headPanel.Position.Y + _headPanel.Size.Y;
+
     public void Refresh(Simulation sim)
     {
         var w = sim.World;
