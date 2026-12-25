@@ -16,6 +16,7 @@ public partial class FleetPanel : PanelContainer
     private readonly GameScreen _screen;
     private Label _title = null!;
     private Label _status = null!;
+    private Label _admiral = null!;
     private VBoxContainer _shipList = null!;
     private Button _splitHere = null!;
     private HBoxContainer _buttons = null!;
@@ -100,6 +101,11 @@ public partial class FleetPanel : PanelContainer
         _suppliesLine = Ui.Label("", 13, Ui.Text);
         _suppliesLine.MouseFilter = MouseFilterEnum.Pass;
         box.AddChild(_suppliesLine);
+        _admiral = Ui.Label("", 13, Ui.Dim);
+        _admiral.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _admiral.CustomMinimumSize = new Vector2(330, 0);
+        _admiral.MouseFilter = MouseFilterEnum.Stop;
+        box.AddChild(_admiral);
         _needs = new Button { Flat = true, FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _needs.CustomMinimumSize = new Vector2(330, 0);
         _needs.AddThemeFontSizeOverride("font_size", 13);
@@ -996,7 +1002,6 @@ public partial class FleetPanel : PanelContainer
         if (mine)
         {
             lines.Add(Doing(w, f));
-            if (Admirals.Line(w, f) is string admiral) lines.Add(admiral);
             if (w.Light.On && Light.DelayHours(w, Side.Player, f.Position) is var lag and > 0)
                 lines.Add($"{Format.Lag(lag)} of light from the flagship each way. News is gathered once a game hour, so what you see can be up to an hour older");
             lines.Add(Motion(w, f));
@@ -1212,6 +1217,16 @@ public partial class FleetPanel : PanelContainer
         var sections = open && (PlayerInfo.Detail != DetailLevel.Simple || _simpleShowSections || !mine);
         _sectionBox.Visible = sections;
         _sectionScroll.Visible = sections;
+        var admiral = mine && open ? Admirals.Line(w, f) : null;
+        _admiral.Visible = admiral != null;
+        if (admiral != null)
+        {
+            _admiral.Text = admiral;
+            var a = Admirals.Of(w, f);
+            _admiral.TooltipText = a == null ? "Fleets with warships get an admiral, who earns traits that nudge the fleet's own orders"
+                : string.Join("\n", Admirals.Nudges(w, f).DefaultIfEmpty("No traits yet: they come from what the admiral does (winning outnumbered, pulling back and getting away, catching supply ships, running down a chase, dodging most of the fire, many battles)")
+                    .Concat(a.Story.Count > 0 ? new[] { "", "Record:" }.Concat(a.Story) : Array.Empty<string>()));
+        }
         _secOrders.Show(mine, $"{MissionText(w, f)} · {Levels.FirstOrDefault(x => x.Level == f.Autonomy).Name} · {Stances.FirstOrDefault(x => x.Stance == f.Stance).Name}");
         _secRules.Show(mine && w.Loop, FleetRules.BattleSummary(w, f));
         _secSupply.Show(mine, SupplySummary(w, f));
