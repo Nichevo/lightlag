@@ -26,13 +26,13 @@ public partial class MapView
     private Vector2 FleetSpot(Fleet f, Vec2 world) => _fleetAt.TryGetValue(f.Id, out var p) ? p : Camera.ToScreen(world);
 
     /// <summary>Half the width of a fleet's icons on screen: the lead ship with the rest in a V behind it.</summary>
-    private static float IconReach(Fleet f) => 11 + 8 * Math.Min(4, f.ShipIds.Count / 2);
+    private float IconReach(Fleet f) => (11 + 8 * Math.Min(4, f.ShipIds.Count / 2)) * ClusterStep;
 
     /// <summary>Half the height of a fleet's icon with the damage strip over it and the bars under it, and a little air.</summary>
     private const float IconTall = 22;
 
     /// <summary>How far from a fleet's middle its name starts: past the icons and the selection ring.</summary>
-    private static float NameGap(Fleet f) => f.ShipIds.Count > 2 ? 24 : 18;
+    private float NameGap(Fleet f) => (f.ShipIds.Count > 2 ? 24 : 18) * ClusterStep;
 
     private void SpreadOrbiters()
     {

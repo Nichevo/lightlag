@@ -274,9 +274,7 @@ public partial class MapView
         var at = Camera.ToScreen(_drawn.TryGetValue(s.Id, out var p) ? p : s.Position);
         var facing = (e.From - (_drawn.TryGetValue(s.Id, out var q) ? q : s.Position));
         var mid = (float)Math.Atan2(facing.Y, facing.X);
-        var r = CloseUp && GameData.ShipClasses.TryGetValue(s.ClassId, out var cls)
-            ? Mathf.Clamp((float)(Fleets.FormationSpacing * Camera.Scale) * 0.75f * (float)(cls.LengthM / 260.0), 10f, 900f) * 0.62f
-            : 13f;
+        var r = ShipsApart && GameData.ShipClasses.TryGetValue(s.ClassId, out var cls) ? HullPx(cls) * 0.62f : 13f;
         var ms = Time.GetTicksMsec();
         for (var i = 0; i < 3; i++)
         {

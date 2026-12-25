@@ -6,7 +6,6 @@ namespace Lightlag.Game;
 /// <summary>
 /// A class's side-view drawing (Art/Ships, nose right), with optional slot markers along the hull: one lettered
 /// dot per slot (W weapon, D defence, U utility, E engine; engines at the back), filled when a part is fitted.
-/// Classes without a drawing of their own borrow the nearest hull and say "drawing to come".
 /// </summary>
 public partial class ShipPicture : Control
 {
@@ -26,13 +25,12 @@ public partial class ShipPicture : Control
         _fit = fit;
         _cutaway = cutaway;
         CustomMinimumSize = size;
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         MouseFilter = MouseFilterEnum.Ignore;
         if (cls == null) return;
         race ??= Main.Instance?.Sim?.World is Lightlag.Sim.Core.World w ? Races.Of(w, Lightlag.Sim.Core.Side.Player).Id : null;
         var art = _art = ShipArt.For(cls, race);
         _tex = (cutaway ? Art.Texture("Ships", art + "-cutaway") : null) ?? Art.Texture("Ships", art);
-        TooltipText = ShipArt.HasOwn(cls) ? "" : $"Drawing to come: shown with the {art} hull";
-        if (!ShipArt.HasOwn(cls)) MouseFilter = MouseFilterEnum.Pass;
     }
 
     public override void _Draw()
@@ -50,8 +48,7 @@ public partial class ShipPicture : Control
         var scale = Math.Min(area.X / ts.X, area.Y / ts.Y);
         var size = ts * scale;
         var at = (area - size) / 2;
-        var own = ShipArt.HasOwn(_cls);
-        DrawTextureRect(_tex, new Rect2(at, size), false, own ? Colors.White : new Color(0.75f, 0.8f, 0.9f, 0.7f));
+        DrawTextureRect(_tex, new Rect2(at, size), false);
 
         if (_fit != null && _cls.SlotList.Count > 0)
         {
@@ -79,16 +76,6 @@ public partial class ShipPicture : Control
                 var w = font.GetStringSize(label, HorizontalAlignment.Left, -1, fs).X;
                 DrawString(font, new Vector2(x - w / 2, y + fs * 0.35f), label, HorizontalAlignment.Left, -1, fs, filled ? new Color("0c111a") : color);
             }
-        }
-
-        if (!own)
-        {
-            var tag = "drawing to come";
-            var fs = area.Y < 60 ? 10 : 12;
-            var tw = font.GetStringSize(tag, HorizontalAlignment.Left, -1, fs).X;
-            var box = new Rect2(new Vector2(area.X - tw - 10, 2), new Vector2(tw + 8, fs + 6));
-            DrawRect(box, new Color(0.05f, 0.07f, 0.1f, 0.85f));
-            DrawString(font, new Vector2(box.Position.X + 4, box.Position.Y + fs + 1), tag, HorizontalAlignment.Left, -1, fs, new Color("f2c14e"));
         }
     }
 }

@@ -4,7 +4,7 @@ namespace Lightlag.Game;
 
 /// <summary>
 /// The approved drawings (game/Art, SVG), built into the game and turned into textures on first use.
-/// Ships: Art/Ships/{escort,frigate,destroyer,cruiser,tanker,freighter}[-cutaway].svg, nose right.
+/// Ships: Art/Ships/{drawing}[-cutaway].svg (the names are in ShipArt), nose right.
 /// Idea cards: Art/Ideas/{idea id}.webp, 1120 x 384 (painted by tools/idea-art/paint_ideas.py); else the older
 /// line drawing Art/Ideas/{idea id}.svg (make_ideas.py); else the shared Art/Ideas/{picture}.svg named in economy.json.
 /// </summary>
@@ -24,8 +24,46 @@ public static class Art
         {
             using var reader = new StreamReader(stream);
             var img = new Image();
-            if (img.LoadSvgFromString(reader.ReadToEnd(), scale) == Error.Ok) tex = ImageTexture.CreateFromImage(img);
+            if (img.LoadSvgFromString(reader.ReadToEnd(), scale) == Error.Ok)
+            {
+                // Ships are drawn from a few dozen pixels long to the width of the screen: mipmaps keep the small ones clean.
+                if (folder == "Ships")
+                {
+                    img.FixAlphaEdges();
+                    img.GenerateMipmaps();
+                }
+                tex = ImageTexture.CreateFromImage(img);
+            }
             else Main.Instance.Log.Warn("ui", "Drawing did not load", new { folder, name });
+        }
+        _cache[key] = tex;
+        return tex;
+    }
+
+    /// <summary>
+    /// A ship drawing's silhouette in plain white, without the plume (hullShare: how much of the drawing is hull),
+    /// to colour and lay behind the drawing as a rim. Same proportions as the drawing; null if there is none.
+    /// </summary>
+    public static Texture2D? ShipShadow(string name, float hullShare)
+    {
+        var key = $"shadow/{name}";
+        if (_cache.TryGetValue(key, out var t)) return t;
+        Texture2D? tex = null;
+        if (Texture("Ships", name, 0.5f)?.GetImage() is Image img)
+        {
+            img.ClearMipmaps();
+            img.Convert(Image.Format.Rgba8);
+            var (w, h) = (img.GetWidth(), img.GetHeight());
+            var data = img.GetData();
+            var stern = (int)(w * (1 - hullShare));
+            for (var i = 0; i < w * h; i++)
+            {
+                data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = 255;
+                if (i % w < stern) data[i * 4 + 3] = 0;
+            }
+            var white = Image.CreateFromData(w, h, false, Image.Format.Rgba8, data);
+            white.GenerateMipmaps();
+            tex = ImageTexture.CreateFromImage(white);
         }
         _cache[key] = tex;
         return tex;

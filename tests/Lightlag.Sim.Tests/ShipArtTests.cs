@@ -47,14 +47,27 @@ public class ShipArtTests
     }
 
     [Fact]
-    public void Classes_without_their_own_drawing_borrow_the_nearest_hull()
+    public void Every_class_has_its_own_drawing()
     {
-        Assert.True(ShipArt.HasOwn(GameData.ShipClass("gun-frigate")));
+        foreach (var cls in GameData.ShipClasses.Values) Assert.True(ShipArt.HasOwn(cls), $"{cls.Id} has no drawing: add one with tools/ship-art/make_ships.py");
         Assert.Equal("frigate", ShipArt.For(GameData.ShipClass("gun-frigate")));
-        var tender = GameData.ShipClass("supply-tender");
-        Assert.False(ShipArt.HasOwn(tender));
-        Assert.Equal("tanker", ShipArt.For(tender));
-        Assert.Equal("cruiser", ShipArt.For(GameData.ShipClass("capital")));
-        Assert.Equal("escort", ShipArt.For(GameData.ShipClass("picket")));
+        Assert.Equal("capital", ShipArt.For(GameData.ShipClass("capital")));
+    }
+
+    [Fact]
+    public void A_race_without_a_skin_for_a_class_uses_its_nearest_hull()
+    {
+        Assert.Equal("hive.cruiser", ShipArt.For(GameData.ShipClass("capital"), Races.Hive));
+        Assert.Equal("lattice.tanker", ShipArt.For(GameData.ShipClass("supply-tender"), Races.Lattice));
+        Assert.Equal("hive.escort", ShipArt.For(GameData.ShipClass("picket"), Races.Hive));
+        Assert.Equal("lattice.sail-freighter", ShipArt.For(GameData.ShipClass("sail-freighter"), Races.Lattice));
+        Assert.Equal("scout", ShipArt.For(GameData.ShipClass("scout"), Races.Human));
+    }
+
+    [Fact]
+    public void A_drawing_is_mostly_ship()
+    {
+        // The hull share says where the plume ends; the made drawings must match their numbers.
+        foreach (var name in ShipArt.Drawings) Assert.InRange(ShipArt.HullShare(name), 0.6f, 0.95f);
     }
 }
