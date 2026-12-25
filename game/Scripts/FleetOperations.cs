@@ -8,7 +8,8 @@ namespace Lightlag.Game;
 /// The Operations tab of the fleets screen (K): your fleets down the left grouped by role (tick several for a
 /// strike), the operations map in the middle, and on the right the picked fleet (the cover it gives, what its
 /// leaving uncovers, its reach, its patrol loop), Who covers what (every planet, moon group and cargo run judged
-/// covered, thin or open, with Cover it), and the strike planner with saved plans. Every order works while paused.
+/// covered, thin or open, with Cover it), the strike planner with saved plans, and Fights (boarding, ground
+/// fighting, clearing up, survivors and the pull-back defaults). Every order works while paused.
 /// </summary>
 public partial class FleetScreen
 {
@@ -91,7 +92,8 @@ public partial class FleetScreen
         var draft = _loopDraft == null ? "" : string.Join(";", _loopDraft.Select(s => $"{s.BodyId}/{s.FromBodyId}/{s.ToBodyId}/{s.T:0.00}/{s.WaitHours:0}"));
         var enemies = string.Join(",", w.Sightings.Where(s => s.SeenBy == Side.Player && !s.Own && !Lanes.CargoSighting(s) && w.Hour - s.Hour <= Coverage.ThreatDays * 24)
             .Select(s => s.FleetId).OrderBy(x => x));
-        return $"ops|{_opsPane}|{_placeKey}|{string.Join(",", _strikeIds)}|{_strikeBody}|{_strikeEnemy}|{_strikeArrival}|{_strikeGap}|{_strikeBurn}|{_strikePlanId}"
+        var fights = _opsPane == "war" ? WarTab.Shape(w) + EmpireTabs.AutomationShape(w) : WarTab.Count(w).ToString();
+        return $"ops|{fights}|{_opsPane}|{_placeKey}|{string.Join(",", _strikeIds)}|{_strikeBody}|{_strikeEnemy}|{_strikeArrival}|{_strikeGap}|{_strikeBurn}|{_strikePlanId}"
                + $"|{places}|{plans}|{loops}|{_loopFleetId}|{draft}|{enemies}|{string.Join(",", _layers.OrderBy(x => x))}|"
                + string.Join(",", w.Fleets.Where(f => f.Side == Side.Player).Select(f => $"{f.Id}:{f.CoverKey}"));
     }
@@ -108,7 +110,7 @@ public partial class FleetScreen
 
         // Left: fleets by role, with ticks for a strike.
         var left = Column(6);
-        left.CustomMinimumSize = new Vector2(300, 0);
+        left.CustomMinimumSize = new Vector2(SideWidth(0.15f, 300, 400), 0);
         left.AddChild(Heading("Your fleets"));
         left.AddChild(Ui.Label("Tick several to give them one strike plan", 12, Ui.Dim));
         var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
@@ -155,11 +157,18 @@ public partial class FleetScreen
         // Right: the picked fleet, who covers what, or the strike planner.
         var right = Column(8);
         // A fixed width, so the map keeps its size when the pane changes; long text wraps inside it.
-        right.CustomMinimumSize = new Vector2(530, 0);
+        right.CustomMinimumSize = new Vector2(SideWidth(0.24f, 530, 640), 0);
         var tabs = Row(4);
-        foreach (var (key, label) in new[] { ("fleet", "Fleet"), ("cover", "Who covers what"), ("strike", "Strike planner") })
+        var fights = WarTab.Count(w);
+        foreach (var (key, label, tip) in new[]
+                 {
+                     ("fleet", "Fleet", "The picked fleet: the cover it gives, its reach and its patrol loop"),
+                     ("cover", "Who covers what", "Every planet, moon group and cargo run, judged covered, thin or open"),
+                     ("strike", "Strike planner", "One plan for several fleets"),
+                     ("war", fights > 0 ? $"Fights ({fights})" : "Fights", "Boarding, ground fighting, clearing up after battles, survivors adrift, and the pull-back rule Auto gives fleets"),
+                 })
         {
-            var b = Ui.SmallButton(label, () => _opsPane = key, label);
+            var b = Ui.SmallButton(label, () => _opsPane = key, tip);
             b.ToggleMode = true;
             b.ButtonPressed = _opsPane == key;
             tabs.AddChild(b);
@@ -175,6 +184,7 @@ public partial class FleetScreen
         {
             case "cover": CoverPane(w, pane); break;
             case "strike": StrikePane(w, pane); break;
+            case "war": FightsPane(w, pane); break;
             default:
                 if (picked != null) FleetPane(w, picked, pane);
                 else pane.AddChild(Ui.Label("Pick a fleet", 14, Ui.Dim));
@@ -248,6 +258,20 @@ public partial class FleetScreen
         if (ops.Count > 0) return ops[0];
         if (f.AnsweringCallId != null || f.Role != FleetRole.None) return RoleState(w, f);
         return FleetPanel.Doing(w, f);
+    }
+
+    /// <summary>Boarding, ground fighting, after battle and survivors (WarTab), then the pull-back defaults.</summary>
+    private void FightsPane(World w, VBoxContainer pane)
+    {
+        var live = new List<(Label Label, Func<World, string> Text)>();
+        var width = SideWidth(0.24f, 530, 640) - 46;
+        var now = Column(4);
+        new WarTab(_screen, now, live, width).Build(w);
+        pane.AddChild(Box(now));
+        var defaults = Column(4);
+        new EmpireTabs(_screen, defaults, width).PullDefaults(w);
+        pane.AddChild(Box(defaults));
+        _live.Add(w2 => { foreach (var (label, text) in live) label.Text = text(w2); });
     }
 
     // ---- Fleet pane ----------------------------------------------------------------------------
@@ -331,9 +355,9 @@ public partial class FleetScreen
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         head.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g && draft.Count > 0 ? Operations.LapText(w2, g, draft) : "", 12, Ui.Dim));
         col.AddChild(head);
-        col.AddChild(Ui.Label(f.Loop.Count > 0 && f.Mission == Mission.Patrol
+        col.AddChild(Note(f.Loop.Count > 0 && f.Mission == Mission.Patrol
             ? "Flying this loop. A call for help in range still wins, and it comes back to the stop it left"
-            : "Stops in order, with a wait at each. A call for help in range still wins, and it comes back to the stop it left", 12, Ui.Dim));
+            : "Stops in order, with a wait at each. A call for help in range still wins, and it comes back to the stop it left"));
 
         var waits = new List<(double, string)> { (0, "no wait"), (6, "wait 6 h"), (12, "wait 12 h"), (24, "wait 1 d"), (48, "wait 2 d"), (72, "wait 3 d"), (120, "wait 5 d"), (168, "wait 7 d") };
         for (var i = 0; i < draft.Count; i++)
@@ -410,11 +434,8 @@ public partial class FleetScreen
     private void CoverPane(World w, VBoxContainer pane)
     {
         pane.AddChild(Heading("Who covers what"));
-        var note = Ui.Label("Each place judged against the strongest enemy seen near it lately (or a raid of two ships). "
-                            + "Covered: enough help is there or within a day. Thin: help would come, but too slowly or too weakly. Open: nobody would come", 12, Ui.Dim);
-        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        note.CustomMinimumSize = new Vector2(420, 0);
-        pane.AddChild(note);
+        pane.AddChild(Note("Each place judged against the strongest enemy seen near it lately (or a raid of two ships). "
+                            + "Covered: enough help is there or within a day. Thin: help would come, but too slowly or too weakly. Open: nobody would come"));
         var places = Judged(w);
         if (places.Count == 0) pane.AddChild(Ui.Label("You hold no planets yet", 13, Ui.Dim));
         foreach (var j in places.OrderBy(j => j.State == CoverState.Open ? 0 : j.State == CoverState.Thin ? 1 : 2).ThenBy(j => j.Place.Kind).ThenBy(j => j.Place.Name, StringComparer.Ordinal))

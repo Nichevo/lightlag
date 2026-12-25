@@ -4,16 +4,16 @@ namespace Lightlag.Game;
 
 /// <summary>
 /// Settings for this computer, not for one game: display and graphics, interface (detail, top bar, Needs you),
-/// pauses, and advanced (the Ollama rival advisor, the reports folder). The same page opens from the title screen
-/// and from the game menu (Esc). Each part keeps its own file in the data folder.
+/// with the Ollama rival advisor and the reports folder at its end, and pauses. The same page opens from the title
+/// screen and from the game menu (Esc). Each part keeps its own file in the data folder.
 /// </summary>
 public partial class SettingsPage : CenterContainer
 {
-    public const string DisplayTab = "display", InterfaceTab = "interface", PausesTab = "pauses", AdvancedTab = "advanced";
+    public const string DisplayTab = "display", InterfaceTab = "interface", PausesTab = "pauses";
 
     private static readonly (string Id, string Name)[] Tabs =
     {
-        (DisplayTab, "Display and graphics"), (InterfaceTab, "Interface"), (PausesTab, "Pauses"), (AdvancedTab, "Advanced"),
+        (DisplayTab, "Display and graphics"), (InterfaceTab, "Interface"), (PausesTab, "Pauses"),
     };
 
     private readonly Action _back;
@@ -60,7 +60,7 @@ public partial class SettingsPage : CenterContainer
         Refresh();
     }
 
-    /// <summary>Show one tab (DisplayTab, InterfaceTab, PausesTab or AdvancedTab).</summary>
+    /// <summary>Show one tab (DisplayTab, InterfaceTab or PausesTab).</summary>
     public void ShowTab(string tab)
     {
         _tab = Tabs.Any(t => t.Id == tab) ? tab : DisplayTab;
@@ -93,30 +93,16 @@ public partial class SettingsPage : CenterContainer
                     "Falls back to Off on its own when the window is narrower than about 1300 px");
                 Choice("Strength bar", new[] { "Always shown" }, 0, _ => { }, "The control share (yours against the rival's estimate) stays on screen, even in Battle view");
                 Heading("Needs you");
-                Choice("Needs you tray", new[] { "Opens on the badge", "Off (keys only)" }, (int)PlayerInfo.Tray,
-                    i => PlayerInfo.SetTray((TrayMode)i), "It never opens by itself: a new urgent item flashes the badge until you look. Off still leaves the badge count and the \".\" key (the badge then opens the Needs you list)");
                 Choice("Pins on the map", new[] { "On", "Urgent and soon", "Off" }, PlayerInfo.PinMode, PlayerInfo.SetPinMode,
                     "Also a tick in Map layers, so you can flick it without opening settings");
                 Choice("Advice from automation", new[] { "In the tray, folded", "Its own list", "Off" }, (int)PlayerInfo.Advice,
                     i => PlayerInfo.SetAdvice((AdviceMode)i), "Off means only trouble reaches you; what automation does is still listed under Automation handled");
                 Choice("Pause while you work through", new[] { "On", "Off" }, PlayerInfo.PauseWhileWorking ? 0 : 1, i => PlayerInfo.SetPauseWhileWorking(i == 0),
                     "Applies to Work through them (the one-at-a-time cards), not the tray");
+                Extras();
                 break;
             case PausesTab:
                 _body.AddChild(new PauseSettingsPage(null));
-                break;
-            case AdvancedTab:
-                _body.AddChild(RivalAdvisor.Picker());
-                Heading("Reports and test runs");
-                var main = Main.Instance;
-                var row = new HBoxContainer();
-                row.AddThemeConstantOverride("separation", 12);
-                row.AddChild(Ui.SmallButton("Open reports folder", () => OS.ShellOpen(main.Paths.Root),
-                    "Saves, logs, F8 reports and overnight run summaries"));
-                var nightly = Ui.Label(TitleScreen.NightlyLine(main), 14, Ui.Dim);
-                nightly.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-                row.AddChild(nightly);
-                _body.AddChild(row);
                 break;
             default:
                 _body.AddChild(Graphics.Picker(this));
@@ -125,6 +111,23 @@ public partial class SettingsPage : CenterContainer
                 _body.AddChild(tip);
                 break;
         }
+    }
+
+    /// <summary>The rival advisor (a local model) and the reports folder.</summary>
+    private void Extras()
+    {
+        Heading("Rival advisor");
+        _body.AddChild(RivalAdvisor.Picker());
+        Heading("Reports and test runs");
+        var main = Main.Instance;
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        row.AddChild(Ui.SmallButton("Open reports folder", () => OS.ShellOpen(main.Paths.Root),
+            "Saves, logs, F8 reports and overnight run summaries"));
+        var nightly = Ui.Label(TitleScreen.NightlyLine(main), 14, Ui.Dim);
+        nightly.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        row.AddChild(nightly);
+        _body.AddChild(row);
     }
 
     private void Heading(string text)

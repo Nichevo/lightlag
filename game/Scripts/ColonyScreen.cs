@@ -247,10 +247,8 @@ public partial class ColonyScreen : PanelContainer
     // ---- The planets list ----------------------------------------------------------------------
 
     /// <summary>The planets list's tab: the worlds, or the stations, satellites and claims across them.</summary>
-    private string ListTab { get => _screen.PlanetsTab; set => _screen.PlanetsTab = value; }
-
     private string ListShape(World w) =>
-        $"list|{ListTab}|{(ListTab == "holdings" ? HoldingsTab.Shape(w) : "")}|{_owner}|{_kind}|{_mineral}|{_has}|{_sort}|{GetViewportRect().Size}|"
+        $"list|{HoldingsTab.Shape(w)}|{_owner}|{_kind}|{_mineral}|{_has}|{_sort}|{GetViewportRect().Size}|"
         + string.Join(",", Rows(w).Select(b => $"{b.Id}:{b.Owner}:{b.Pieces.Count}"));
 
     private IEnumerable<Body> Rows(World w)
@@ -298,18 +296,7 @@ public partial class ColonyScreen : PanelContainer
     {
         var top = Row(16);
         top.AddChild(Ui.Label("Planets", 26, new Color("f2f5fa")));
-        foreach (var (key, label, tip) in new[]
-                 {
-                     ("worlds", "Worlds", "Every world: people, what it makes, minerals and status"),
-                     ("holdings", "Stations and claims", "Stations over your worlds, satellites and the lift to orbit, and claims under way"),
-                 })
-        {
-            var tab = Ui.SmallButton(label, () => ListTab = key, tip);
-            tab.ToggleMode = true;
-            tab.ButtonPressed = ListTab == key;
-            top.AddChild(tab);
-        }
-        var note = Ui.Label(ListTab == "holdings" ? "Start a station line from here or from the planet's own screen" : "Double-click a planet of yours to open it, any other to go to it on the map", 13, Ui.Dim);
+        var note = Ui.Label("Double-click a planet of yours to open it, any other to go to it on the map", 13, Ui.Dim);
         note.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         top.AddChild(note);
         top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
@@ -320,19 +307,6 @@ public partial class ColonyScreen : PanelContainer
         }, 13, Ui.Dim));
         top.AddChild(Ui.SmallButton("Back to map", () => _screen.ShowPlanets = false, "Close the planets list (Y or Esc)"));
         _root.AddChild(top);
-        if (ListTab == "holdings")
-        {
-            var holdScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-            var box = Column(4);
-            box.CustomMinimumSize = new Vector2(900, 0);
-            holdScroll.AddChild(Box(box, 16));
-            _root.AddChild(holdScroll);
-            var live = new List<(Label Label, Func<World, string> Text)>();
-            new HoldingsTab(_screen, box, live, 880).Build(w);
-            _live.Add(w2 => { foreach (var (label, text) in live) label.Text = text(w2); });
-            return;
-        }
-
         var filters = Row(10);
         filters.AddChild(Ui.Label("Owner", 13, Ui.Dim));
         filters.AddChild(Pick(Owners.Select(o => (o, o == "all" ? "All" : o == "nobody" ? "Nobody's" : Cap(o))).ToList(), _owner, k => _owner = k, "Whose planets to show"));
@@ -346,15 +320,39 @@ public partial class ColonyScreen : PanelContainer
         filters.AddChild(Pick(Sorts.Select(s => (s, Cap(s))).ToList(), _sort, k => _sort = k, "Order of the list"));
         _root.AddChild(filters);
 
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        var grid = new GridContainer { Columns = 10, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        grid.AddThemeConstantOverride("h_separation", 18);
+        // The worlds on the left; stations, satellites and claims beside them.
+        var side = Mathf.Clamp(GetViewportRect().Size.X * 0.24f, 370, 620);
+        var body = Row(16);
+        body.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _root.AddChild(body);
+        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        var grid = new GridContainer { Columns = 9, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 14);
         grid.AddThemeConstantOverride("v_separation", 6);
-        foreach (var head in new[] { "", "Planet", "Owner", "People", "Happiness", "Makes", "Key minerals", "Air · temperature", "Distance", "Space used · status" })
+        foreach (var head in new[] { "", "Planet", "People", "Happiness", "Makes a day", "Minerals", "Air", "Distance", "Space used · status" })
             grid.AddChild(Ui.Label(head, 13, Ui.Dim));
         foreach (var b in Rows(w)) AddRow(grid, w, b);
         scroll.AddChild(grid);
-        _root.AddChild(scroll);
+        body.AddChild(scroll);
+
+        var holdScroll = new ScrollContainer { CustomMinimumSize = new Vector2(side, 0), SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        var box = Column(6);
+        box.CustomMinimumSize = new Vector2(side - 36, 0);
+        holdScroll.AddChild(Box(box, 12));
+        body.AddChild(holdScroll);
+        var live = new List<(Label Label, Func<World, string> Text)>();
+        new HoldingsTab(_screen, box, live, side - 36).Build(w);
+        _live.Add(w2 => { foreach (var (label, text) in live) label.Text = text(w2); });
+    }
+
+    /// <summary>A cell that takes a share of the spare width and wraps instead of pushing the table off the screen.</summary>
+    private static Label Wide(Label l, float least, float share)
+    {
+        l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        l.CustomMinimumSize = new Vector2(least, 0);
+        l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        l.SizeFlagsStretchRatio = share;
+        return l;
     }
 
     private void AddRow(GridContainer grid, World w, Body b)
@@ -364,27 +362,25 @@ public partial class ColonyScreen : PanelContainer
         var colour = mine ? Ui.Player : rival ? Ui.Rival : Ui.Text;
         var cells = new List<Control>();
         cells.Add(new PlanetPicture(b));
-        cells.Add(Ui.Label($"{b.Name}\n{Format.Title(b.Kind.ToString().ToLowerInvariant())} · {b.Type}{(b.Home ? " · home" : "")}", 14, colour));
-        cells.Add(Ui.Label(mine ? "Yours" : rival ? "Rival" : "Nobody's", 14, colour));
+        cells.Add(Ui.Label($"{b.Name}\n{Format.Title(b.Kind.ToString().ToLowerInvariant())} · {b.Type}{(b.Home ? " · home" : "")}\n{(mine ? "Yours" : rival ? "Rival" : "Nobody's")}", 14, colour));
         var cap = Planets.Cap(b);
         // The rival's numbers are rough (what the map shows of its worlds) until one of yours is near enough to look.
         cells.Add(Live(w2 => cap <= 0 ? "Nobody can live here"
             : b.PopK <= 0 ? $"Empty, {cap:0}k room"
             : rival ? Cap(Intel.PeopleText(w2, Side.Player, b)) : $"{b.PopK:0.#}k of {cap:0}k"));
         cells.Add(Live(w2 => b.PopK <= 0 || b.Owner == null ? "—" : rival ? Cap(Intel.MoodText(w2, Side.Player, b)) : $"{b.Happiness:0}"));
-        cells.Add(Live(w2 => mine ? Makes(w2, b) : rival ? SeenMakes(w2, b) : b.Industry > 0 ? $"Worth {b.Industry:0} Industry" : "—", 13));
+        cells.Add(Wide(Live(w2 => mine ? Makes(w2, b) : rival ? SeenMakes(w2, b) : b.Industry > 0 ? $"Worth {b.Industry:0} Industry" : "—", 13), 190, 1.5f));
         var minerals = b.Board?.Deposits.GroupBy(d => d.Mineral).Select(g => $"{GoodShort(g.Key)}{(g.Any(d => d.Rich) ? "+" : "")}") ?? Enumerable.Empty<string>();
         cells.Add(Ui.Label(string.Join(" ", minerals) is { Length: > 0 } m ? m : "—", 13));
-        cells.Add(Ui.Label(Climate(w, b), 13));
+        cells.Add(Ui.Label(Climate(w, b).Replace(" · ", "\n"), 13));
         cells.Add(Live(w2 =>
         {
             var au = DistanceAu(w2, b);
-            return $"{au:0.00} AU · light {au * 8.317:0} min";
+            return $"{au:0.00} AU\nlight {au * 8.317:0} min";
         }, 13));
-        cells.Add(Live(w2 => b.Board == null ? "No ground: stations only" : $"{UsableTiles(b) - FreeTiles(b)}/{UsableTiles(b)} tiles · {Status(w2, b)}", 13));
+        cells.Add(Wide(Live(w2 => b.Board == null ? "No ground: stations only" : $"{UsableTiles(b) - FreeTiles(b)}/{UsableTiles(b)} tiles · {Status(w2, b)}", 13), 170, 1f));
         foreach (var cell in cells)
         {
-            cell.MouseFilter = MouseFilterEnum.Pass;
             cell.MouseFilter = MouseFilterEnum.Stop;
             cell.TooltipText = mine && b.Board != null ? $"Double-click to open {b.Name}" : $"Double-click to go to {b.Name} on the map";
             cell.GuiInput += e =>
@@ -443,7 +439,7 @@ public partial class ColonyScreen : PanelContainer
     {
         private readonly Body? _body;
         public PlanetPicture() { }
-        public PlanetPicture(Body b) { _body = b; CustomMinimumSize = new Vector2(96, 96); MouseFilter = MouseFilterEnum.Pass; }
+        public PlanetPicture(Body b) { _body = b; CustomMinimumSize = new Vector2(76, 76); MouseFilter = MouseFilterEnum.Pass; }
 
         public override void _Ready()
         {
@@ -452,8 +448,8 @@ public partial class ColonyScreen : PanelContainer
             sprite.ShowBehindParent = false;
             AddChild(sprite);
             // Rough sizes by kind, so a giant still looks bigger than a moon, a moon than a rock.
-            var r = _body.Type is "gas" or "ice-giant" ? 30f : _body.Kind == BodyKind.Planet ? 40f : _body.Type == "asteroid" || _body.Radius < 0.1 ? 26f : 32f;
-            sprite.Set(new Vector2(48, 48), r, new Vector2(-1, -0.35f), (float)(_body.Id * 1.3), 0);
+            var r = _body.Type is "gas" or "ice-giant" ? 24f : _body.Kind == BodyKind.Planet ? 32f : _body.Type == "asteroid" || _body.Radius < 0.1 ? 21f : 26f;
+            sprite.Set(new Vector2(38, 38), r, new Vector2(-1, -0.35f), (float)(_body.Id * 1.3), 0);
         }
     }
 
@@ -702,16 +698,8 @@ public partial class ColonyScreen : PanelContainer
         filters.AddChild(Pick(new[] { ("", "All areas") }.Concat(Colonies.Areas.Where(a => a != "shipyard").Select(a => (a, Colonies.AreaName(a)))).ToList(), _area, k => _area = k, "Show one area"));
         filters.AddChild(Pick(BuildSorts.Select(s => (s, "By " + s)).ToList(), _buildSort, k => _buildSort = k, "Order of the list"));
         col.AddChild(filters);
-        // This planet's own automation level for buildings (or the area's level in the tray's Automation menu).
-        var own = Economy.Of(w, Side.Player).AutoOverrides.Find(o => o.Area == AutoArea.Building && o.BodyId == b.Id && o.FleetId == null);
-        var autoRow = Row(6);
-        autoRow.AddChild(Ui.Label("Automation", 13, Ui.Dim));
-        var levels = new List<(string, string)> { ("", $"As the empire ({Stewards.LevelFor(w, Side.Player, AutoArea.Building)})") }
-            .Concat(Enum.GetValues<AutoLevel>().Select(l => (l.ToString(), l.ToString()))).ToList();
-        autoRow.AddChild(Pick(levels, own?.Level.ToString() ?? "", k => _screen.IssueNow(new SetAutoLevelCommand(Side.Player, AutoArea.Building,
-            k == "" ? null : Enum.Parse<AutoLevel>(k), b.Id), "planet automation"),
-            "Auto lays down this planet's buildings, Advise suggests them under Needs you, Manual leaves them to you"));
-        col.AddChild(autoRow);
+        // Who builds here: this planet's own level, or the empire's (both set in the Automation menu).
+        col.AddChild(NeedsUi.AutoWord(_screen, w, AutoArea.Building, b.Id));
         var only = new CheckBox { Text = "Only what I can build here", ButtonPressed = _onlyHere, FocusMode = FocusModeEnum.None };
         only.AddThemeFontSizeOverride("font_size", 13);
         only.Toggled += on => _onlyHere = on;

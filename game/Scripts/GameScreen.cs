@@ -191,7 +191,7 @@ public partial class GameScreen : Node2D
     private const double StepBudgetMs = 12;
     private readonly System.Diagnostics.Stopwatch _stepClock = new();
 
-    /// <summary>The drop-down panel under the menu bar: Shipyard (V), Budget (E), Supply (G) or the Needs you list.</summary>
+    /// <summary>The drop-down panel under the menu bar: Shipyard (V), Budget (E) or Supply (G).</summary>
     public bool ShowEmpire { get; set; }
 
     /// <summary>The fleet whose ships and fittings are shown (null: none).</summary>
@@ -209,8 +209,6 @@ public partial class GameScreen : Node2D
     /// <summary>Which tab of the fleets screen is showing: "fleets" (the list) or "operations" (the map).</summary>
     public string FleetsTab { get; set; } = "fleets";
 
-    /// <summary>The planets list's tab: "worlds" or "holdings" (stations, satellites and claims).</summary>
-    public string PlanetsTab { get; set; } = "worlds";
     /// <summary>The ships screen (J): designs, models in service and the class tree.</summary>
     public bool ShowShips { get; set; }
     public int? FleetScreenId { get; set; }
@@ -250,9 +248,12 @@ public partial class GameScreen : Node2D
     /// <summary>The battle view's All fleets tab: orders go to every fleet of yours in the fight.</summary>
     public bool BattleAll { get; private set; }
 
+    private const string SandboxHint = "Battle sandbox: right-click the enemy fleet to plan an attack, then Enter";
+
     /// <summary>Open the battle view, on this fleet (or the selected one, or one in battle) and the enemy it faces.</summary>
     public void OpenBattle(int? fleetId = null)
     {
+        _main.DropToast(SandboxHint);
         _battleView = true;
         BattleAll = false;
         var w = Sim.World;
@@ -646,9 +647,9 @@ public partial class GameScreen : Node2D
             WatchEndings();
             WatchEnd();
             WatchRun();
-            WarTab.WatchCalls(Sim.World, _warCallsSeen, text => Alert(PauseEvent.CommandCall, text, () => { CloseMenuScreens(); FleetsTab = "war"; if (!ShowFleets) ToggleFleets(); }));
+            WarTab.WatchCalls(Sim.World, _warCallsSeen, text => Alert(PauseEvent.CommandCall, text, () => { CloseMenuScreens(); FleetsTab = "operations"; FleetScreen.ShowOps("war"); if (!ShowFleets) ToggleFleets(); }));
             EmpireTabs.WatchEvents(Sim.World, _eventsSeen, (text, stop) => Alert(stop ? PauseEvent.EventCall : PauseEvent.EventAutoPicked, text,
-                () => { ShowEmpire = true; EmpireTabWanted = EmpirePanel.Tab.Needs; }));
+                () => _hud.OpenTray()));
             // Pausing, or switching in or out of battle time: show where things really are now, so the
             // map neither stops part way back to the last step nor jumps when time runs again.
             if (switched || _paused) SnapToNow();
@@ -865,6 +866,7 @@ public partial class GameScreen : Node2D
         if (w.FindFleet(mineId) is not { Side: Side.Player } mine) return;
         var enemy = enemyId ?? Engagement_.EnemyFor(w, mine);
         _battleView = true;
+        _main.DropToast(SandboxHint);
         if (enemy is not int e || Sensors.Find(w, Side.Player, e, seat: true) == null)
         {
             if (!quiet) _main.Toast($"{mine.Name} has no enemy fleet in sight or on record");
@@ -1128,7 +1130,7 @@ public partial class GameScreen : Node2D
         _camera.Center = center;
         _camera.FitRadius(Math.Max(spread * 1.6, 120), instant: true);
         if (fleets.FirstOrDefault(f => f.Side == Side.Player) is Fleet mine) Select(mine.Id);
-        _main.Toast("Battle sandbox: right-click the enemy fleet to plan an attack, then Enter");
+        _main.Toast(SandboxHint);
     }
 
     public void ShowWholeSystem()
@@ -2326,6 +2328,7 @@ public partial class GameScreen : Node2D
             case Key.L: ToggleSide(); break;
             case Key.M: OrderMerge(); break;
             case Key.U: ToggleBattle(); break;
+            case Key.Escape when _hud.AutomationOpen: _hud.AutomationOpen = false; break;
             case Key.Escape when ShowEnd && Sim.World.Winner != null: CloseEnd(); break;
             case Key.Escape when BattleView: CloseBattle(); break;
             case Key.Tab when Engagement != null: CycleEngagement(key.ShiftPressed ? -1 : 1); break;

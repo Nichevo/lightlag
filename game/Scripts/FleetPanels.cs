@@ -39,6 +39,8 @@ public partial class FleetPanel : PanelContainer
     };
     private CheckBox _retreat = null!;
     private HBoxContainer _missionRow = null!;
+    private HBoxContainer _roleRow = null!;
+    private MenuButton _role = null!;
     private HBoxContainer _coverRow = null!;
     private OptionButton _cover = null!;
     private OptionButton _fireAt = null!;
@@ -47,6 +49,10 @@ public partial class FleetPanel : PanelContainer
     private OptionButton _autonomy = null!;
 
     /// <summary>The autonomy levels, in the menu's order, with what each does.</summary>
+    /// <summary>The same choices for the fleets screen.</summary>
+    internal static IReadOnlyList<(Stance Key, string Label)> StanceNames => Stances.Select(s => (s.Stance, s.Name)).ToList();
+    internal static IReadOnlyList<(AutonomyLevel Key, string Label)> LevelNames => Levels.Select(l => (l.Level, l.Name)).ToList();
+
     private static readonly (AutonomyLevel Level, string Name, string Tip)[] Levels =
     {
         (AutonomyLevel.Strict, "Strict", "Only its standing orders: it waits for yours, however long they take"),
@@ -194,6 +200,24 @@ public partial class FleetPanel : PanelContainer
         _autonomy.ItemSelected += i => { if (_fleet != null) _screen.OrderAutonomy(Levels[i].Level); };
         _missionRow.AddChild(_autonomy);
         box.AddChild(_missionRow);
+
+        // Role: which calls for help it answers by itself (its rules are on the fleets screen).
+        _roleRow = new HBoxContainer();
+        _roleRow.AddThemeConstantOverride("separation", 4);
+        var roleLabel = Ui.Label("Role", 13, Ui.Dim);
+        roleLabel.CustomMinimumSize = new Vector2(70, 0);
+        _roleRow.AddChild(roleLabel);
+        _role = new MenuButton { Flat = false, FocusMode = FocusModeEnum.None };
+        _role.AddThemeFontSizeOverride("font_size", 13);
+        _role.AboutToPopup += FillRoleMenu;
+        _role.GetPopup().IdPressed += id =>
+        {
+            if (_fleet != null) Main.Instance.RunGuarded("fleet role", () => _screen.IssueNow(new SetFleetRoleCommand(_fleet.Id, (FleetRole)(int)id), "fleet role"));
+        };
+        _roleRow.AddChild(_role);
+        _roleRow.AddChild(Ui.SmallButton("Rules ▸", () => { if (_fleet != null) { _screen.FleetsTab = "fleets"; _screen.OpenFleet(_fleet.Id); } },
+            "How far it goes, what odds it wants and when it stays put: on the fleets screen (K)"));
+        box.AddChild(_roleRow);
 
         // Cover and targeting (light lag): guard the protected ships, and what to shoot at.
         _coverRow = new HBoxContainer();
@@ -433,7 +457,7 @@ public partial class FleetPanel : PanelContainer
         if (!_boardRow.Visible) return;
         _boardShip.Visible = boarding == null;
         _boardNote.Text = boarding != null
-            ? $"Boarding {boarding.TargetName}: {boarding.Progress:P0} across, chance {Boarders.WinChance(w, boarding):P0} (Fleets › War)"
+            ? $"Boarding {boarding.TargetName}: {boarding.Progress:P0} across, chance {Boarders.WinChance(w, boarding):P0} (Fleets › Operations › Fights)"
             : $"{targets.Count} crippled enem{(targets.Count == 1 ? "y" : "ies")} in reach";
     }
 
@@ -469,7 +493,7 @@ public partial class FleetPanel : PanelContainer
             return sec;
         }
         _secOrders = Make("Orders", "Mission and autonomy, what to do in contact, cover and targeting, heat and weapons",
-            _orders, _missionRow, _coverRow, _heatRow, _heat, _fireRow);
+            _orders, _missionRow, _roleRow, _coverRow, _heatRow, _heat, _fireRow);
         _secRules = Make("Battle rules", "When the fleet pulls back from a fight; Hold on and Pull back now", _rules);
         _secSupply = Make("Supply", "Fuel and speed left, food and ammunition, cargo, and supply runs", _supplyText, _supplyRun, _tenderStays, _getSupplies);
         _secShips = Make("Ships", "Each ship's bars; ⓘ opens a ship's card with its full status; ⇱ splits one ship off to give it its own orders; tick several and press Split to make a new fleet", _shipList, _splitHere, _barsKey, _fittings);
@@ -507,6 +531,20 @@ public partial class FleetPanel : PanelContainer
     // The Feint targets and decoy mimics listed in the More menu, by their place in it.
     private readonly List<int> _feintTargets = new();
     private readonly List<(string Class, int Ships)> _mimics = new();
+
+    private void FillRoleMenu()
+    {
+        var popup = _role.GetPopup();
+        popup.Clear();
+        if (Main.Instance.Sim is not { } sim || _fleet == null) return;
+        var now = FleetScreen.Wanted(sim.World, _fleet).Role;
+        foreach (var r in HelpCalls.RolesFor(sim.World, _fleet))
+        {
+            popup.AddRadioCheckItem(HelpCalls.RoleName(r), (int)r);
+            popup.SetItemChecked(popup.ItemCount - 1, r == now);
+            popup.SetItemTooltip(popup.ItemCount - 1, HelpCalls.RoleHelp(r));
+        }
+    }
 
     private void FillMoreMenu()
     {
@@ -1255,6 +1293,13 @@ public partial class FleetPanel : PanelContainer
         if (_cover.Selected != (int)f.Cover) _cover.Select((int)f.Cover);
         if (_fireAt.Selected != (int)f.FireAt) _fireAt.Select((int)f.FireAt);
         _mission.Text = MissionText(w, f) + " ▾";
+        _roleRow.Visible = mine && w.Loop;
+        if (_roleRow.Visible)
+        {
+            var (role, _, landsIn) = FleetScreen.Wanted(w, f);
+            _role.Text = HelpCalls.RoleName(role) + (landsIn != null ? " (on its way) ▾" : " ▾");
+            _role.TooltipText = HelpCalls.RoleHelp(role);
+        }
         var level = Array.FindIndex(Levels, x => x.Level == f.Autonomy);
         if (level >= 0 && _autonomy.Selected != level) _autonomy.Select(level);
         var flying = f.Flight is { Started: true } || f.Velocity.Length > 1e-9;

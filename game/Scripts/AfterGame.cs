@@ -508,30 +508,22 @@ public partial class ControlGraph : Control
         if (World is not World w) return;
         var font = ThemeDB.FallbackFont;
         var rect = new Rect2(44, 30, Size.X - 56, Size.Y - 58);
-        DrawRect(rect, new Color(1, 1, 1, 0.03f));
         var sides = w.History.Select(r => r.Side).Distinct().OrderBy(s => (int)s).ToList();
         if (w.History.Count == 0 || sides.Count == 0) return;
         var firstDay = w.History.Min(r => r.Day);
-        var lastDay = Math.Max(firstDay + 1, w.History.Max(r => r.Day));
+        // The end itself can fall after the last day written down: leave room for its mark.
+        var lastDay = Math.Max(firstDay + 1, Math.Max(w.History.Max(r => r.Day), (int)Math.Ceiling(Points.Select(m => m.Hour / 24).DefaultIfEmpty(0).Max())));
         Vector2 P(double day, double v) => new(rect.Position.X + (float)((day - firstDay) / (lastDay - firstDay)) * rect.Size.X, rect.End.Y - (float)v * rect.Size.Y);
 
-        for (var i = 0; i <= 4; i++)
-        {
-            var y = P(firstDay, i / 4.0).Y;
-            DrawLine(new Vector2(rect.Position.X, y), new Vector2(rect.End.X, y), new Color(1, 1, 1, 0.06f), 1);
-            DrawString(font, new Vector2(0, y + 4), $"{i * 25} %", HorizontalAlignment.Left, 40, 11, Ui.Dim);
-        }
-        var tip = P(firstDay, Planets.D.TipShare).Y;
-        DrawDashedLine(new Vector2(rect.Position.X, tip), new Vector2(rect.End.X, tip), new Color(Ui.Text, 0.5f), 1, 4);
-        DrawString(font, new Vector2(rect.End.X - 80, tip - 4), $"{Planets.D.TipShare:P0} tips it", HorizontalAlignment.Left, -1, 11, Ui.Dim);
-        DrawString(font, new Vector2(rect.Position.X, rect.End.Y + 18), $"day {firstDay}", HorizontalAlignment.Left, -1, 11, Ui.Dim);
-        DrawString(font, new Vector2(rect.End.X - 60, rect.End.Y + 18), $"day {lastDay}", HorizontalAlignment.Left, -1, 11, Ui.Dim);
+        ChartLook.Frame(this, rect, firstDay, lastDay, i => $"{i * 25} %");
+        ChartLook.TipLine(this, rect);
 
         foreach (var side in sides)
         {
-            var pts = w.History.Where(r => r.Side == side).OrderBy(r => r.Day).Select(r => P(r.Day, r.Control)).ToArray();
-            if (pts.Length >= 2) DrawPolyline(pts, Ui.SideColor(side), side == Side.Player ? 2.5f : 2f, true);
+            var pts = w.History.Where(r => r.Side == side).OrderBy(r => r.Day).Select(r => P(r.Day, r.Control)).ToList();
+            ChartLook.Line(this, rect, pts, Ui.SideColor(side), fill: side == Side.Player ? 0.16f : 0.05f);
         }
+        ChartLook.Battles(this, w, rect, firstDay, lastDay);
         var legend = new Vector2(rect.Position.X + 8, rect.Position.Y - 10);
         foreach (var side in sides)
         {

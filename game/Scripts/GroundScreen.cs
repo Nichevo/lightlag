@@ -5,7 +5,7 @@ using Side = Lightlag.Sim.Core.Side;
 namespace Lightlag.Game;
 
 /// <summary>
-/// A ground fight on a planet's board (from the War tab or the planet panel): the usual board with the
+/// A ground fight on a planet's board (from the Fights pane or the planet panel): the usual board with the
 /// buildings and their names, and over it who holds each tile, the front, badges on the buildings that
 /// matter to the fight, troop chips and the landing zone. On the right: the plan (Blitz, Methodical,
 /// Starve), the numbers, the calls waiting, pull out, and what has happened. Esc or Back closes it.

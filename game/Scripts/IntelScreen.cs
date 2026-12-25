@@ -7,8 +7,8 @@ namespace Lightlag.Game;
 /// <summary>
 /// The intelligence screen (I): what you know about the rival and how sure you are. It fills the space under the
 /// top bar. Tabs: Overview (a dashboard: likely next move with Show on map and Guard, estimates against yours,
-/// intel level, race, their file on you, latest notes), Their plans (cards and a listening map), Fleets and lanes,
-/// Planets, Technology (their kit against yours, their ideas you are learning with Queue now, ways to learn more,
+/// intel level, race, their file on you, latest notes), Their plans (cards and a listening map), Fleets and planets
+/// (with their supply lanes and raids), Technology (their kit against yours, their ideas you are learning with Queue now, ways to learn more,
 /// their research overheard at level 4) and, with three races, Contact. Old facts are greyed with their age, so a
 /// guess is never mistaken for a fact.
 /// </summary>
@@ -31,7 +31,7 @@ public partial class IntelScreen : PanelContainer
     private int? _askBody;
     private bool _broadcast;
 
-    public enum Tab { Overview, Plans, Fleets, Planets, Technology, Contact }
+    public enum Tab { Overview, Plans, Fleets, Technology, Contact }
 
     /// <summary>A tab to open on the next refresh (an alert's click), then cleared.</summary>
     public static Tab? Ask;
@@ -90,7 +90,6 @@ public partial class IntelScreen : PanelContainer
             case Tab.Overview: Overview(w, f, level); break;
             case Tab.Plans: PlansTab(w, f, level); break;
             case Tab.Fleets: Fleets(w, f, level); break;
-            case Tab.Planets: PlanetsTab(w, f); break;
             case Tab.Technology: Technology(w, f, level); break;
             case Tab.Contact: ContactTab(w, f); break;
         }
@@ -148,7 +147,7 @@ public partial class IntelScreen : PanelContainer
     private static string TabName(Tab t) => t switch
     {
         Tab.Plans => "Their plans",
-        Tab.Fleets => "Fleets and lanes",
+        Tab.Fleets => "Fleets and planets",
         _ => t.ToString(),
     };
 
@@ -156,8 +155,7 @@ public partial class IntelScreen : PanelContainer
     {
         Tab.Overview => "Next move, estimates against yours, intel level, race and what they know of you",
         Tab.Plans => "Plans overheard in their order traffic, and a map of where you can hear them",
-        Tab.Fleets => "Their fleets as last seen, their supply lanes and their raids on your cargo",
-        Tab.Planets => "Their planets: people and industry when looked at",
+        Tab.Fleets => "Their fleets as last seen, their planets when looked at, their supply lanes and their raids on your cargo",
         Tab.Technology => "Their kit against yours, their ideas you are learning, and how to learn more",
         _ => "Their tongue, and offers (three races only)",
     };
@@ -514,7 +512,7 @@ public partial class IntelScreen : PanelContainer
                       + " A plan heard twice is surer; False order traffic can plant plans that never come.", Ui.Dim, 12);
     }
 
-    // ---- Fleets and lanes ----------------------------------------------------------------------------
+    // ---- Fleets and planets ----------------------------------------------------------------------------
 
     private void Fleets(World w, IntelFile f, int level)
     {
@@ -539,6 +537,7 @@ public partial class IntelScreen : PanelContainer
                 "Close this screen and centre the map where it was last seen"));
         }
         if (!any) Text(card, "No rival fleet seen yet", Ui.Dim);
+        RivalPlanets(w, f, cols[0]);
         var lanesCard = Card(cols[1], "Their supply lanes");
         var lanes = w.Lanes.Where(l => l.SeenBy == Side.Player).OrderByDescending(l => Lanes.Confidence(w, l)).ToList();
         if (lanes.Count == 0) Text(lanesCard, "None yet: watch their cargo ships under way to find their runs", Ui.Dim);
@@ -573,11 +572,9 @@ public partial class IntelScreen : PanelContainer
         return (near != null ? $"near {near.Name}" : "in deep space") + (moving ? $", moving {Format.Speed(x.Velocity.Length)}" : ", stopped");
     }
 
-    // ---- Planets -------------------------------------------------------------------------------------
-
-    private void PlanetsTab(World w, IntelFile f)
+    private void RivalPlanets(World w, IntelFile f, Control col)
     {
-        var card = Card(_box, "Rival planets: who holds them is plain; people and industry when looked at");
+        var card = Card(col, "Rival planets: who holds them is plain; people and industry when looked at");
         var g = Table(card, "PLANET", "PEOPLE", "INDUSTRY", "BUILDINGS", "LOOKED AT", "");
         foreach (var p in f.Planets.OrderBy(p => p.BodyId))
         {

@@ -5,9 +5,9 @@ using Side = Lightlag.Sim.Core.Side;
 namespace Lightlag.Game;
 
 /// <summary>
-/// One line along the bottom of the map with the top Needs you items (supply gaps, fleets in trouble, key
-/// news), most urgent first. Click an item to go there; ◀ ▶ scroll the line. With UrgentOnly (battle) it
-/// shows Urgent items only.
+/// One line along the bottom of the map with the latest news, newest first (what needs you is on the badge and in
+/// its tray). Click an item to go there; ◀ ▶ scroll the line. In the battle view, where the tray can't open, it
+/// shows the Urgent needs instead.
 /// </summary>
 public partial class BottomBar : PanelContainer
 {
@@ -16,7 +16,10 @@ public partial class BottomBar : PanelContainer
     private int _offset;
     private string _shape = "";
 
-    /// <summary>Show only Urgent items (in a battle).</summary>
+    /// <summary>How long a line of news stays (days).</summary>
+    private const double NewsDays = 10;
+
+    /// <summary>Show the Urgent needs, not the news (in a battle).</summary>
     public bool UrgentOnly { get; set; }
 
     public BottomBar() : this(_ => { }) { }
@@ -41,27 +44,38 @@ public partial class BottomBar : PanelContainer
         _ => new Color("6fb6ff"),
     };
 
+    /// <summary>One line entry: what it says, its colour, the tooltip and where a click goes.</summary>
+    private sealed record Entry(string Text, Color Color, string Tip, Action? Click);
+
+    private IEnumerable<Entry> Entries(World w)
+    {
+        if (UrgentOnly)
+            return Economy.Of(w, Side.Player).Needs.Where(n => n.Level == NeedLevel.Urgent)
+                .OrderBy(n => n.Hour).ThenBy(n => n.Key, StringComparer.Ordinal)
+                .Select(n => new Entry(n.Text, Ui.Danger, $"{n.Level}: {n.Text}\nClick to go there", () => _jump(n)));
+        return Main.Instance.News.Where(n => w.Hour - n.Hour <= NewsDays * 24).Reverse()
+            .Select(n => new Entry(n.Text, w.Hour - n.Hour <= 24 ? Ui.Text : Ui.Dim, $"{GameTime.Format(n.Hour)}: {n.Text}" + (n.Click != null ? "\nClick to go there" : ""), n.Click));
+    }
+
     public void Refresh(World w, float width)
     {
-        var needs = Economy.Of(w, Side.Player).Needs.Where(n => !UrgentOnly || n.Level == NeedLevel.Urgent)
-            .OrderBy(n => n.Level).ThenBy(n => n.Hour).ThenBy(n => n.Key, StringComparer.Ordinal).ToList();
-        Visible = needs.Count > 0;
+        var entries = Entries(w).ToList();
+        Visible = entries.Count > 0;
         if (!Visible) return;
-        _offset = Math.Clamp(_offset, 0, Math.Max(0, needs.Count - 1));
-        var shape = $"{width}|{_offset}|{UrgentOnly}|" + string.Join(";", needs.Select(n => n.Key + n.Text));
+        _offset = Math.Clamp(_offset, 0, Math.Max(0, entries.Count - 1));
+        var shape = $"{width}|{_offset}|{UrgentOnly}|" + string.Join(";", entries.Select(n => n.Tip + n.Color));
         if (shape == _shape || Ui.MouseHeld) return;
         _shape = shape;
         Ui.ClearChildren(_row);
-        var back = Ui.SmallButton("◀", () => { _offset = Math.Max(0, _offset - 1); _shape = ""; }, "Earlier items");
+        var back = Ui.SmallButton("◀", () => { _offset = Math.Max(0, _offset - 1); _shape = ""; }, UrgentOnly ? "Earlier items" : "Newer news");
         back.Disabled = _offset == 0;
         _row.AddChild(back);
-        var room = width - 120;
+        var room = width - 130;
         var shown = 0;
-        foreach (var n in needs.Skip(_offset))
+        foreach (var n in entries.Skip(_offset))
         {
-            var need = n;
-            var b = Ui.SmallButton(n.Text, () => _jump(need), $"{n.Level}: {n.Text}\nClick to go there");
-            b.AddThemeColorOverride("font_color", ColorOf(n.Level));
+            var b = Ui.SmallButton(n.Text.Replace('\n', ' '), n.Click ?? (() => { }), n.Tip);
+            b.AddThemeColorOverride("font_color", n.Color);
             b.AddThemeFontSizeOverride("font_size", 13);
             var wide = b.GetCombinedMinimumSize().X;
             if (wide > room)
@@ -76,8 +90,8 @@ public partial class BottomBar : PanelContainer
             shown++;
             _row.AddChild(b);
         }
-        var more = needs.Count - _offset - shown;
-        var next = Ui.SmallButton(more > 0 ? $"▶ {more} more" : "▶", () => { _offset = Math.Min(needs.Count - 1, _offset + 1); _shape = ""; }, "Later items");
+        var more = entries.Count - _offset - shown;
+        var next = Ui.SmallButton(more > 0 ? $"▶ {more} more" : "▶", () => { _offset = Math.Min(entries.Count - 1, _offset + 1); _shape = ""; }, UrgentOnly ? "Later items" : "Older news");
         next.Disabled = more <= 0;
         _row.AddChild(next);
     }

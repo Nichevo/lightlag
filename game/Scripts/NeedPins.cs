@@ -169,7 +169,7 @@ public partial class NeedPins : Control
                         // A fold of several places: zoom in on it so the pins come apart.
                         _screen.Camera.Center = _screen.Camera.ToWorld(pin.At);
                         _screen.Camera.SetScale(_screen.Camera.TargetScale * 3);
-                        if (PlayerInfo.Tray != TrayMode.Off) _hud.TrayOpen = true;
+                        _hud.TrayOpen = true;
                         _hud.SelectedNeed = first.Key;
                         return;
                     }

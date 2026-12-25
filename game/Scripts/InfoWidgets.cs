@@ -72,6 +72,9 @@ public partial class WoundBars : Control
     public static readonly string[] Names = { "Hull", "Weapons", "Engines", "Defence", "Crew" };
     private readonly double[] _values = new double[5];
 
+    /// <summary>Write each percentage beside its name (the ship card; the fleet panel keeps them in the tooltip).</summary>
+    public bool Numbers { get; set; }
+
     public WoundBars()
     {
         CustomMinimumSize = new Vector2(330, 26);
@@ -85,6 +88,7 @@ public partial class WoundBars : Control
 
     public void Set(World w, IReadOnlyList<Ship> ships)
     {
+        if (Numbers) CustomMinimumSize = new Vector2(330, 40);
         if (ships.Count == 0) return;
         var all = ships.Select(s => Of(w, s)).ToList();
         var tips = new List<string>();
@@ -110,6 +114,7 @@ public partial class WoundBars : Control
             DrawRect(new Rect2(x, 2, w, 6), new Color(1, 1, 1, 0.08f));
             DrawRect(new Rect2(x, 2, w * v, 6), BarColor(v));
             DrawString(font, new Vector2(x, 22), Names[i], HorizontalAlignment.Left, w, 11, Ui.Dim);
+            if (Numbers) DrawString(font, new Vector2(x, 36), $"{v:P0}", HorizontalAlignment.Left, w, 12, v < 0.7 ? BarColor(v) : Ui.Text);
         }
     }
 }

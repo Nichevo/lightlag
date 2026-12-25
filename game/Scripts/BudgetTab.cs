@@ -476,20 +476,7 @@ public sealed class BudgetTab
         var bs = Budget.Of(w, Side.Player);
         Heading("Who sets the shares");
         var row = Row();
-        var now = Stewards.LevelFor(w, Side.Player, AutoArea.Budget);
-        foreach (var level in Enum.GetValues<AutoLevel>())
-        {
-            var l = level;
-            var b = Small(level.ToString(), () => _screen.IssueNow(new SetAutoLevelCommand(Side.Player, AutoArea.Budget, l), "setting automation"), level switch
-            {
-                AutoLevel.Auto => "Automation sets the shares from what is queued and what is under threat, and notes each move",
-                AutoLevel.Advise => "It works out the shares it wants and offers them in Needs you as one line you can accept",
-                _ => "Your shares stand until you change them, even if something waits",
-            });
-            b.CustomMinimumSize = new Vector2(70, 26);
-            if (level == now) b.Modulate = Ui.Player;
-            row.AddChild(b);
-        }
+        row.AddChild(NeedsUi.AutoWord(_screen, w, AutoArea.Budget));
         var last = Ui.Label("", 12, Ui.Dim);
         last.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         last.CustomMinimumSize = new Vector2(Width, 0);
