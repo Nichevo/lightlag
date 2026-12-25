@@ -10,6 +10,9 @@ public sealed class HazardsData
     /// <summary>Contested prizes (see Prizes).</summary>
     public PrizesData Prizes { get; set; } = new();
 
+    /// <summary>Start situations (see StartSituations).</summary>
+    public StartsData Starts { get; set; } = new();
+
     public double RockHitsPerDay { get; set; } = 0.04;
     public double RockSpeedMmPerHour { get; set; } = 300;
     public double RockHitHull { get; set; } = 0.04;

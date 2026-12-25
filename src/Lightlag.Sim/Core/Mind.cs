@@ -4,7 +4,12 @@ namespace Lightlag.Sim.Core;
 
 // ---- Settings and data --------------------------------------------------------------------------
 
-public enum Difficulty { Easy, Normal }
+/// <summary>
+/// How sharply a computer side plays. Easy slips and wants better odds; Hard thinks twice as often, times its attacks
+/// with flares and contested prizes, strikes where it last saw the enemy thin and builds against the ship mix it has
+/// seen. None of them gets bonus resources or extra sight. (Hard comes last so saved numbers keep their meaning.)
+/// </summary>
+public enum Difficulty { Easy, Normal, Hard }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum Personality { Raider, Expander, Turtle, Trader, Hunter, Opportunist }
@@ -22,7 +27,7 @@ public sealed record GameOptions(List<AiSetup>? Ai = null, LightSetup? Light = n
     bool? FuelTypes = null, bool? Hazards = null, EventRate? Events = null, string? PlayerRace = null, string? RivalRace = null,
     bool? Ironman = null, string? ThirdRace = null, bool? ContactOffers = null, bool? Budget = null,
     double? PlanetOrbitSlowdown = null, bool? EarlyEndings = null, Learned? Learned = null, MapSetup? Map = null, bool? Prizes = null,
-    bool? ResearchVariety = null, bool StartResearch = false)
+    bool? ResearchVariety = null, bool StartResearch = false, bool? Situations = null)
 {
     public static GameOptions VsRival(Difficulty difficulty) => new(new List<AiSetup> { new(Side.Rival, difficulty) });
 
@@ -35,7 +40,11 @@ public sealed record GameOptions(List<AiSetup>? Ai = null, LightSetup? Light = n
 }
 
 public sealed record AiRange(double Min, double Max);
-public sealed record AiThinkHours(double Easy, double Normal);
+public sealed record AiThinkHours(double Easy, double Normal, double Hard = 3);
+
+/// <summary>Hard's numbers (ai.json "hard"; see the comment there).</summary>
+public sealed record AiHard(double OpeningOdds = 0.85, double OpeningSeenDays = 5, double LookAu = 0.25, double LookDays = 30,
+    double ThinShare = 0.5, double ThinBonus = 1.6, double UnknownScore = 0.85, int MixShips = 4, double MixDays = 60, double MixPull = 0.6);
 public sealed record AiEasy(double ExtraRatio, double SlipChance);
 
 public sealed record PersonalityData(
@@ -67,7 +76,7 @@ public sealed record AiData(
     Dictionary<string, PersonalityData> Personalities, AutomationData? Automation = null, double FightRatio = 0.9,
     double DefendOwnRatio = 0.8, double HuntOdds = 1.2, double CampaignAfterDays = 20, int CampaignMinShips = 3,
     double CampaignRelief = 0.5, double CampaignMaxDays = 60, double GunValue = 60, double MirrorShare = 1.15, double FocusDays = 20,
-    double RestlessAfterDays = 45, double RestlessDays = 120, double RestlessMax = 0.35);
+    double RestlessAfterDays = 45, double RestlessDays = 120, double RestlessMax = 0.35, AiHard? Hard = null);
 
 /// <summary>
 /// The player's automation (see Stewards): each area's starting level, and how it learns: after
@@ -108,6 +117,22 @@ public sealed class FleetJob
 }
 
 public sealed record Thought(double Hour, string Text);
+
+/// <summary>Hard: the last time it had eyes on an enemy colony, and the enemy power it saw there then.</summary>
+public sealed class Look
+{
+    public int BodyId { get; set; }
+    public double Hour { get; set; }
+    public double Power { get; set; }
+}
+
+/// <summary>Hard: the ship classes of one enemy fleet as last identified, and when.</summary>
+public sealed class SeenFleet
+{
+    public int FleetId { get; set; }
+    public double Hour { get; set; }
+    public List<string> Classes { get; set; } = new();
+}
 
 /// <summary>
 /// Leanings a computer side rolls at the start of each game on top of its personality (and that drift a
@@ -250,6 +275,16 @@ public sealed class MindState
     /// <summary>Battles fought so far, and the day of the last one (a long quiet makes the side restless).</summary>
     public int BattlesSeen { get; set; }
     public double LastBattleDay { get; set; }
+
+    /// <summary>Hard: its last look at each enemy colony (see Mind's thin spots), and the enemy fleets it has identified.</summary>
+    public List<Look> Looks { get; set; } = new();
+    public List<SeenFleet> SeenFleets { get; set; } = new();
+
+    /// <summary>Hard: rounds of thinking so far (every other one is a quick look, see Mind's Thinker.Quick).</summary>
+    public int Rounds { get; set; }
+
+    /// <summary>Hard: the opening it is using now ("" for none: see Mind's openings), shown in the debug view.</summary>
+    public string Opening { get; set; } = "";
 
     /// <summary>What it is mostly trying to do now, and why.</summary>
     public string Goal { get; set; } = "Getting started";
@@ -421,6 +456,13 @@ public static class Mind
             sb.AppendLine($"- Attack ratio now {m.Ratio:0.00} (rolled {m.BaseRatio:0.00}); first probe from day {m.FirstProbeDay:0}");
             sb.AppendLine($"- Own power {m.OwnPower:0}; guesses the enemy at {m.EnemyPowerGuess:0}");
             sb.AppendLine($"- Goal: {m.Goal}");
+            if (m.Difficulty == Difficulty.Hard)
+            {
+                sb.AppendLine($"- Opening: {(m.Opening != "" ? m.Opening : "none now")}");
+                if (SeenMix(w, m) is var (ships, share)) sb.AppendLine($"- Seen {ships} enemy warships, {share:P0} with missiles");
+                foreach (var l in m.Looks)
+                    sb.AppendLine($"- Last look at {w.FindBody(l.BodyId)?.Name}: {l.Power:0} enemy power, {GameTime.Format(l.Hour)}");
+            }
             sb.AppendLine($"- Research: " + (m.ResearchFocus != "" ? $"leans to {m.ResearchFocus} ({m.ResearchFocusWhy})" : "no lean") + " until "
                           + GameTime.Format(m.ResearchFocusUntilHour)
                           + (m.ResearchTaste.Length == ResearchValue.Broad.Length ? "; taste " + string.Join(", ", ResearchValue.Broad.Select((a, i) => $"{a} {m.ResearchTaste[i]:0.00}")) : ""));
@@ -447,7 +489,45 @@ public static class Mind
         if (m.Thoughts.Count > 40) m.Thoughts.RemoveAt(0);
     }
 
-    public static double ThinkHours(Difficulty d) => d == Difficulty.Easy ? A.ThinkHours.Easy : A.ThinkHours.Normal;
+    public static double ThinkHours(Difficulty d) => d switch
+    {
+        Difficulty.Easy => A.ThinkHours.Easy,
+        Difficulty.Hard => A.ThinkHours.Hard,
+        _ => A.ThinkHours.Normal,
+    };
+
+    /// <summary>Hard's numbers.</summary>
+    public static AiHard H => A.Hard ?? new AiHard();
+
+    /// <summary>Jobs that take a fleet out to attack (a flare's glare hides them).</summary>
+    private static bool Attacking(FleetJob j) => j.Kind is JobKind.Strike or JobKind.Hunt or JobKind.Ambush or JobKind.Strafe || j.Kind == JobKind.Claim && j.Campaign;
+
+    /// <summary>
+    /// A flare is coming: does this side, run by a Hard mind, use it to hide (its fleets show half their signature in
+    /// the glare, and take all of the radiation)? Only while it has fleets out on the attack. Other sides shelter.
+    /// </summary>
+    public static bool UsesGlare(World w, Side side) =>
+        Of(w, side) is { Difficulty: Difficulty.Hard } m
+        && m.Jobs.Any(j => Attacking(j) && w.FindFleet(j.FleetId) is Fleet f && f.ShipIds.Count > 0 && f.OrbitBodyId != Economy.ShipyardOf(w, side)?.Id);
+
+    /// <summary>
+    /// Hard's read of the enemy's ship mix: warships identified (each enemy fleet's last close look within mixDays) and
+    /// the share of them that fight with missiles (a ship with both counts half). Null: not enough seen yet.
+    /// </summary>
+    public static (int Ships, double MissileShare)? SeenMix(World w, MindState m)
+    {
+        double missiles = 0, guns = 0;
+        foreach (var f in m.SeenFleets.Where(f => w.Hour - f.Hour <= H.MixDays * 24))
+            foreach (var c in f.Classes)
+            {
+                if (!GameData.ShipClasses.TryGetValue(c, out var cls) || cls.Cargo > 0) continue;
+                if (cls.Missiles > 0 && cls.Railguns > 0) { missiles += 0.5; guns += 0.5; }
+                else if (cls.Missiles > 0) missiles++;
+                else if (cls.Railguns > 0) guns++;
+            }
+        var ships = (int)Math.Round(missiles + guns);
+        return ships < H.MixShips ? null : (ships, missiles / (missiles + guns));
+    }
 
     /// <summary>Called at each whole hour.</summary>
     public static void Update(Simulation sim)
@@ -540,6 +620,7 @@ public static class Mind
         }
 
         private bool Easy => _m.Difficulty == Difficulty.Easy;
+        private bool Hard => _m.Difficulty == Difficulty.Hard;
 
         /// <summary>Easy rivals now and then skip a check, as a distracted player would.</summary>
         private bool Slip() => Easy && _rng.Chance(A.Easy.SlipChance);
@@ -549,6 +630,12 @@ public static class Mind
             if (_home == null) return; // no shipyard: nothing to plan from (the game is about to end)
             Nerve();
             Believe();
+            if (Hard)
+            {
+                Watch();
+                Openings();
+                if (_m.Rounds++ % 2 == 1) { Quick(); return; }
+            }
             Quiet();
             Focus();
             CleanJobs();
@@ -754,6 +841,12 @@ public static class Mind
         /// <summary>The attack ratio it uses now: lower when desperate.</summary>
         private double Want => Desperate() ? Math.Min(_m.Ratio, 1.0) : _m.Ratio;
 
+        /// <summary>
+        /// Hard, during an opening (a flare, enemy ships tied down at a prize): it settles for somewhat worse odds on a
+        /// campaign. Not on a strike at the enemy shipyard: overnight runs showed those cost it more than they won.
+        /// </summary>
+        private double OpeningFactor => Hard && _m.Opening != "" ? H.OpeningOdds : 1;
+
         private void Believe()
         {
             // Sightings it has (what its sensors saw). Recent ones only for planning.
@@ -772,6 +865,82 @@ public static class Mind
             var seen = _known.Sum(SightingPower);
             _m.EnemyPowerGuess = Math.Round(Math.Max(seen, Math.Min(fromEconomy, mirror)), 1);
             _m.OwnPower = Math.Round(War(_side), 1);
+        }
+
+        // ---- Hard: thin spots, the mix it has seen, openings -----------------------------------------
+
+        /// <summary>
+        /// Hard's in-between look: only its fleets' safety and fights; the plans wait for the next full round.
+        /// (Overnight runs showed that planning every 3 hours sent more hunts and strikes and lost more ships.)
+        /// </summary>
+        private void Quick()
+        {
+            foreach (var f in Mine().ToList()) CheckFleet(f);
+            FireControlAll();
+        }
+
+        /// <summary>
+        /// Hard keeps a note of what it sees: the enemy power round each enemy colony whenever one of its fleets or
+        /// colonies is close enough to look (lookAu), and each enemy fleet's classes from its last close look. Only
+        /// what its own sensors give it, as for the player.
+        /// </summary>
+        private void Watch()
+        {
+            var eyes = _w.Fleets.Where(f => f.Side == _side && f.ShipIds.Count > 0 && f.Position.IsFinite).Select(f => f.Position)
+                .Concat(_w.Bodies.Where(b => b.Owner == _side).Select(b => b.Position)).ToList();
+            var reach = H.LookAu * _au;
+            foreach (var b in Economy.Claimable(_w).Where(b => b.Owner == _enemy))
+            {
+                if (!eyes.Any(e => Vec2.Distance(e, b.Position) <= reach)) continue;
+                var look = _m.Looks.Find(l => l.BodyId == b.Id);
+                if (look == null) _m.Looks.Add(look = new Look { BodyId = b.Id });
+                look.Hour = _w.Hour;
+                look.Power = Math.Round(EnemyNear(b.Position, A.DangerRadiusAu * _au, 24), 1);
+            }
+            _m.Looks.RemoveAll(l => _w.FindBody(l.BodyId)?.Owner != _enemy || _w.Hour - l.Hour > H.LookDays * 24);
+            foreach (var s in _known.Where(s => s.Classes.Count > 0 && !Decoys.SeenThrough(s)))
+            {
+                var seen = _m.SeenFleets.Find(f => f.FleetId == s.FleetId);
+                if (seen == null) _m.SeenFleets.Add(seen = new SeenFleet { FleetId = s.FleetId, Hour = -1 });
+                if (s.ClassesHour <= seen.Hour) continue;
+                seen.Hour = s.ClassesHour;
+                seen.Classes = s.Classes.ToList();
+            }
+            _m.SeenFleets.RemoveAll(f => _w.Hour - f.Hour > H.MixDays * 24);
+        }
+
+        /// <summary>
+        /// Hard's campaign pick: a colony it last saw thin (under thinShare of what it would send, within lookDays)
+        /// scores thinBonus times; one it has not looked at lately, unknownScore times (it would be going in blind).
+        /// </summary>
+        private double ThinScore(Body b, double free)
+        {
+            if (_m.Looks.Find(l => l.BodyId == b.Id) is not Look look) return H.UnknownScore;
+            return look.Power <= H.ThinShare * free ? H.ThinBonus : 1;
+        }
+
+        /// <summary>
+        /// Hard looks for an opening: a solar flare it knows of, coming or on (everyone's sensors are dazzled), or
+        /// enemy warships tied down at an open contested prize far from home. While one lasts it settles for
+        /// openingOdds of the odds it usually wants before a campaign.
+        /// </summary>
+        private void Openings()
+        {
+            var was = _m.Opening;
+            var now = "";
+            if (_w.Hour < _w.FlareUntilHour || _w.Events.Any(e => e.Side == _side && e.Kind == "flare" && !e.Done && !e.Hit))
+                now = "a solar flare dazzles every side's sensors";
+            else if (Prizes.On(_w))
+                foreach (var p in Prizes.Live(_w).Where(p => p.Open(_w)))
+                {
+                    var tied = _known.Where(s => _w.Hour - s.Hour <= H.OpeningSeenDays * 24 && Vec2.Distance(s.Position, p.At) <= 2 * Prizes.D.ReachMm)
+                        .Sum(SightingPower);
+                    if (tied < 2 * A.EnemyShipValue) continue;
+                    now = $"about {tied:0} enemy power is tied down at the {p.Name.ToLowerInvariant()}";
+                    break;
+                }
+            _m.Opening = now;
+            if (now != "" && now != was) Note($"Opening: {now}; a campaign now needs only {H.OpeningOdds:P0} of the odds it usually wants");
         }
 
         /// <summary>Fighting power: armed ships only (freighters, tankers, settlers and troop ships add nothing).</summary>
@@ -1547,10 +1716,11 @@ public static class Mind
                 var local = EnemyNear(b.Position, A.DangerRadiusAu * _au, 10 * 24);
                 var guess = local + Planets.Count(b, Planets.Guns) * A.GunValue + (Economy.Fort(_w, b) is Starbase st ? A.GunValue * 2 * Starbases.Guns(st) / 6 * st.Armour / Math.Max(1, Starbases.MaxArmour(st)) : 0)
                             + unseen * A.CampaignRelief;
-                if (free < guess * Fight * CampaignOdds) continue;
+                if (free < guess * Fight * CampaignOdds * OpeningFactor) continue;
                 var days = TravelDays(from, b, ClaimSpeed);
                 if (double.IsInfinity(days) || days > A.CampaignMaxDays) continue;
                 var score = (b.Industry + 0.05 * b.PopK + 1) * _p.TakeHeldWeight / (1 + days / 10) * _rng.Range(0.85, 1.15);
+                if (Hard) score *= ThinScore(b, free);
                 if (score > bestScore) { best = b; bestScore = score; bestGuess = guess; }
             }
             if (best == null)
@@ -1563,8 +1733,11 @@ public static class Mind
             if (group == null) return false;
             var power = War(group);
             SetGoal("Campaign", $"{power:0} power to take {best.Name}, against about {bestGuess:0} there or able to come");
+            var thin = Hard && _m.Looks.Find(l => l.BodyId == best.Id) is Look look && ThinScore(best, free) > 1
+                ? $"; last seen thin there on day {look.Hour / 24 + 1:0} ({look.Power:0} power)" : "";
             Send(group, best, JobKind.Claim, ClaimSpeed, Core.Stance.Engage,
-                $"campaign: take enemy-held {best.Name} ({best.Industry:0} Industry a day); about {bestGuess:0} enemy power there or able to come");
+                $"campaign: take enemy-held {best.Name} ({best.Industry:0} Industry a day); about {bestGuess:0} enemy power there or able to come"
+                + thin + (OpeningFactor < 1 ? $"; {_m.Opening}" : ""));
             if (_m.JobOf(group.Id) is FleetJob job) job.Campaign = true;
             return group.Flight != null;
         }
@@ -1925,9 +2098,21 @@ public static class Mind
             // Under decapitation a second destroyer comes early: without one the flagship can never leave home.
             if (!Easy && _w.Light is { On: true, Decapitation: true } && warships >= 3 && Successors().Count == 0
                 && !orders.Any(o => o.Kind == OrderKind.Ship && o.Key == "missile-destroyer")) return "missile-destroyer";
-            if (!Easy && _rng.Chance(0.25 * _m.Lean.BigShips) && Economy.CanQueue(_w, _side, OrderKind.Ship, "cruiser") == null) return "cruiser";
-            if (!Easy && _rng.Chance(0.15 * _m.Lean.Escorts) && Economy.CanQueue(_w, _side, OrderKind.Ship, "escort") == null) return "escort";
+            // Hard builds against the mix it has seen: frigates close fast on missile ships, destroyers outrange
+            // railgun frigates; escorts' point defence against missiles, cruisers' armour against railguns.
+            var mix = Hard ? SeenMix(_w, _m) : null;
+            var missileShare = mix?.MissileShare ?? 0.5;
+            var bigFactor = mix != null ? 1.5 - missileShare : 1;
+            var escortFactor = mix != null ? 0.5 + 1.5 * missileShare : 1;
+            if (!Easy && _rng.Chance(0.25 * _m.Lean.BigShips * bigFactor) && Economy.CanQueue(_w, _side, OrderKind.Ship, "cruiser") == null) return "cruiser";
+            if (!Easy && _rng.Chance(0.15 * _m.Lean.Escorts * escortFactor) && Economy.CanQueue(_w, _side, OrderKind.Ship, "escort") == null) return "escort";
             var frigateShare = Easy ? 0.6 : Math.Clamp(_p.FrigateShare - _m.Lean.Missiles, 0.1, 0.9);
+            if (mix is var (ships, share))
+            {
+                frigateShare = Math.Clamp(frigateShare + H.MixPull * (share - frigateShare), 0.1, 0.9);
+                if (!_m.Thoughts.Any(t => t.Text.StartsWith("Builds against", StringComparison.Ordinal) && _w.Hour - t.Hour < 10 * 24))
+                    Note($"Builds against what it has seen: {share:P0} of {ships} enemy warships fight with missiles, so {frigateShare:P0} of new warships are frigates");
+            }
             return _rng.Chance(frigateShare) ? "gun-frigate" : "missile-destroyer";
         }
 

@@ -169,7 +169,7 @@ public partial class NewGameScreen : MarginContainer
         {
             var l = level;
             var b = Ui.SmallButton(level.ToString(), () => { M.DifficultyChoice = l; Changed(); },
-                l == Difficulty.Easy ? "Rivals that build and fight less sharply: for learning the game" : "Rivals that play by your rules at full strength");
+                Ui.DifficultyTip(l));
             b.CustomMinimumSize = new Vector2(100, 34);
             levels.AddChild(b);
             _levelButtons.Add((l, b));
@@ -263,6 +263,8 @@ public partial class NewGameScreen : MarginContainer
         Row("Events", EventsPick(), "How often events come (flares, finds, reactor faults, rock strikes, defectors, comets): the same for the rival. Each has an Auto pick");
         Tick("Contested prizes", M.PrizesChoice, v => M.PrizesChoice = v,
             "Two or three prizes in the middle game that every side sees coming, between your territory and the rival's: a derelict cruiser to board and keep, a helium-3 comet to mine, an old relay that sees far. Hold one with warships, with no enemy warships there, to win it. Off: none");
+        Tick("Start situations", M.SituationsChoice, v => M.SituationsChoice = v,
+            "Each game draws one named twist, shown when it starts and the same for every side: close neighbours, a long way round, a rich world between you, poor homes with rich moons, a restless sun, an early prize or thin stores. Off: the usual start");
         Tick("People everywhere", M.SpreadPeopleChoice, v => M.SpreadPeopleChoice = v,
             "Planets start with a few independent people instead of empty: hold orbit to win them over");
         Tick("Hazards", M.HazardsChoice, v => M.HazardsChoice = v,

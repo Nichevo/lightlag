@@ -170,6 +170,9 @@ public partial class Main : Node
     /// <summary>Contested prizes for the next new game (on by default).</summary>
     public bool PrizesChoice { get; set; } = true;
 
+    /// <summary>Start situations for the next new game: one named twist drawn at the start (on by default).</summary>
+    public bool SituationsChoice { get; set; } = true;
+
     /// <summary>What the rivals of new games learn from past games (see Lessons): overnight runs and your games, overnight runs only, or nothing.</summary>
     public LearnMode LearnChoice { get; set; } = LearnMode.All;
 
@@ -242,7 +245,7 @@ public partial class Main : Node
                 Hazards = HazardsChoice, Events = EventsChoice, PlayerRace = PlayerRaceChoice, RivalRace = RivalRaceChoice,
                 Ironman = IronmanChoice, ContactOffers = ContactOffersChoice, Budget = BudgetChoice, ThirdRace = ThirdRaceChoice == Races.None ? null : ThirdRaceChoice,
                 PlanetOrbitSlowdown = PlanetOrbitsChoice, EarlyEndings = EarlyEndingsChoice, Prizes = PrizesChoice, Learned = LearnedForNewGame(),
-                ResearchVariety = ResearchVarietyChoice, StartResearch = true,
+                ResearchVariety = ResearchVarietyChoice, StartResearch = true, Situations = SituationsChoice,
             };
             if (watch) options = options.Watch(difficulty);
             Sim = Simulation.NewGame(Scenarios.TestSystem, s, Log, Build, options: options);

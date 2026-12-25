@@ -44,15 +44,19 @@ The games are computer against computer: the rival AI (M6) runs both sides, each
 picked personality. The summary counts who won, how and on what day, and has a balance table by
 personality. Each game's day-by-day numbers go to `stats\game-NNN-seed-S.csv` in the run folder.
 Other match-ups for a batch run: `--pilot easy` (both Easy), `--pilot easy-v-normal` (an Easy player side
-against a Normal rival), `--pilot test-v-ai` (the old random test pilot against the rival) and
+against a Normal rival), `--pilot hard` (both Hard), `--pilot hard-v-normal` (a Hard player side against a
+Normal rival: the Hard win rate says how much stronger Hard plays), `--pilot test-v-ai` (the old random test pilot against the rival) and
 `--pilot test` (the test pilot on both sides).
+
+Start situations (one twist per game, see `StartSituations.cs`): on in the nightly run (`--no-situations` turns
+them off), off in a batch run unless `--situations`. Each game's line names its twist.
 
 Races: `--player-race` and `--rival-race` take `human`, `hive`, `lattice` or `random` (each game rolls its own);
 `--third-race` adds a second rival for a three-race game (`none` by default). A
 batch run plays humans on both sides unless asked; the nightly run plays random races, so both races get
 played every night, and its summary has a Races table (wins by race, mirror games left out).
 
-To watch one game's AI decisions: `Lightlag.Headless ai-trace --seed S --days D --every N [--easy]` prints
+To watch one game's AI decisions: `Lightlag.Headless ai-trace --seed S --days D --every N [--easy|--hard]` prints
 each side's goal and each fleet's job every N days.
 
 ## Screen panel timing

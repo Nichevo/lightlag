@@ -12,7 +12,7 @@ public sealed record GameResult(
     string? WinReason = null, string? PlayerMind = null, string? RivalMind = null, SideEnd? Player = null, SideEnd? Rival = null,
     double? WarshipsMid = null, double[]? WarshipCurve = null, double WorstStepMs = 0, long WorstStepTick = 0,
     string? PlayerRace = null, string? RivalRace = null, string? ThirdRace = null, SideEnd? Third = null, string? Map = null, bool Swapped = false,
-    string? Prizes = null, string? Decoys = null);
+    string? Prizes = null, string? Decoys = null, string? Situation = null);
 
 /// <summary>One side at the end of a batch game (for the summary).</summary>
 public sealed record SideEnd(int Planets, int Ships, double Power, int ShipsBuilt, int ShipsLost, int Battles, int PlanetsClaimed, double ShipyardArmour,
@@ -50,8 +50,8 @@ public static class Batch
         var scenario = opts.Get("scenario") ?? Scenarios.TestSystem;
         var strict = !opts.Has("lenient");
         var pilot = opts.Get("pilot") ?? "ai";
-        if (pilot is not ("ai" or "test" or "easy" or "easy-v-normal" or "test-v-ai"))
-            throw new ArgumentException("--pilot must be ai, easy, easy-v-normal, test-v-ai or test");
+        if (pilot is not ("ai" or "test" or "easy" or "easy-v-normal" or "hard" or "hard-v-normal" or "test-v-ai"))
+            throw new ArgumentException("--pilot must be ai, easy, easy-v-normal, hard, hard-v-normal, test-v-ai or test");
         // --lag 1 plays with real light lag, --lag 0.1 with light ten times slower; off by default.
         _light = opts.Get("lag") is string lag
             ? new LightSetup(true, double.Parse(lag, System.Globalization.CultureInfo.InvariantCulture)) : null;
@@ -69,10 +69,12 @@ public static class Batch
         _noVariety = opts.Has("no-research-variety");
         // --no-prizes: no contested prizes (to compare games with and without them).
         _noPrizes = opts.Has("no-prizes");
+        // --situations / --no-situations: a start situation (one twist) in every game; on overnight, off in a batch.
+        _situations = opts.Has("situations") || (nightly && !opts.Has("no-situations"));
         // The rival's memory (see Lessons): computer-vs-computer games are written to <data>/rival-memory.json unless
         // --no-memory; --learn has every computer side start from what that memory teaches (off by default, so the
         // overnight comparisons stay random).
-        _remember = !opts.Has("no-memory") && pilot is "ai" or "easy" or "easy-v-normal";
+        _remember = !opts.Has("no-memory") && pilot is "ai" or "easy" or "easy-v-normal" or "hard" or "hard-v-normal";
         _learn = opts.Has("learn");
         _dataRoot = data.Root;
         // --orbits 1|3|5: how many times slower than true time planets go round (default 5; moons are always 5).
@@ -124,6 +126,7 @@ public static class Batch
                               + (r.Map != null ? $"  map {r.Map}{(r.Swapped ? " swapped" : "")}" : "")
                               + (r.Prizes != null ? $"  prizes [{r.Prizes}]" : "")
                               + (r.Decoys != null ? $"  decoys [{r.Decoys}]" : "")
+                              + (r.Situation != null ? $"  start {r.Situation}" : "")
                               + (r.Error != null ? $"  {r.Error}" : ""));
         }
 
@@ -197,7 +200,7 @@ public static class Batch
     private static (string? Player, string? Rival) _races;
 
     private static GameOptions? OptionsForRules(string pilot) =>
-        _light == null && _autonomy == null && _rules == default && !_noHazards && !_noBudget && !_noEndings && !_noPrizes && _events == null && _orbits == null ? BaseOptions(pilot) is GameOptions basic ? basic with { ChoiceSpread = HeadlessSpread } : null
+        _light == null && _autonomy == null && _rules == default && !_noHazards && !_noBudget && !_noEndings && !_noPrizes && !_situations && _events == null && _orbits == null ? BaseOptions(pilot) is GameOptions basic ? basic with { ChoiceSpread = HeadlessSpread } : null
             : (BaseOptions(pilot) ?? new GameOptions()) with
             {
                 ChoiceSpread = HeadlessSpread,
@@ -206,7 +209,7 @@ public static class Batch
                 Happiness = _rules.NoHappiness ? false : null, SupplyLines = _rules.NoSupply ? false : null, FuelTypes = _rules.SingleFuel ? false : null,
                 Hazards = _noHazards ? false : null, Events = _events, Budget = _noBudget ? false : null,
                 PlanetOrbitSlowdown = _orbits, EarlyEndings = _noEndings ? false : null, Prizes = _noPrizes ? false : null,
-                ResearchVariety = _noVariety ? false : null,
+                ResearchVariety = _noVariety ? false : null, Situations = _situations ? true : null,
             };
 
     private static bool _noHazards;
@@ -216,6 +219,7 @@ public static class Batch
     private static bool _noEndings;
     private static bool _noVariety;
     private static bool _noPrizes;
+    private static bool _situations;
 
     /// <summary>Fake fleets in a game: drones built, feints sent and enemy drones seen through, per side (null: none at all).</summary>
     private static string? DecoyLine(World w)
@@ -237,6 +241,8 @@ public static class Batch
         "test" => null,
         "easy" => GameOptions.AiVsAi(Difficulty.Easy),
         "easy-v-normal" => new GameOptions(new List<AiSetup> { new(Side.Player, Difficulty.Easy), new(Side.Rival, Difficulty.Normal) }),
+        "hard" => GameOptions.AiVsAi(Difficulty.Hard),
+        "hard-v-normal" => new GameOptions(new List<AiSetup> { new(Side.Player, Difficulty.Hard), new(Side.Rival, Difficulty.Normal) }),
         "test-v-ai" => GameOptions.VsRival(Difficulty.Normal),
         _ => GameOptions.AiVsAi(),
     };
@@ -246,6 +252,8 @@ public static class Batch
         "test" => "test pilot on both sides",
         "easy" => "computer on both sides, Easy",
         "easy-v-normal" => "player side Easy computer, rival Normal computer",
+        "hard" => "computer on both sides, Hard",
+        "hard-v-normal" => "player side Hard computer, rival Normal computer",
         "test-v-ai" => "player side test pilot, rival Normal computer",
         _ => "computer on both sides, Normal",
     };
@@ -308,7 +316,7 @@ public static class Batch
                 Sides.Three(w) ? Economy.Of(w, Side.Third).Race : null, Sides.Three(w) ? SideEnd.Of(w, Side.Third) : null,
                 w.Map.Seeded ? w.Map.Code : null, map?.SwapHomes == true,
                 w.Prizes.Count > 0 ? string.Join("; ", w.Prizes.Select(p => $"{p.Kind} d{p.OpenHour / 24:0}: {(p.Holder?.ToString() ?? (p.Open(w) ? "open" : p.Over ? "nobody" : "not yet"))}")) : null,
-                DecoyLine(w));
+                DecoyLine(w), w.Situation?.Id);
         }
         catch (Exception ex)
         {
