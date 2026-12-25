@@ -72,6 +72,9 @@ public sealed class World
     /// <summary>The twist this game started with (see StartSituations); null: none.</summary>
     public StartSituation? Situation { get; set; }
 
+    /// <summary>Fleet commanders of every side, serving, in reserve and lost (see Admirals).</summary>
+    public List<Admiral> Admirals { get; set; } = new();
+
     /// <summary>A solar flare: every side's sensors are dazzled until this hour (see Events).</summary>
     public double FlareUntilHour { get; set; } = -1e9;
 
@@ -283,6 +286,9 @@ public sealed class GameRules
 
     /// <summary>Start situations: each game draws one named twist at the start (see StartSituations). Chosen at game start only.</summary>
     public bool Situations { get; set; }
+
+    /// <summary>Admirals: named fleet commanders whose traits nudge their fleets' standing orders (see Admirals). Chosen at game start only.</summary>
+    public bool Admirals { get; set; }
 }
 
 public enum EventRate { Off, Rare, Normal, Lively }

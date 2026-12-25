@@ -165,6 +165,7 @@ namespace Lightlag.Sim.Core;
 [JsonDerivedType(typeof(SetEarlyEndingsCommand), "setEarlyEndings")]
 [JsonDerivedType(typeof(SetMimicCommand), "setMimic")]
 [JsonDerivedType(typeof(FeintCommand), "feint")]
+[JsonDerivedType(typeof(AppointAdmiralCommand), "appointAdmiral")]
 [JsonDerivedType(typeof(TakeOverCommand), "takeOver")]
 [JsonDerivedType(typeof(DebugCrashCommand), "debugCrash")]
 [JsonDerivedType(typeof(DebugBreakRuleCommand), "debugBreakRule")]

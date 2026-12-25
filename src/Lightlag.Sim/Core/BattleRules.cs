@@ -117,7 +117,7 @@ public static class BattleRules
             PullBack(sim, f, "is overheated this close to the sun and pulls out to cool");
             return;
         }
-        var rule = Effective(f);
+        var rule = Admirals.Nudge(w, f, Effective(f));
         if (rule.ShipRule && ships.Count > 1) ShipRule(sim, f, rule);
         else if (rule.ShipRule && ships.Count == 1 && ShipShouldLeave(w, ships[0], rule) && !f.HoldOn)
         {
@@ -146,7 +146,7 @@ public static class BattleRules
     /// <summary>That side's ships within contact range are far stronger than this fleet (see OutgunnedRatio).</summary>
     private static bool Outgunned(World w, Fleet f, Side enemy) =>
         w.Fleets.Where(e => e.Side == enemy && Vec2.Distance(e.Position, f.Position) <= GameData.Combat.ContactRangeMm).Sum(e => Strength(w, e))
-        > OutgunnedRatio * Math.Max(1e-9, Strength(w, f));
+        > Admirals.Outgunned(w, f, OutgunnedRatio) * Math.Max(1e-9, Strength(w, f));
 
     /// <summary>
     /// The enemy waiting right outside that this small fleet would slip away from as soon as it left (null: none). A freighter
@@ -461,6 +461,7 @@ public static class BattleRules
     public static void OnBattleOver(Simulation sim, Battle b)
     {
         Crews.OnBattleOver(sim, b);
+        Admirals.OnBattleOver(sim, b);
         AfterBattle.OnBattleOver(sim, b);
     }
 

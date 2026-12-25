@@ -152,11 +152,12 @@ public static class Chases
             // a quarry that keeps ahead for days is let go: endless chases kept battles from ever ending.
             var gapNow = Vec2.Distance(f.Position, Sensors.Predict(w, f.Side, c.TargetFleetId, now) ?? s.Guess(now));
             if (c.ClosestHour <= 0 || gapNow < c.ClosestGap * 0.98) { c.ClosestGap = gapNow; c.ClosestHour = now; }
-            if (now - c.ClosestHour > GiveUpHours && !f.Maneuvering)
+            var giveUp = Admirals.ChaseHours(w, f, GiveUpHours);
+            if (now - c.ClosestHour > giveUp && !f.Maneuvering)
             {
                 f.Chase = null;
                 sim.Log.Info("fleet", $"{f.Name} gives up the chase", new { fleetId = f.Id, targetFleetId = c.TargetFleetId, hours = Math.Round(now - c.StartHour) });
-                Autonomy.Report(sim, f, $"{f.Name} gives up chasing {s.Name}: it has not closed in for {GiveUpHours / 24:0} days. "
+                Autonomy.Report(sim, f, $"{f.Name} gives up chasing {s.Name}: it has not closed in for {giveUp / 24:0} days. "
                                         + (Posts.AfterChase(w, f) is Body post ? $"It goes back to its post at {post.Name}." : "It flies on to where it was heading and waits there."), NoteKind.StandingOrder);
                 continue;
             }

@@ -398,6 +398,7 @@ public static class Boarders
     {
         var w = sim.World;
         var loser = target.Side;
+        Admirals.OnCaptured(sim, target, loser);
         if (w.FleetOf(target) is Fleet old)
         {
             old.ShipIds.Remove(target.Id);

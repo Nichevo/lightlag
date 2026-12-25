@@ -164,7 +164,12 @@ public partial class FleetRules : VBoxContainer
         var preset = f.Rule.Preset;
         var source = f.RuleByHand ? "set by hand" : $"Auto for {BattleRules.SituationName(BattleRules.Situation(w, f))}";
         var text = $"{EmpireTabs.PresetName(preset)} ({source})";
-        if (f.FightPower > 0 && f.Rule.StrengthLost is double line and < 1)
+        // The admiral's traits move the lines a little: say so, and use the moved line below.
+        var rule = Admirals.Nudge(w, f, BattleRules.Effective(f));
+        if (Admirals.Of(w, f) is Admiral a && a.Traits.Any(t => t is AdmiralTrait.Bold or AdmiralTrait.Wary or AdmiralTrait.Steady))
+            text += $" · {a.Name}{Admirals.TraitsText(a)}: pulls back at {rule.StrengthLost:P0} lost"
+                    + (rule.ShipsDown > 0 ? $" or {Wording.Count(rule.ShipsDown, "ship")} down" : "") + $", hurt ships leave below {rule.ShipHullBelow:P0} hull";
+        if (f.FightPower > 0 && rule.StrengthLost is double line and < 1)
         {
             var lost = 1 - (Stats.Power(w, f) + f.FightPulledPower) / f.FightPower;
             text += $" · in this fight lost {Math.Max(0, lost):P0} of strength, pulls back at {line:P0}";

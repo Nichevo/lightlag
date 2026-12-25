@@ -25,5 +25,23 @@
       "storm": ["Vector 12", "Signal", "Carrier", "Pulse", "Waveform", "Harmonic", "Interference", "Static"],
       "any": ["Node 1", "Node 2", "Node 3", "Node 5", "Node 8", "Node 13", "Vector 1", "Vector 4", "Array 1", "Array 7", "Cache", "Buffer", "Parity", "Checksum", "Daemon", "Thread", "Process", "Iterator", "Recursion", "Halting", "Proof", "Lemma", "Theorem", "Quorum", "Consensus", "Relay 6", "Gate 11", "Cipher", "Hash", "Fork"]
     }
+  },
+  "admiralsComment": "Fleet commanders (see Admirals): a title, then a first and a last name picked from the game's seed, never two alike in one game. Edit freely.",
+  "admirals": {
+    "human": {
+      "title": "Admiral",
+      "first": ["Ada", "Tomas", "Ines", "Rafe", "Mira", "Joss", "Talia", "Oren", "Petra", "Lukas", "Noor", "Emeric", "Sana", "Dov", "Iris", "Callum", "Yara", "Bram", "Lena", "Teodor", "Asha", "Kit", "Vera", "Milo"],
+      "last": ["Rook", "Varga", "Okafor", "Lindqvist", "Marsh", "Tanaka", "Quill", "Brennan", "Sorel", "Halloran", "Mbeki", "Castell", "Ivers", "Novak", "Achterberg", "Delacroix", "Haldane", "Osei", "Pryce", "Vance", "Kowal", "Rennick", "Sato", "Thorne"]
+    },
+    "hive": {
+      "title": "Broodmarshal",
+      "first": ["Kessh", "Ixxa", "Torr", "Vresh", "Ullu", "Zekk", "Mirr", "Ankh", "Sssa", "Orro", "Klik", "Theth"],
+      "last": ["of the Deep Gallery", "of the Ninth Chamber", "of the Root Tunnels", "of the Amber Cells", "of the Low Warren", "of the Hollow Spire", "of the Wet Halls", "of the First Clutch"]
+    },
+    "lattice": {
+      "title": "Overseer",
+      "first": ["Prime", "Sigma", "Delta", "Kappa", "Omega", "Theta", "Lambda", "Tau", "Rho", "Epsilon"],
+      "last": ["3", "7", "11", "19", "23", "31", "42", "64", "101", "256"]
+    }
   }
 }

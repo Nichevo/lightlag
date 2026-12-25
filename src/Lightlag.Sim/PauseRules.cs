@@ -4,7 +4,7 @@ namespace Lightlag.Sim;
 public enum PauseEvent
 {
     EnemySpotted, BattleStarts, FarBattle, EnemyClosing, PlanetClaimed, ShipyardAttacked, CommandCall, EventCall,
-    EventAutoPicked, ResearchDone, ShipLaunched, PlanetChangedHands, SupplyNote, EnemyInbound, PlanHeard, PrizeNews, DecoyNews,
+    EventAutoPicked, ResearchDone, ShipLaunched, PlanetChangedHands, SupplyNote, EnemyInbound, PlanHeard, PrizeNews, DecoyNews, AdmiralNews,
 }
 
 /// <summary>
@@ -46,7 +46,7 @@ public sealed class PauseRules
     {
         Watchful => e switch
         {
-            PauseEvent.ResearchDone or PauseEvent.ShipLaunched or PauseEvent.EventAutoPicked or PauseEvent.PlanHeard or PauseEvent.PrizeNews or PauseEvent.DecoyNews => PauseResponse.Notice,
+            PauseEvent.ResearchDone or PauseEvent.ShipLaunched or PauseEvent.EventAutoPicked or PauseEvent.PlanHeard or PauseEvent.PrizeNews or PauseEvent.DecoyNews or PauseEvent.AdmiralNews => PauseResponse.Notice,
             PauseEvent.SupplyNote or PauseEvent.PlanetChangedHands => PauseResponse.Slow,
             _ => PauseResponse.Pause,
         },
@@ -79,6 +79,7 @@ public sealed class PauseRules
         PauseEvent.PlanHeard => "Rival plan overheard",
         PauseEvent.PrizeNews => "Contested prize news",
         PauseEvent.DecoyNews => "Fake fleet seen through",
+        PauseEvent.AdmiralNews => "Admiral earns a trait or is lost",
         PauseEvent.PlanetClaimed => "Rival claiming one of your planets",
         PauseEvent.ShipyardAttacked => "Shipyard under attack",
         PauseEvent.CommandCall => "Boarding, landing or after-battle call",

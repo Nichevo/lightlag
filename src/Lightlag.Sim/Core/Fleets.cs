@@ -701,13 +701,16 @@ public static class Fleets
             Position = position,
             Autonomy = w.Sides[(int)side].DefaultAutonomy,
         };
+        var cameFrom = new Dictionary<int, int>();
         foreach (var s in ships)
         {
+            if (s.FleetId != 0) cameFrom[s.Id] = s.FleetId;
             fleet.ShipIds.Add(s.Id);
             s.FleetId = fleet.Id;
         }
         w.Fleets.Add(fleet);
         Arrange(w, fleet);
+        if (cameFrom.Count > 0) Admirals.AfterSplit(w, fleet, cameFrom);
         return fleet;
     }
 

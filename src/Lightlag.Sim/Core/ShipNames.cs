@@ -4,6 +4,9 @@ namespace Lightlag.Sim.Core;
 public sealed class NamesData
 {
     public Dictionary<string, Dictionary<string, List<string>>> Races { get; set; } = new();
+
+    /// <summary>Admiral names by race (see Admirals).</summary>
+    public Dictionary<string, AdmiralNames> Admirals { get; set; } = new();
 }
 
 /// <summary>

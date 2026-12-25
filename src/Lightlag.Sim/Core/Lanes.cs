@@ -424,6 +424,7 @@ public static class Lanes
         t.AmbushCatches++;
         Choices.Note(w, raider.Side, "raid", $"caught a {what}", "", $"ships {raider.ShipIds.Count}");
         if (w.BattleOf(raider) is Battle fight) fight.For(raider.Side).CargoCaught++;
+        Admirals.OnCatch(sim, raider, what);
         if (raider.ZoneId is int zid && w.Zones.Find(z => z.Id == zid) is Zone zone) zone.Catches++;
         if (cargo != null && w.Bodies.Where(b => b.Owner == raider.Side && b.Board != null).OrderBy(b => Vec2.Distance(b.Position, at)).ThenBy(b => b.Id).FirstOrDefault() is Body store)
         {

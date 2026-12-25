@@ -496,7 +496,7 @@ public partial class FleetPanel : PanelContainer
 
     private const int MoreRename = 30, MoreLock = 31, MoreRepairHurt = 40, MoreRepairAll = 41, MoreHelp = 42;
     private const int MoreRoute = 1, MoreMerge = 2, MoreEngagement = 3, MoreFittings = 4, MoreSinks = 5, MoreDrone = 6, MorePull = 7,
-        MoreSections = 8, MoreMines = 9, MoreSalvo = 20, MoreDrop = 10, MoreFeint = 200, MoreMimic = 600, MoreJoin = 1000;
+        MoreSections = 8, MoreMines = 9, MoreSalvo = 20, MoreDrop = 10, MoreFeint = 200, MoreMimic = 600, MoreJoin = 1000, MoreAdmiral = 100;
 
     // The Feint targets and decoy mimics listed in the More menu, by their place in it.
     private readonly List<int> _feintTargets = new();
@@ -536,6 +536,7 @@ public partial class FleetPanel : PanelContainer
                 locked != null ? $"Can't: {locked}. Unlock it, or move single ships on the fleets screen (K)" : "Fly to it and merge: to where it will stop, or on intercept tracks if it is drifting on");
         }
         if (f.Side == Side.Player) AddDecoyItems(w, f, popup, Add);
+        if (f.Side == Side.Player) AddAdmiralItems(w, f, popup, Add);
         popup.AddSeparator();
         Add("Battle view (U)", MoreEngagement, Lightlag.Sim.Core.Engagement.EnemyFor(w, f) != null, "Weapon reach, closest pass, missiles and ways to play it");
         Add("Ships and fittings", MoreFittings, true, "Each ship's drawing, slots and modules");
@@ -606,6 +607,36 @@ public partial class FleetPanel : PanelContainer
             }
     }
 
+    // The admirals listed in the More menu, by their place in it.
+    private readonly List<int> _admiralItems = new();
+
+    /// <summary>Admirals in the More menu: who can take command of this fleet (from the reserve, or from a fleet alongside), and why not.</summary>
+    private void AddAdmiralItems(World w, Fleet f, PopupMenu popup, Action<string, int, bool, string> add)
+    {
+        _admiralItems.Clear();
+        if (!Admirals.On(w) || !Admirals.Wants(w, f)) return;
+        var now = Admirals.Of(w, f);
+        var others = Admirals.OfSide(w, Side.Player).Where(a => a != now && a.State != AdmiralState.Lost)
+            .OrderBy(a => a.State).ThenByDescending(a => a.Traits.Count).ThenBy(a => a.Id).Take(MoreFeint - MoreAdmiral).ToList();
+        if (others.Count == 0) return;
+        popup.AddSeparator(now != null ? $"Admiral: {now.Name}{Admirals.TraitsText(now)}. Put another in command" : "Admiral: put one in command");
+        foreach (var a in others)
+        {
+            var problem = Admirals.AppointProblem(w, f, a);
+            var where = a.State switch
+            {
+                AdmiralState.Serving => Admirals.FleetOf(w, a) is Fleet o ? $"commands {o.Name}" : "serving",
+                AdmiralState.Returning => "on the way home",
+                _ => "in reserve",
+            };
+            _admiralItems.Add(a.Id);
+            add($"{a.Name}{Admirals.TraitsText(a)}, {where}", MoreAdmiral + _admiralItems.Count - 1, problem == null,
+                problem != null ? $"Can't: {problem}"
+                    : (a.Traits.Count > 0 ? string.Join(". ", a.Traits.Select(t => $"{Admirals.Name(t)}: {Admirals.Effect(t)}")) + ". " : "No traits yet. ")
+                      + (now != null ? (a.State == AdmiralState.Serving ? $"{now.Name} takes their place." : $"{now.Name} goes ashore to the reserve.") : ""));
+        }
+    }
+
     private void PickMore(int id)
     {
         if (_screen.SelectedFleet is not Fleet f) return;
@@ -636,6 +667,9 @@ public partial class FleetPanel : PanelContainer
             case >= MoreMimic when id - MoreMimic < _mimics.Count:
                 var (cls, n) = _mimics[id - MoreMimic];
                 _screen.IssueNow(new SetMimicCommand(f.Id, cls, n), "decoy mimic");
+                break;
+            case >= MoreAdmiral and < MoreFeint when id - MoreAdmiral < _admiralItems.Count:
+                _screen.IssueNow(new AppointAdmiralCommand(f.Id, _admiralItems[id - MoreAdmiral]), "appoint admiral");
                 break;
             case >= MoreFeint when id - MoreFeint < _feintTargets.Count:
                 _screen.IssueNow(new FeintCommand(f.Id, _feintTargets[id - MoreFeint]), "feint");
@@ -962,6 +996,7 @@ public partial class FleetPanel : PanelContainer
         if (mine)
         {
             lines.Add(Doing(w, f));
+            if (Admirals.Line(w, f) is string admiral) lines.Add(admiral);
             if (w.Light.On && Light.DelayHours(w, Side.Player, f.Position) is var lag and > 0)
                 lines.Add($"{Format.Lag(lag)} of light from the flagship each way. News is gathered once a game hour, so what you see can be up to an hour older");
             lines.Add(Motion(w, f));

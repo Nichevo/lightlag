@@ -47,7 +47,7 @@ public sealed record ReportMark(double Hour, bool Visible);
 public sealed record FleetNote(int Id, Side Side, int FleetId, double Hour, double ArriveHour, string Text, NoteKind Kind = NoteKind.OwnDecision);
 
 /// <summary>Why a fleet did something without a live order: its own choice (autonomy), a standing order it was given, or running low on supplies.</summary>
-public enum NoteKind { OwnDecision, StandingOrder, Supply }
+public enum NoteKind { OwnDecision, StandingOrder, Supply, Admiral }
 
 /// <summary>An order travelling at light speed from a side's flagship to where it takes effect.</summary>
 public sealed class Transit
