@@ -186,6 +186,12 @@ public partial class ToastStack : VBoxContainer
         AddChild(new Toast(text, folder, onClick));
     }
 
+    /// <summary>Takes every message down (a new game starts: the last game's news is no use).</summary>
+    public void Clear()
+    {
+        foreach (var t in GetChildren().OfType<Toast>()) t.QueueFree();
+    }
+
     /// <summary>Kept under whatever is at the top of the screen now (worked out from the window, so it never slides off the edge).</summary>
     public override void _Process(double delta)
     {

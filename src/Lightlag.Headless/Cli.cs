@@ -43,6 +43,10 @@ public static class Cli
           logs    <file.jsonl | folder> [--level warn] [--area rule] [--text words] [--seed S] [--days A-B] [--max N]
                   Searches game logs. --level shows that level and worse.
 
+          challenges [--id hold-pale|break-blockade|convoy] [--watch] [--every N] [--seed S]
+                  Plays the short challenges with nobody giving orders (--watch: a computer mind plays your side) and prints
+                  how each ended, with the fleets every N days. Also checks each replays exactly. A quick test bed for a build.
+
         Data folder: --data-dir, else the LIGHTLAG_DATA environment variable, else ./data.
         """;
 
@@ -65,6 +69,7 @@ public static class Cli
                 "logs" => LogSearch.Run(opts),
                 "ai-trace" => AiTrace.Run(opts),
                 "maps" => MapsReport.Run(opts),
+                "challenges" => ChallengeRuns.Run(opts),
                 _ => Fail($"Unknown command '{args[0]}'.\n\n{Usage}"),
             };
         }

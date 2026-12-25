@@ -1121,6 +1121,7 @@ public static class Economy
         if (w.Winner != null) return "The game is over";
         if (kind == OrderKind.Ship)
         {
+            if (Challenges.NoBuilding(w) is string challenge) return challenge;
             if (!GameData.ShipClasses.TryGetValue(key, out var cls)) return $"Unknown ship class '{key}'";
             if (cls.Needs.Length > 0 && !Tech.Has(w, side, cls.Needs)) return $"Needs {GameData.Research(cls.Needs).Name}";
             if (ShipyardOf(w, side) == null) return "No shipyard";

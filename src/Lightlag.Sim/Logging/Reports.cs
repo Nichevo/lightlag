@@ -98,6 +98,7 @@ public static class Reports
             md.AppendLine($"- Seed: {sim.World.Seed}");
             md.AppendLine($"- Map: {sim.World.Map.Describe()}");
             if (sim.World.Situation is { } start) md.AppendLine($"- Start situation: {start.Name}");
+            if (sim.World.Challenge != null) md.AppendLine($"- {Challenges.Summary(sim.World)} Now: {Challenges.Progress(sim.World)}");
             foreach (var line in Admirals.Summary(sim.World)) md.AppendLine($"- Admiral: {line}");
             md.AppendLine($"- Game time: {GameTime.Format(sim.World.Tick)} (tick {sim.World.Tick})");
             md.AppendLine($"- Rule failures this game: {sim.RuleViolations}");

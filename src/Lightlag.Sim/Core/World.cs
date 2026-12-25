@@ -72,6 +72,9 @@ public sealed class World
     /// <summary>The twist this game started with (see StartSituations); null: none.</summary>
     public StartSituation? Situation { get; set; }
 
+    /// <summary>The short challenge this game is (see Challenges); null: an ordinary game.</summary>
+    public ChallengeState? Challenge { get; set; }
+
     /// <summary>Fleet commanders of every side, serving, in reserve and lost (see Admirals).</summary>
     public List<Admiral> Admirals { get; set; } = new();
 

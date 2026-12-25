@@ -66,7 +66,9 @@ public sealed class Simulation
     {
         build ??= log.Build;
         var rng = new SimRandom(seed);
-        var world = sandbox != null ? Scenarios.Sandbox(sandbox, seed, rng) : Scenarios.Create(scenario, seed, rng, options?.RandomStarts == true,
+        var world = sandbox != null ? Scenarios.Sandbox(sandbox, seed, rng)
+            : options?.Challenge is string challenge ? Scenarios.Challenge(challenge, seed, rng)
+            : Scenarios.Create(scenario, seed, rng, options?.RandomStarts == true,
             threeSides: options?.ThirdRace is string third && third != Races.None, map: options?.Map);
         Orbits.Slow(world, options?.PlanetOrbitSlowdown ?? Orbits.DefaultPlanetSlowdown);
         if (sandbox == null)
@@ -92,6 +94,7 @@ public sealed class Simulation
             Planets.EnsureStarted(world);
             ResearchRolls.Setup(world, seed);
             StartSituations.Setup(world, seed, log);
+            if (options?.Challenge is string id) Challenges.Setup(world, id, log);
         }
         if (sandbox == null) Mind.Setup(world, options, seed);
         if (sandbox == null && options?.Light is LightSetup light)
@@ -117,6 +120,7 @@ public sealed class Simulation
         Stats.RecordDay(world);
         Chronicle.Start(world);
         Admirals.Hourly(sim);
+        Challenges.Begin(sim);
         sim.Replay.Checkpoints.Add(new Checkpoint(0, sim.StateHash()));
         log.Info("game", $"New game: {scenario}, seed {seed}", new { scenario, seed, map = world.Map.Code, sandbox, options, races = world.Sides.Select(x => x.Race).ToArray() });
         foreach (var m in world.Minds)
@@ -228,6 +232,7 @@ public sealed class Simulation
         using (SectionTimer.Time("chases")) Chases.Update(this);
         using (SectionTimer.Time("economy")) Economy.Update(this);
         using (SectionTimer.Time("economy")) Endings.Update(this);
+        using (SectionTimer.Time("challenge")) Challenges.Hourly(this);
         using (SectionTimer.Time("mind")) Mind.Update(this);
         using (SectionTimer.Time("stewards")) Stewards.Update(this);
         using (SectionTimer.Time("autonomy")) Autonomy.Update(this);

@@ -60,6 +60,11 @@ Races: `--player-race` and `--rival-race` take `human`, `hive`, `lattice` or `ra
 batch run plays humans on both sides unless asked; the nightly run plays random races, so both races get
 played every night, and its summary has a Races table (wins by race, mirror games left out).
 
+Short challenges (see `Challenges.cs`) make quick test beds: `Lightlag.Headless challenges [--id hold-pale|break-blockade|convoy] [--watch]`
+plays each one with nobody giving orders (`--watch`: a computer mind on your side), prints the fleets every few days and how it
+ended, and checks that it replays exactly. Left alone, each should be lost: a challenge you win by doing nothing is too easy.
+`ChallengeTests` holds one winning line for each.
+
 To watch one game's AI decisions: `Lightlag.Headless ai-trace --seed S --days D --every N [--easy|--hard]` prints
 each side's goal and each fleet's job every N days.
 
