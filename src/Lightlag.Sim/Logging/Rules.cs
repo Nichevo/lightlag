@@ -76,6 +76,14 @@ public sealed class RuleBook
         // Contested prizes: work never negative or past what the prize needs, nobody works on one that is over or not open,
         // and only a boarded derelict, a held relay or a mined comet has a holder.
         .Add("prizes-sane", PrizesSane)
+        // Short challenges: one never runs past its deadline without an ending, ends with its own result, and lists only rival fleets.
+        .Add("challenge-sane", w => w.Challenge is not ChallengeState c ? Array.Empty<string>()
+            : new[]
+            {
+                w.Winner == null && w.Hour > c.EndHour + 1 ? $"challenge {c.Id} is past its deadline (hour {c.EndHour}) with no ending" : null,
+                c.Won is bool won && w.Winner != (won ? Side.Player : Side.Rival) ? $"challenge {c.Id} says won={won} but the winner is {w.Winner}" : null,
+            }.Concat(c.Fleets.Where(f => w.FindFleet(f.FleetId) is Fleet x && x.Side == Side.Player).Select(f => $"challenge steers player fleet {f.FleetId}"))
+            .OfType<string>().ToArray())
         // Fake fleets: no side has more signature drones than its cap, and no fleet mixes drones with real ships.
         .Add("decoys-sane", w => Sides.InPlay(w).Where(s => w.Ships.Count(x => x.Side == s && Decoys.IsDecoy(x)) > Decoys.Cap(w, s))
                 .Select(s => $"{s} has {w.Ships.Count(x => x.Side == s && Decoys.IsDecoy(x))} signature drones, over its cap of {Decoys.Cap(w, s)}")

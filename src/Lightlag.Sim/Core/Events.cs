@@ -143,6 +143,7 @@ public static class Events
         var list = new List<WideEvent>();
         if (!w.Loop) return list;
         var state = Economy.Of(w, side);
+        if (Challenges.Banner(w) is WideEvent challenge) list.Add(challenge);
         if (StartSituations.Banner(w) is WideEvent start) list.Add(start);
         foreach (var e in w.Events.Where(e => e.Side == side && !e.Done && !e.Hit && e.Kind == "flare").OrderBy(e => e.HitsHour))
             list.Add(new WideEvent($"flare-coming:{e.Id}", "Solar flare coming",

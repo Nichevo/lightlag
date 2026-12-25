@@ -57,6 +57,15 @@ public static class Scenarios
         return w;
     }
 
+    /// <summary>A short challenge (see Challenges): the test system with the challenge's start ships instead of the usual ones.</summary>
+    public static World Challenge(string id, ulong seed, SimRandom rng)
+    {
+        var data = GameData.LoadSystem(TestSystem + ".json");
+        var w = FromData(data with { Ships = Challenges.StartShips(id) }, seed, rng);
+        Economy.Start(w);
+        return w;
+    }
+
     /// <summary>
     /// The battle sandbox: the test system for scenery, and two fleets set up by hand facing each other
     /// in open space between Verdant's and Rust's orbits. Homes stay as usual, so damaged fleets can retreat.

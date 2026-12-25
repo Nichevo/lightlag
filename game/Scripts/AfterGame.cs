@@ -17,6 +17,8 @@ public partial class AfterGameScreen : PanelContainer
     private Label _title = null!;
     private Label _summary = null!;
     private HBoxContainer _mapRow = null!;
+    private HBoxContainer _challengeRow = null!;
+    private string? _challengeId;
     private readonly List<Button> _tabs = new();
     private readonly List<Control> _pages = new();
     private int _tab;
@@ -81,6 +83,13 @@ public partial class AfterGameScreen : PanelContainer
         _mapRow.AddChild(Wide(Ui.SmallButton("Swap sides", () => Main.Instance.PlayMapAgain(swapSides: true),
             "The same map and start, but you take the rival's home and the rival takes yours"), 120));
         root.AddChild(_mapRow);
+        // Challenges: the same start again.
+        _challengeRow = new HBoxContainer { Visible = false };
+        _challengeRow.AddThemeConstantOverride("separation", 8);
+        _challengeRow.AddChild(Wide(Ui.SmallButton("Try again", () => { if (_challengeId is string id) Main.Instance.StartChallenge(id); },
+            "Play this challenge again, from the same start"), 120));
+        _challengeRow.AddChild(Wide(Ui.SmallButton("Other challenges", () => Main.Instance.ShowTitle("challenges"), "Back to the list of challenges"), 150));
+        root.AddChild(_challengeRow);
 
         var tabs = new HBoxContainer();
         tabs.AddThemeConstantOverride("separation", 4);
@@ -254,7 +263,10 @@ public partial class AfterGameScreen : PanelContainer
         var won = w.Winner == Side.Player;
         // Watched to the end (the computer played your side too): no victory or defeat of yours, only who won.
         var watched = Spectate.Watching(w);
-        _title.Text = watched ? (won ? "Your side won" : "The rival won") + " (watched)" : won ? "Victory" : "Defeat";
+        _challengeRow.Visible = w.Challenge != null;
+        _challengeId = w.Challenge?.Id;
+        _title.Text = w.Challenge != null ? (won ? "Challenge complete" : "Challenge failed")
+            : watched ? (won ? "Your side won" : "The rival won") + " (watched)" : won ? "Victory" : "Defeat";
         _title.AddThemeColorOverride("font_color", won ? Ui.Player : Ui.Rival);
         var who = won ? watched ? "Your side" : "You" : w.Winner is Side ws ? Chronicle.Who(w, ws) : "The rival";
         var rivals = w.Minds.Where(m => m.Side != Side.Player || watched)
@@ -317,7 +329,8 @@ public partial class AfterGameScreen : PanelContainer
                         + (Main.Instance.LearnChoice != LearnMode.Off && w.Minds.Count > 0 ? "\n\nThis game is now in the rivals' memory: they will learn from it next time." : "")
                         + RollsText(w)
                         + $"\n\nMap: {w.Map.Describe()}"
-                        + (w.Situation is StartSituation start ? $"\nStart situation: {start.Name}: {start.Text}." : "");
+                        + (w.Situation is StartSituation start ? $"\nStart situation: {start.Name}: {start.Text}." : "")
+                        + (w.Challenge != null ? $"\n{Challenges.Summary(w)}" : "");
     }
 
     /// <summary>Research different each game: every side's leads and hard problems, and the lost ideas each turned up.</summary>

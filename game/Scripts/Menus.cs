@@ -147,6 +147,53 @@ public partial class SavesList : CenterContainer
     }
 }
 
+/// <summary>The short challenges (see Challenges): each with its briefing, goal and length, and a Start button.</summary>
+public partial class ChallengesList : CenterContainer
+{
+    private readonly Action _back;
+
+    public ChallengesList() : this(() => { }) { }
+    public ChallengesList(Action back) => _back = back;
+
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var col = new VBoxContainer { CustomMinimumSize = new Vector2(640, 0) };
+        col.AddThemeConstantOverride("separation", 10);
+        col.AddChild(Ui.Label("Challenges", 26, Ui.Player));
+        var intro = Ui.Label("Short set pieces of half an hour or so: a few ships, one goal, a deadline. The start is the same every time, "
+                             + "so you can try again. No ships can be built; the rival's ships come as the challenge sends them.", 14, Ui.Dim);
+        intro.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        col.AddChild(intro);
+        foreach (var c in Challenges.All)
+        {
+            var box = new VBoxContainer();
+            box.AddThemeConstantOverride("separation", 4);
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 12);
+            var name = Ui.Label(c.Name, 19, Ui.Text);
+            name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            head.AddChild(name);
+            head.AddChild(Ui.Label($"{c.Days:0} game days · {c.Length}", 13, Ui.Dim));
+            var id = c.Id;
+            var start = Ui.Button("Start", () => Main.Instance.StartChallenge(id), 15);
+            start.Modulate = Ui.Player;
+            start.CustomMinimumSize = new Vector2(90, 34);
+            head.AddChild(start);
+            box.AddChild(head);
+            var brief = Ui.Label(c.Brief, 14, Ui.Text);
+            brief.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            box.AddChild(brief);
+            var goal = Ui.Label("Goal: " + c.Goal, 14, new Color("ffd166"));
+            goal.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            box.AddChild(goal);
+            col.AddChild(Ui.Panel(box, 12));
+        }
+        col.AddChild(Ui.Button("Back", _back, 16));
+        AddChild(Ui.Panel(col, 20));
+    }
+}
+
 /// <summary>A one-page guide: what you are trying to do, the basics, and the keys.</summary>
 public partial class HowToPlay : CenterContainer
 {
@@ -161,6 +208,8 @@ public partial class HowToPlay : CenterContainer
         + "With Early endings on (the default; switch it in the game menu), a rival that has lost the lead for a few days asks for terms: accept and win now, or play on. "
         + "The side behind a leader loses heart (its planets give up sooner, its crews aim a little worse), and a war where control hasn't moved for 60 days gets more events. "
         + "You can concede from the game menu at any time. Q runs the game at the fastest safe speed until something needs you.\n\n" +
+        "CHALLENGES\n" +
+        "Challenges on the title screen are short set pieces (hold a moon, break a blockade, get a convoy through): a few ships, one goal and a deadline, shown in the banner under the top bar. No ships are built, and the start is the same each time, so Try again plays the same puzzle.\n\n" +
         "PLANETS AND PEOPLE\n" +
         "• Only the two homes start with people. Click a planet for its screen: people, happiness, food, buildings, Settle and Auto top-up. Settle builds a one-trip settler ship at your shipyard that flies the people over and lands (landing makes an empty world yours); it can be blockaded or shot down, so you can pick a fleet to escort it.\n" +
         "• People eat food from farms, shared between your planets. A blockade (armed ships holding orbit) cuts a planet off: it lives off its own farms and store, makes no Industry, and grows unhappy.\n" +

@@ -290,6 +290,19 @@ public partial class Main : Node
         }
     }
 
+    /// <summary>Starts a short challenge (see Challenges): its own fixed start, so Try again plays the same one.</summary>
+    public void StartChallenge(string id)
+    {
+        if (Challenges.Find(id) is not ChallengeInfo info) return;
+        RunGuarded("starting a challenge", () =>
+        {
+            Sim = Simulation.NewGame(Scenarios.TestSystem, info.Seed, Log, Build, options: Challenges.Options(id));
+            _toasts.Clear(); // the last game's news would only confuse the briefing
+            Log.Info("game", "Challenge started", new { id });
+            SetScreen(new GameScreen());
+        });
+    }
+
     /// <summary>The last battle sandbox set-up, so "Restart battle" can run it again.</summary>
     public SandboxSetup LastSandbox { get; private set; } = new();
 
@@ -1449,6 +1462,31 @@ public partial class Main : Node
             watched.ShowWholeSystem();
             watched.Camera.SetScale(watched.Camera.TargetScale, instant: true);
             await Shoot("73-watching");
+
+            // Short challenges: the list on the title screen, a challenge under way with its banner, and the end.
+            _toasts.Clear();
+            ShowTitle("challenges");
+            await Shoot("74-challenges");
+            StartChallenge(Challenges.HoldPale);
+            var challenge = (GameScreen)_screen!;
+            Sim!.StepMany(4 * GameTime.TicksPerDay + 12);
+            challenge.TogglePause();
+            challenge.Follow(Sim.World.Bodies.First(b => b.Key == "verdant").Id, false);
+            challenge.Camera.FitRadius(0.05 * Physics.MmPerAu, instant: true);
+            await Shoot("75-challenge-hold-pale");
+            StartChallenge(Challenges.Convoy);
+            var convoy = (GameScreen)_screen!;
+            Sim!.StepMany(5 * GameTime.TicksPerDay);
+            convoy.TogglePause();
+            convoy.ShowWholeSystem();
+            var raider = Sim.World.Fleets.First(f => f.Side == Lightlag.Sim.Core.Side.Rival && f.Name == "Raiders");
+            convoy.Camera.Center = raider.Position;
+            convoy.Camera.FitRadius(0.25 * Physics.MmPerAu, instant: true);
+            await Shoot("76-challenge-convoy");
+            while (Sim.World.Winner == null && Sim.World.Hour < 40 * 24) Sim.Step();
+            convoy.OpenEnd();
+            convoy.EndPageWanted = 0;
+            await Shoot("77-challenge-end");
         }
         catch (Exception ex)
         {

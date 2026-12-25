@@ -12,12 +12,13 @@ namespace Lightlag.Game;
 /// </summary>
 public partial class TitleScreen : Control
 {
-    /// <summary>Open straight on a page instead of the menu: "newgame" or "settings" (after a graphics change rebuilds the screen).</summary>
+    /// <summary>Open straight on a page instead of the menu: "newgame" or "settings" (after a graphics change rebuilds the screen), or "challenges".</summary>
     public string? StartPage { get; set; }
 
     private Control _menu = null!;
     private SavesList _saves = null!;
     private HowToPlay _help = null!;
+    private ChallengesList _challenges = null!;
     private NewGameScreen? _newGame;
     private SettingsPage _settings = null!;
     private Label _summary = null!;
@@ -31,6 +32,7 @@ public partial class TitleScreen : Control
         _menu.Visible = page == _menu;
         _saves.Visible = page == _saves;
         _help.Visible = page == _help;
+        _challenges.Visible = page == _challenges;
         _settings.Visible = page == _settings;
         _tools.Visible = page == _menu;
         if (page == _saves) _saves.Refresh();
@@ -42,7 +44,7 @@ public partial class TitleScreen : Control
         _newGame?.QueueFree();
         _newGame = new NewGameScreen(() => ShowPage(_menu));
         AddChild(_newGame);
-        _menu.Visible = _saves.Visible = _help.Visible = _settings.Visible = _tools.Visible = false;
+        _menu.Visible = _saves.Visible = _help.Visible = _challenges.Visible = _settings.Visible = _tools.Visible = false;
     }
 
     private void OpenSettings()
@@ -146,7 +148,9 @@ public partial class TitleScreen : Control
         cont.Disabled = latest == null;
         col.AddChild(cont);
         col.AddChild(NewGameBox(main));
-        col.AddChild(Row(MenuButton("Load game", () => ShowPage(_saves), 17, 46), MenuButton("Battle sandbox", () => main.ShowSandboxSetup(), 17, 46)));
+        col.AddChild(Row(MenuButton("Load game", () => ShowPage(_saves), 17, 46),
+            MenuButton("Challenges", () => ShowPage(_challenges), 17, 46, "Short set pieces of half an hour or so: hold a moon, break a blockade, get a convoy through"),
+            MenuButton("Battle sandbox", () => main.ShowSandboxSetup(), 17, 46)));
         col.AddChild(Row(MenuButton("Settings", OpenSettings, 15, 42, "Display, graphics, interface, pauses and the rival advisor: for this computer"),
             MenuButton("How to play", () => ShowPage(_help), 15, 42), MenuButton("Quit", () => main.Quit(), 15, 42)));
 
@@ -166,6 +170,8 @@ public partial class TitleScreen : Control
         AddChild(_saves);
         _help = new HowToPlay(() => ShowPage(_menu)) { Visible = false };
         AddChild(_help);
+        _challenges = new ChallengesList(() => ShowPage(_menu)) { Visible = false };
+        AddChild(_challenges);
         _settings = new SettingsPage(() => ShowPage(_menu)) { Visible = false };
         AddChild(_settings);
 
@@ -192,6 +198,7 @@ public partial class TitleScreen : Control
 
         ReadBack();
         if (StartPage == "newgame") OpenNewGame();
+        else if (StartPage == "challenges") ShowPage(_challenges);
         else if (StartPage == "settings") ShowPage(_settings);
     }
 

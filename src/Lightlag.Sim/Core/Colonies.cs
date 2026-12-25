@@ -1498,6 +1498,10 @@ public static class Colonies
         }
     }
 
+    /// <summary>Starts a one-off run with this freighter fleet (a challenge's convoy, see Challenges).</summary>
+    public static void StartRun(Simulation sim, Side side, Fleet fleet, Body from, Body to, Dictionary<string, double> cargo) =>
+        Start(sim, side, fleet, from, to, cargo, null);
+
     private static void Start(Simulation sim, Side side, Fleet fleet, Body from, Body to, Dictionary<string, double> cargo, int? runId)
     {
         var w = sim.World;
@@ -1580,6 +1584,7 @@ public static class Colonies
                 continue;
             }
             Economy.Of(w, s.Side).Totals.Deliveries++;
+            Challenges.Delivered(w, s);
             SupplyChain.NoteDelivery(w, s);
             sim.Log.Info("planets", $"{fleet.Name} delivers to {to.Name}", new { side = s.Side.ToString(), cargo = s.Cargo });
         }
