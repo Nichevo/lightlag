@@ -270,6 +270,10 @@ public partial class NewGameScreen : MarginContainer
         Tick("Hazards", M.HazardsChoice, v => M.HazardsChoice = v,
             "Rocks in belts, rings and battle debris hit ships at speed (big ships most), radiation belts strain crews, ships run hot close to the sun. Off: space is empty");
 
+        Group("FLEETS");
+        Tick("Admirals", M.AdmiralsChoice, v => M.AdmiralsChoice = v,
+            "Every fleet with warships gets a named admiral, who earns one or two traits from what they do: Bold (won outnumbered), Wary (pulled back and got away), Raider (caught supply ships), Dogged (ran down a chase), Slippery (dodged most of the fire), Steady (many battles). Traits nudge the fleet's own orders a little: when it pulls back, how long it chases, how well it dodges. An admiral can be lost with their ship. The rival's admirals work the same way. Off: no admirals");
+
         Group("RUNNING AN EMPIRE");
         Tick("Supply lines", M.SupplyLinesChoice, v => M.SupplyLinesChoice = v, "Ammunition and food run down away from home. Off: ships keep full stocks (fuel still counts)");
         Tick("Fuel types", M.FuelTypesChoice, v => M.FuelTypesChoice = v,

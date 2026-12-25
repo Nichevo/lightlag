@@ -311,6 +311,7 @@ public partial class AfterGameScreen : PanelContainer
                         + Stats.Summary(w)
                         + (Prizes.Summary(w) is { Length: > 0 } prizes ? "\n\n" + prizes : "")
                         + (Decoys.Summary(w) is { Length: > 0 } decoys ? "\n\n" + decoys : "")
+                        + (Admirals.Summary(w) is { Count: > 0 } admirals ? "\n\nAdmirals (the fog is off: the rival's too):\n" + string.Join("\n", admirals) : "")
                         + string.Concat(w.Minds.Where(m => m.Side != Side.Player).Select(m => $"\n\n{Chronicle.Who(w, m.Side)} was {Wording.A(m.Personality.ToString())} on {m.Difficulty}."
                             + (Lessons.Summary(m) is { Length: > 0 } learned ? " " + learned : "")))
                         + (Main.Instance.LearnChoice != LearnMode.Off && w.Minds.Count > 0 ? "\n\nThis game is now in the rivals' memory: they will learn from it next time." : "")

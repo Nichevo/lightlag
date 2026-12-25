@@ -16,6 +16,7 @@ public partial class FleetPanel : PanelContainer
     private readonly GameScreen _screen;
     private Label _title = null!;
     private Label _status = null!;
+    private Label _admiral = null!;
     private VBoxContainer _shipList = null!;
     private Button _splitHere = null!;
     private HBoxContainer _buttons = null!;
@@ -100,6 +101,11 @@ public partial class FleetPanel : PanelContainer
         _suppliesLine = Ui.Label("", 13, Ui.Text);
         _suppliesLine.MouseFilter = MouseFilterEnum.Pass;
         box.AddChild(_suppliesLine);
+        _admiral = Ui.Label("", 13, Ui.Dim);
+        _admiral.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _admiral.CustomMinimumSize = new Vector2(330, 0);
+        _admiral.MouseFilter = MouseFilterEnum.Stop;
+        box.AddChild(_admiral);
         _needs = new Button { Flat = true, FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _needs.CustomMinimumSize = new Vector2(330, 0);
         _needs.AddThemeFontSizeOverride("font_size", 13);
@@ -496,7 +502,7 @@ public partial class FleetPanel : PanelContainer
 
     private const int MoreRename = 30, MoreLock = 31, MoreRepairHurt = 40, MoreRepairAll = 41, MoreHelp = 42;
     private const int MoreRoute = 1, MoreMerge = 2, MoreEngagement = 3, MoreFittings = 4, MoreSinks = 5, MoreDrone = 6, MorePull = 7,
-        MoreSections = 8, MoreMines = 9, MoreSalvo = 20, MoreDrop = 10, MoreFeint = 200, MoreMimic = 600, MoreJoin = 1000;
+        MoreSections = 8, MoreMines = 9, MoreSalvo = 20, MoreDrop = 10, MoreFeint = 200, MoreMimic = 600, MoreJoin = 1000, MoreAdmiral = 100;
 
     // The Feint targets and decoy mimics listed in the More menu, by their place in it.
     private readonly List<int> _feintTargets = new();
@@ -536,6 +542,7 @@ public partial class FleetPanel : PanelContainer
                 locked != null ? $"Can't: {locked}. Unlock it, or move single ships on the fleets screen (K)" : "Fly to it and merge: to where it will stop, or on intercept tracks if it is drifting on");
         }
         if (f.Side == Side.Player) AddDecoyItems(w, f, popup, Add);
+        if (f.Side == Side.Player) AddAdmiralItems(w, f, popup, Add);
         popup.AddSeparator();
         Add("Battle view (U)", MoreEngagement, Lightlag.Sim.Core.Engagement.EnemyFor(w, f) != null, "Weapon reach, closest pass, missiles and ways to play it");
         Add("Ships and fittings", MoreFittings, true, "Each ship's drawing, slots and modules");
@@ -606,6 +613,36 @@ public partial class FleetPanel : PanelContainer
             }
     }
 
+    // The admirals listed in the More menu, by their place in it.
+    private readonly List<int> _admiralItems = new();
+
+    /// <summary>Admirals in the More menu: who can take command of this fleet (from the reserve, or from a fleet alongside), and why not.</summary>
+    private void AddAdmiralItems(World w, Fleet f, PopupMenu popup, Action<string, int, bool, string> add)
+    {
+        _admiralItems.Clear();
+        if (!Admirals.On(w) || !Admirals.Wants(w, f)) return;
+        var now = Admirals.Of(w, f);
+        var others = Admirals.OfSide(w, Side.Player).Where(a => a != now && a.State != AdmiralState.Lost)
+            .OrderBy(a => a.State).ThenByDescending(a => a.Traits.Count).ThenBy(a => a.Id).Take(MoreFeint - MoreAdmiral).ToList();
+        if (others.Count == 0) return;
+        popup.AddSeparator(now != null ? $"Admiral: {now.Name}{Admirals.TraitsText(now)}. Put another in command" : "Admiral: put one in command");
+        foreach (var a in others)
+        {
+            var problem = Admirals.AppointProblem(w, f, a);
+            var where = a.State switch
+            {
+                AdmiralState.Serving => Admirals.FleetOf(w, a) is Fleet o ? $"commands {o.Name}" : "serving",
+                AdmiralState.Returning => "on the way home",
+                _ => "in reserve",
+            };
+            _admiralItems.Add(a.Id);
+            add($"{a.Name}{Admirals.TraitsText(a)}, {where}", MoreAdmiral + _admiralItems.Count - 1, problem == null,
+                problem != null ? $"Can't: {problem}"
+                    : (a.Traits.Count > 0 ? string.Join(". ", a.Traits.Select(t => $"{Admirals.Name(t)}: {Admirals.Effect(t)}")) + ". " : "No traits yet. ")
+                      + (now != null ? (a.State == AdmiralState.Serving ? $"{now.Name} takes their place." : $"{now.Name} goes ashore to the reserve.") : ""));
+        }
+    }
+
     private void PickMore(int id)
     {
         if (_screen.SelectedFleet is not Fleet f) return;
@@ -636,6 +673,9 @@ public partial class FleetPanel : PanelContainer
             case >= MoreMimic when id - MoreMimic < _mimics.Count:
                 var (cls, n) = _mimics[id - MoreMimic];
                 _screen.IssueNow(new SetMimicCommand(f.Id, cls, n), "decoy mimic");
+                break;
+            case >= MoreAdmiral and < MoreFeint when id - MoreAdmiral < _admiralItems.Count:
+                _screen.IssueNow(new AppointAdmiralCommand(f.Id, _admiralItems[id - MoreAdmiral]), "appoint admiral");
                 break;
             case >= MoreFeint when id - MoreFeint < _feintTargets.Count:
                 _screen.IssueNow(new FeintCommand(f.Id, _feintTargets[id - MoreFeint]), "feint");
@@ -1177,6 +1217,16 @@ public partial class FleetPanel : PanelContainer
         var sections = open && (PlayerInfo.Detail != DetailLevel.Simple || _simpleShowSections || !mine);
         _sectionBox.Visible = sections;
         _sectionScroll.Visible = sections;
+        var admiral = mine && open ? Admirals.Line(w, f) : null;
+        _admiral.Visible = admiral != null;
+        if (admiral != null)
+        {
+            _admiral.Text = admiral;
+            var a = Admirals.Of(w, f);
+            _admiral.TooltipText = a == null ? "Fleets with warships get an admiral, who earns traits that nudge the fleet's own orders"
+                : string.Join("\n", Admirals.Nudges(w, f).DefaultIfEmpty("No traits yet: they come from what the admiral does (winning outnumbered, pulling back and getting away, catching supply ships, running down a chase, dodging most of the fire, many battles)")
+                    .Concat(a.Story.Count > 0 ? new[] { "", "Record:" }.Concat(a.Story) : Array.Empty<string>()));
+        }
         _secOrders.Show(mine, $"{MissionText(w, f)} · {Levels.FirstOrDefault(x => x.Level == f.Autonomy).Name} · {Stances.FirstOrDefault(x => x.Stance == f.Stance).Name}");
         _secRules.Show(mine && w.Loop, FleetRules.BattleSummary(w, f));
         _secSupply.Show(mine, SupplySummary(w, f));

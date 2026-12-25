@@ -273,6 +273,7 @@ public partial class FleetScreen : PanelContainer
         listScroll.AddChild(list);
         left.AddChild(listScroll);
         left.AddChild(ZonesBox(w, picked));
+        if (Admirals.On(w)) left.AddChild(AdmiralsBox());
         body.AddChild(left);
 
         // Right: the picked fleet.
@@ -302,6 +303,33 @@ public partial class FleetScreen : PanelContainer
     // ---- Zones ---------------------------------------------------------------------------------
 
     /// <summary>Your zones: who holds each, where it is pinned; rename, resize, pin to a planet, move to the picked fleet, delete.</summary>
+    /// <summary>Your admirals: who commands what, their traits and record, and the lost (their stories on hover).</summary>
+    private Control AdmiralsBox()
+    {
+        var col = Column(6);
+        col.AddChild(Heading("Admirals"));
+        col.AddChild(Live(w2 =>
+        {
+            var mine = Admirals.OfSide(w2, Side.Player).OrderBy(a => a.State).ThenBy(a => a.Id).ToList();
+            if (mine.Count == 0) return "No admirals yet: fleets with warships get one at a planet of yours";
+            return string.Join("\n", mine.Select(a =>
+            {
+                var where = a.State switch
+                {
+                    AdmiralState.Serving => Admirals.FleetOf(w2, a) is Fleet f ? f.Name : "serving",
+                    AdmiralState.Returning => $"on the way home ({Math.Max(0, a.BackHour - w2.Hour) / 24:0.#} d)",
+                    AdmiralState.Lost => a.Fate ?? "lost",
+                    _ => "in reserve",
+                };
+                return $"{a.Name}{Admirals.TraitsText(a)} · {where} · {a.Battles} fought, {a.Wins} won";
+            }));
+        }, 13, Ui.Dim, wrap: true));
+        var tip = Ui.Label("Traits come from what they do and nudge the fleet's own orders. More ▸ Admiral on a fleet swaps who commands it", 12, Ui.Dim);
+        tip.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        col.AddChild(tip);
+        return col;
+    }
+
     private Control ZonesBox(World w, Fleet? picked)
     {
         var col = Column(6);
@@ -451,6 +479,10 @@ public partial class FleetScreen : PanelContainer
             "Fly to the shipyard for repairs and the current design"));
         col.AddChild(row);
         col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? $"{Wording.Count(g.ShipIds.Count, "ship")} · strength {Stats.Power(w2, g):0} · {Condition(w2, g)}" : "", 14, Ui.Dim));
+        if (Admirals.On(w))
+            col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g && Admirals.Line(w2, g) is string line
+                ? line + string.Concat(Admirals.Nudges(w2, g).Select(n => $"\n  {n}"))
+                  + (Admirals.Of(w2, g) is Admiral a && a.Story.Count > 0 ? $"\n  Lately: {a.Story[^1]}" : "") : "", 13, Ui.Dim, wrap: true));
         if (f.Locked)
         {
             var lockNote = Ui.Label($"Locked: keeps these {Wording.Count(f.ShipIds.Count, "ship")}. New ships, gathers and other fleets' joins can't change it. You can still move ships in or out on this screen.", 12, Warn);

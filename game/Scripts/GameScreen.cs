@@ -1521,10 +1521,14 @@ public partial class GameScreen : Node2D
             {
                 NoteKind.OwnDecision => $"ON ITS OWN (autonomy {fleet?.Autonomy.ToString() ?? "?"}, no order from you): ",
                 NoteKind.StandingOrder => "STANDING ORDER (out of command range): ",
+                NoteKind.Admiral => "ADMIRAL: ",
                 _ => "SUPPLIES: ",
             };
             _main.AddNews(who + n.Text + ago, GoToFleet(n.FleetId));
             if (n.Kind == NoteKind.Supply) Alert(PauseEvent.SupplyNote, n.Text + ago, GoToFleet(n.FleetId), inNews: true);
+            // Traits and losses pop up; a new admiral taking command is News only.
+            if (n.Kind == NoteKind.Admiral && !n.Text.Contains(" takes command of ", StringComparison.Ordinal))
+                Alert(PauseEvent.AdmiralNews, n.Text + ago, GoToFleet(n.FleetId), inNews: true);
         }
         WatchOrbits();
     }

@@ -18,6 +18,10 @@ public sealed class SideTotals
     public int DecoysBuilt { get; set; }
     public int DecoysUnmasked { get; set; }
 
+    /// <summary>Admirals: traits earned, and admirals lost.</summary>
+    public int AdmiralTraits { get; set; }
+    public int AdmiralsLost { get; set; }
+
     public int ShipsBuilt { get; set; }
     public int ShipsLost { get; set; }
     public int ShipsKilled { get; set; }

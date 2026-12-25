@@ -80,6 +80,16 @@ public sealed class RuleBook
         .Add("decoys-sane", w => Sides.InPlay(w).Where(s => w.Ships.Count(x => x.Side == s && Decoys.IsDecoy(x)) > Decoys.Cap(w, s))
                 .Select(s => $"{s} has {w.Ships.Count(x => x.Side == s && Decoys.IsDecoy(x))} signature drones, over its cap of {Decoys.Cap(w, s)}")
             .Concat(w.Fleets.Where(f => w.ShipsOf(f).Any(Decoys.IsDecoy) && !Decoys.IsDecoyFleet(w, f)).Select(f => $"fleet {f.Id} mixes signature drones with real ships")).ToArray())
+        // Admirals: a serving admiral's flag is in a ship of their own side; nobody has more than two traits, or Bold with
+        // Wary; no side has more than its cap; and the lost and the reserve have no ship.
+        .Add("admirals-sane", w => w.Admirals.Where(a =>
+                a.State == AdmiralState.Serving && (a.ShipId is not int id || w.FindShip(id) is not Ship s || s.Side != a.Side)
+                || a.State != AdmiralState.Serving && a.ShipId != null
+                || a.Traits.Count > 2 || a.Traits.Distinct().Count() != a.Traits.Count
+                || a.Traits.Contains(AdmiralTrait.Bold) && a.Traits.Contains(AdmiralTrait.Wary))
+            .Select(a => $"admiral {a.Id} ({a.Name}, {a.State}) is not sane: ship {a.ShipId?.ToString() ?? "none"}, traits {string.Join(",", a.Traits)}")
+            .Concat(Sides.InPlay(w).Where(s => Admirals.Count(w, s) > Admirals.D.MaxPerSide).Select(s => $"{s} has {Admirals.Count(w, s)} admirals, over its cap"))
+            .Concat(w.Admirals.Where(a => a.State == AdmiralState.Serving).GroupBy(a => a.ShipId).Where(g => g.Count() > 1).Select(g => $"ship {g.Key} carries {g.Count()} admirals")).ToArray())
         // Overheard plans (Intentions): news is never heard before it was sent, timings run forwards, and a planted plan is aimed at the listener.
         .Add("heard-plans-sane", w => Sides.InPlay(w).SelectMany(s => Intel.Files(w, s).SelectMany(f => f.Intercepts.Where(i =>
                 i.HeardHour < i.SentHour || i.EtaLow > i.EtaHigh || i.Sure is < 0 or > 1 || i.Times < 1

@@ -51,6 +51,10 @@ Normal rival: the Hard win rate says how much stronger Hard plays), `--pilot tes
 Start situations (one twist per game, see `StartSituations.cs`): on in the nightly run (`--no-situations` turns
 them off), off in a batch run unless `--situations`. Each game's line names its twist.
 
+Admirals (named fleet commanders with traits, see `Admirals.cs`): on in the nightly run (`--no-admirals` turns
+them off), off in a batch run unless `--admirals`. Each game's line counts, per side, the admirals, the lost, the
+deeds that earn traits (fought, won, outnumbered, pulled, caught, ran down, dodged) and the traits earned.
+
 Races: `--player-race` and `--rival-race` take `human`, `hive`, `lattice` or `random` (each game rolls its own);
 `--third-race` adds a second rival for a three-race game (`none` by default). A
 batch run plays humans on both sides unless asked; the nightly run plays random races, so both races get

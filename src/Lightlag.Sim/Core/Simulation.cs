@@ -86,6 +86,8 @@ public sealed class Simulation
             world.Rules.Prizes = options?.Prizes ?? true;
             // Off unless asked for, so replays from before start situations play the same.
             world.Rules.Situations = options?.Situations ?? false;
+            // The same for admirals (Plan 4 build 7).
+            world.Rules.Admirals = options?.Admirals ?? false;
             Races.Setup(world, options, seed);
             Planets.EnsureStarted(world);
             ResearchRolls.Setup(world, seed);
@@ -114,6 +116,7 @@ public sealed class Simulation
         Light.Relay(sim);
         Stats.RecordDay(world);
         Chronicle.Start(world);
+        Admirals.Hourly(sim);
         sim.Replay.Checkpoints.Add(new Checkpoint(0, sim.StateHash()));
         log.Info("game", $"New game: {scenario}, seed {seed}", new { scenario, seed, map = world.Map.Code, sandbox, options, races = world.Sides.Select(x => x.Race).ToArray() });
         foreach (var m in world.Minds)
@@ -233,6 +236,7 @@ public sealed class Simulation
         using (SectionTimer.Time("intel")) Intentions.Update(this);
         using (SectionTimer.Time("prizes")) Prizes.Update(this);
         using (SectionTimer.Time("decoys")) Decoys.Hourly(this);
+        using (SectionTimer.Time("admirals")) Admirals.Hourly(this);
         using (SectionTimer.Time("contact")) Contact.Update(this);
         using (SectionTimer.Time("weapons"))
         {

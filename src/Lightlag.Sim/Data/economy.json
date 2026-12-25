@@ -323,6 +323,10 @@
                 "militiaPerHousingK": 0.02, "landingLossPerGun": 0.02, "gunLossPerDay": 0.01, "bunkerHold": 3, "hungryPerDay": 0.08,
                 "weekWeakens": 0.08, "weakestShare": 0.4, "partisanDays": 20, "sabotageEveryDays": 5, "garrisonStaysK": 0.3, "strikeMissiles": 6, "strikeHappiness": -3,
                 "helpComingDays": 60, "helpComingLoss": 0.4, "moraleLoss": 0.4 },
-    "after": { "reachMm": 150, "rescueHoursPerWreck": 2, "salvageHoursPerWreck": 4, "podShare": 0.5, "podDays": 6, "boatShare": 0.8, "boatDays": 20, "boatSpeedMmPerHour": 6, "podScatterMmPerHour": 1.5, "orbitDrift": 0.2, "pickupMm": 3, "homeMm": 2, "sendEveryTicks": 6, "rescueSpeed": 0.7, "towSpeed": 0.6, "prisonersPerScrapK": 0.05 }
+    "after": { "reachMm": 150, "rescueHoursPerWreck": 2, "salvageHoursPerWreck": 4, "podShare": 0.5, "podDays": 6, "boatShare": 0.8, "boatDays": 20, "boatSpeedMmPerHour": 6, "podScatterMmPerHour": 1.5, "orbitDrift": 0.2, "pickupMm": 3, "homeMm": 2, "sendEveryTicks": 6, "rescueSpeed": 0.7, "towSpeed": 0.6, "prisonersPerScrapK": 0.05 },
+    "admirals": { "maxPerSide": 6, "escapeChance": 0.35, "backDays": 10, "boldOdds": 1.15, "waryPulls": 1, "raiderCatches": 1, "doggedCatches": 3,
+                  "slipperyShots": 30, "slipperyHitRate": 0.1, "steadyBattles": 3, "storyLines": 8,
+                  "boldLoss": 1.35, "boldHull": 0.8, "boldOutgun": 1.25, "waryLoss": 0.75, "waryHull": 1.2, "waryOutgun": 0.8,
+                  "raiderChase": 1.5, "raiderOutgun": 0.85, "doggedChase": 2, "slipperyDodge": 1.15, "steadyStrain": 0.75, "steadyHull": 0.85 }
   }
 }

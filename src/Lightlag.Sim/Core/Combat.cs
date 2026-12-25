@@ -1089,7 +1089,7 @@ public static class Combat
             chance *= (bridge?.AccuracyFactor ?? 1) * Flagships.SteadyAim(ship, t1) * (SupplyLines.Hungry(ship) ? SupplyLines.HungryAccuracy : 1);
             if (Dodging(w, targetFleet))
             {
-                chance = longShot ? 0 : chance * Crews.StrainedDodge(w, target, Flagships.DodgeFactor(targetFleet, DodgeFactor(targetFleet.Dodge, mode, SlugSeconds(d, fleet, targetFleet))));
+                chance = longShot ? 0 : chance * Crews.StrainedDodge(w, target, Admirals.Dodge(w, targetFleet, Flagships.DodgeFactor(targetFleet, DodgeFactor(targetFleet.Dodge, mode, SlugSeconds(d, fleet, targetFleet)))));
                 sim.BurnFuel(targetFleet, C.DodgeDeltaV * (targetFleet.Dodge == DodgeMode.HardBurn && spread != null ? spread.HardCost : 1));
                 // The closer the shooter, the harder (and hotter) the jink that clears a slug.
                 Heat.Add(target, Heat.D.PerDodge * Math.Clamp(railRange / Math.Max(d, 1e-6), 1, Heat.D.DodgeCloseMax));
@@ -1367,6 +1367,7 @@ public static class Combat
             Lanes.OnCargoLost(sim, hauler, load);
         else if (sim.World.FleetOf(ship) is Fleet run && run.ShipIds.Count == 1 && run.SupplyRunFor != null && SupplyLines.IsSupplyShip(ship))
             Lanes.OnSupplyLost(sim, run, ship); // a tanker or freighter out on a supply run is raided the same way
+        Admirals.OnShipLost(sim, ship);
         RemoveShip(sim.World, ship);
         if (Economy.Of(sim.World, ship.Side).FlagshipId == ship.Id) Light.Succeed(sim, ship.Side, ship.Position);
     }

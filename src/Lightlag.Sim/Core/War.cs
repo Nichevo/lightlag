@@ -138,6 +138,7 @@ public sealed class WarData
     public BoardingData Boarding { get; set; } = new();
     public GroundData Ground { get; set; } = new();
     public AfterData After { get; set; } = new();
+    public AdmiralsData? Admirals { get; set; }
 }
 
 /// <summary>
@@ -341,7 +342,7 @@ public static class Crews
     public static void Strain(World w, Ship s, bool hardBurn, double closeness)
     {
         if (!w.Loop || !Crewed(s)) return;
-        s.Strain = Math.Min(1, s.Strain + C.StrainPerDodge * (hardBurn ? C.HardBurnStrain : 1) * closeness * Races.Of(w, s.Side).Strain * Tech.Factor(w, s.Side, Tech.CrewDrills));
+        s.Strain = Math.Min(1, s.Strain + C.StrainPerDodge * (hardBurn ? C.HardBurnStrain : 1) * closeness * Races.Of(w, s.Side).Strain * Tech.Factor(w, s.Side, Tech.CrewDrills) * Admirals.Strain(w, s));
     }
 
     public static bool WornOut(Ship s) => Crewed(s) && s.Strain >= C.StrainHigh;

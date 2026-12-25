@@ -59,6 +59,7 @@ public static class NewGameChoices
         main.ResearchVarietyChoice = GetBool("research_variety", main.ResearchVarietyChoice);
         main.PrizesChoice = GetBool("contested_prizes", main.PrizesChoice);
         main.SituationsChoice = GetBool("start_situations", main.SituationsChoice);
+        main.AdmiralsChoice = GetBool("admirals", main.AdmiralsChoice);
         main.IronmanChoice = GetBool("ironman", main.IronmanChoice);
         if (Enum.TryParse<LearnMode>(Get("rivals_learn", main.LearnChoice.ToString()), out var learn)) main.LearnChoice = learn;
         var mapType = Enum.TryParse<MapType>(Get("map_type", main.MapChoice.Type.ToString()), out var mt) ? mt : main.MapChoice.Type;
@@ -95,6 +96,7 @@ public static class NewGameChoices
         Set("research_variety", main.ResearchVarietyChoice);
         Set("contested_prizes", main.PrizesChoice);
         Set("start_situations", main.SituationsChoice);
+        Set("admirals", main.AdmiralsChoice);
         Set("ironman", main.IronmanChoice);
         Set("rivals_learn", main.LearnChoice.ToString());
         Set("map_type", main.MapChoice.Type.ToString());
@@ -171,6 +173,7 @@ public static class NewGameChoices
         if (!main.ResearchVarietyChoice) rules += " · same research every game";
         if (!main.PrizesChoice) rules += " · no contested prizes";
         if (!main.SituationsChoice) rules += " · no start situations";
+        if (!main.AdmiralsChoice) rules += " · no admirals";
         if (main.IronmanChoice) rules += " · Ironman";
         who += main.MapChoice.Seeded ? $" · {MapCodes.Name(main.MapChoice.Type)}, {main.MapChoice.Size} map ({MapCodes.SeedText(main.MapChoice.Seed)})" : " · Hesper";
         if (main.LearnChoice != LearnMode.All) who += main.LearnChoice == LearnMode.Off ? " · rivals don't learn" : " · rivals learn from overnight runs only";
