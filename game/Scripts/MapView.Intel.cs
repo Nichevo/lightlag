@@ -52,7 +52,7 @@ public partial class MapView
                 target = at;
                 var row = atBody.TryGetValue(body.Id, out var n) ? n : 0;
                 atBody[body.Id] = row + 1;
-                if (Camera.OnScreen(at, 200) && row < 3)
+                if (Camera.OnScreen(at, 200) && row < (Camera.Scale > 0.0035 ? 3 : 1)) // zoomed far out: only the first
                 {
                     if (row == 0) DrawDashedCircle(at, 26, tint, null);
                     Note(at, new Vector2(14, 40 + 13 * row), $"Heard: {Intentions.What(i)} · {Intentions.When(w, i)} · {sure:P0}", 11, tint);

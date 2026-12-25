@@ -192,7 +192,7 @@ public partial class MapPreview : Control
     public override void _Draw()
     {
         var size = Size;
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.02f, 0.03f, 0.05f));
+        SmallMap.Space(this, size);
         if (_data == null) return;
         var c = size / 2;
         var maxR = Math.Min(size.X, size.Y) / 2 - 10;
@@ -216,8 +216,8 @@ public partial class MapPreview : Control
             var r2 = R(belt.OuterAu * Physics.MmPerAu);
             DrawArc(c, (r1 + r2) / 2, 0, Mathf.Tau, 96, new Color(0.55f, 0.5f, 0.42f, 0.35f), Math.Max(2, r2 - r1));
         }
-        foreach (var p in planets) DrawArc(c, R(p.OrbitRadiusMm), 0, Mathf.Tau, 96, new Color(0.45f, 0.55f, 0.7f, 0.22f), 1, true);
-        DrawCircle(c, 6, new Color(star.Color));
+        foreach (var p in planets) SmallMap.Orbit(this, c, R(p.OrbitRadiusMm));
+        SmallMap.Sun(this, c, 6, new Color(star.Color));
 
         // Planets spread round by the golden angle (the real start positions come with the game).
         var i = 0;
@@ -228,12 +228,13 @@ public partial class MapPreview : Control
             var size2 = p.Kind == BodyKind.Asteroid ? 1.4f : p.Type is "gas" ? 5.5f : p.Type == "ice-giant" ? 4.5f : 3f;
             if (p.Type is "gas" or "ice-giant" && (_data.Belts ?? new()).Any(b => b.Parent == p.Id && b.Kind == BeltKind.Ring))
                 DrawArc(at, size2 + 2.5f, 0, Mathf.Tau, 24, new Color(0.8f, 0.75f, 0.6f, 0.5f), 1, true);
-            DrawCircle(at, size2, new Color(p.Color));
+            if (p.Kind == BodyKind.Asteroid) DrawCircle(at, size2, new Color(p.Color));
+            else SmallMap.World(this, at, size2 * 1.25f, new Color(p.Color), c);
             var moons = _data.Bodies.Where(m => m.Parent == p.Id).ToList();
             for (var m = 0; m < moons.Count; m++)
             {
                 var ma = a + 1.3f + m * 0.9f;
-                DrawCircle(at + new Vector2(Mathf.Cos(ma), Mathf.Sin(ma)) * (size2 + 4 + m * 1.6f), 1.1f, new Color(0.75f, 0.75f, 0.75f));
+                DrawCircle(at + new Vector2(Mathf.Cos(ma), Mathf.Sin(ma)) * (size2 * 1.25f + 4 + m * 1.6f), 1.1f, new Color(0.75f, 0.75f, 0.75f));
             }
         }
     }

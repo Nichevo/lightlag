@@ -449,6 +449,9 @@ public partial class Main : Node
         AddNews(text, onClick);
     }
 
+    /// <summary>Takes a message down early: what it says has been done.</summary>
+    public void DropToast(string text) => _toasts.Drop(text);
+
     /// <summary>
     /// Adds a line to the News menu without a pop-up. Ordinary lines drop off after the latest 30;
     /// kept ones (battle results) stay for the whole game.
@@ -1229,17 +1232,17 @@ public partial class Main : Node
             empire.Camera.FitRadius(600, instant: true);
             await Shoot("17-shipyard");
 
-            // Where the old Empire screen's parts went: stations and claims on the planets screen, the War tab on fleets.
+            // The planets with their stations and claims beside them, then the fights under way on the fleets screen.
             empire.ShowEmpire = false;
             empire.ShowPlanets = true;
             empire.PlanetScreenId = null;
-            empire.PlanetsTab = "holdings";
-            await Shoot("17c-planets-holdings");
-            empire.PlanetsTab = "worlds";
+            await Shoot("17c-planets");
             empire.ShowPlanets = false;
-            empire.FleetsTab = "war";
+            empire.FleetsTab = "operations";
+            FleetScreen.ShowOps("war");
             empire.ShowFleets = true;
-            await Shoot("17d-fleets-war");
+            await Shoot("17d-fleets-fights");
+            FleetScreen.ShowOps("fleet");
             empire.ShowFleets = false;
             empire.FleetsTab = "fleets";
 

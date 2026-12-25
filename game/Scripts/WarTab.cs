@@ -5,7 +5,7 @@ using Side = Lightlag.Sim.Core.Side;
 namespace Lightlag.Game;
 
 /// <summary>
-/// The fleets screen's War tab: boardings under way (progress, chance and the calls with their options),
+/// The Fights pane of the fleets screen's Operations tab: boardings under way (progress, chance and the calls with their options),
 /// ground fights (plan, front, days left, calls, pull out, open the board), fleets clearing up after a
 /// battle (steps that can be unticked, and the way home) and survivors adrift. Crews show on the ships
 /// screen and what prisoners and wrecks taught on the intel screen. Every button issues a command, so it all
@@ -33,6 +33,9 @@ public sealed class WarTab
         + "|" + string.Join(",", Aftermaths(w).Select(a => $"{a.Id}{a.Done}{a.Home}{string.Join("", a.Tasks.Select(t => $"{t.State}{t.On}"))}"))
         + "|" + string.Join(",", Adrift(w).Select(b => $"{b.Id}:{b.RescuerFleetId}"))
         + "|" + Economy.Of(w, Side.Player).ReserveCrews.Count + "|" + Economy.Of(w, Side.Player).Spoils.Notes.Count;
+
+    /// <summary>How many fights and rescues are under way (the number on the pane's button).</summary>
+    public static int Count(World w) => Boardings(w).Count(b => b.Outcome == null) + Fronts(w).Count() + Aftermaths(w).Count(a => !a.Done) + Adrift(w).Count();
 
     private static IEnumerable<Boarding> Boardings(World w) =>
         w.Boardings.Where(b => b.Side == Side.Player && (b.Outcome == null || w.Hour - (b.EndHour ?? 0) < 24) || b.Side != Side.Player && b.Outcome == null && w.FindShip(b.TargetShipId)?.Side == Side.Player);
@@ -249,7 +252,7 @@ public sealed class WarTab
 
     // ---- Calls waiting: pause and tell -----------------------------------------------------------
 
-    /// <summary>Calls the player asked to make: the first time one shows up, pause and say so (with a click to the War tab).</summary>
+    /// <summary>Calls the player asked to make: the first time one shows up, pause and say so (with a click to the Fights pane).</summary>
     public static bool WatchCalls(World w, HashSet<string> seen, Action<string> toast)
     {
         var found = false;

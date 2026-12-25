@@ -7,7 +7,7 @@ namespace Lightlag.Game;
 /// <summary>
 /// The top bar, in two rows. Row one floats over the map: the time box on the left (date, pause, speeds and
 /// the next auto-pause), Needs you and the control share in the centre, map tools on the right (System, zoom,
-/// Map layers, the list and ☰ for rarer view toggles). Row two is a solid menu bar of the eight screens, centred,
+/// Map layers, the list and the one ☰ Game menu). Row two is a solid menu bar of the eight screens, centred,
 /// each with its icon, key and Needs you badge; Battle view and the game menu sit at its right end.
 /// Settings › Interface: the menu bar always shown, hidden when idle, or off; icons on or off (off below ~1300 px).
 /// </summary>
@@ -23,7 +23,8 @@ public partial class Hud
     private ColorRect _row1Back = null!;
     private PanelContainer _menuBar = null!;
     private HBoxContainer _menuTabs = null!, _menuRight = null!;
-    private MenuButton _viewMenu = null!, _gameMenu = null!;
+    private Button _systemButton = null!;
+    private MenuButton _gameMenu = null!;
     private Button _listButton = null!;
     private readonly List<MenuTab> _tabs = new();
     private ResearchPopup _researchPopup = null!;
@@ -89,7 +90,8 @@ public partial class Hud
         // Row one, right: looking at the map.
         _row1Right = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _row1Right.AddThemeConstantOverride("separation", 4);
-        _row1Right.AddChild(SmallButton("⌂ System", () => _screen.ShowWholeSystem(), "Show the whole system (Home or H)"));
+        _systemButton = SmallButton("⌂ System", () => _screen.ShowWholeSystem(), "Show the whole system (Home or H)");
+        _row1Right.AddChild(_systemButton);
         _row1Right.AddChild(SmallButton("Zoom", () => _screen.ZoomToSelected(), "Zoom right in on what is selected and follow it (Z)"));
         _row1Right.AddChild(SmallButton("+", () => _screen.Camera.SetScale(_screen.Camera.TargetScale * 1.6), "Zoom in (mouse wheel)"));
         _row1Right.AddChild(SmallButton("−", () => _screen.Camera.SetScale(_screen.Camera.TargetScale / 1.6), "Zoom out (mouse wheel)"));
@@ -103,16 +105,17 @@ public partial class Hud
         _row1Right.AddChild(_layers);
         _listButton = SmallButton("List L", () => _screen.ToggleSide(), "The list of your fleets, the rival fleets you know of and the planets (L). Tab: next fleet");
         _row1Right.AddChild(_listButton);
-        _viewMenu = new MenuButton { Text = "☰", Flat = false, FocusMode = Control.FocusModeEnum.None, TooltipText = "News, sight view, keys and the game menu" };
-        _viewMenu.CustomMinimumSize = new Vector2(40, 32);
-        _viewMenu.AddThemeFontSizeOverride("font_size", 15);
-        _viewMenu.GetPopup().AddThemeFontSizeOverride("font_size", 14);
+        _gameMenu = new MenuButton { Text = "☰ Game", Flat = false, FocusMode = Control.FocusModeEnum.None,
+            TooltipText = "News, pause rules, radio silence, sight view, keys, saving and loading, settings (Esc opens the full menu)" };
+        _gameMenu.CustomMinimumSize = new Vector2(0, 32);
+        _gameMenu.AddThemeFontSizeOverride("font_size", 15);
+        _gameMenu.GetPopup().AddThemeFontSizeOverride("font_size", 14);
         _news = new PopupMenu();
         _news.AddThemeFontSizeOverride("font_size", 14);
         _news.IdPressed += id => { if (id >= 0 && id < _newsActions.Count) Main.Instance.RunGuarded("news", _newsActions[(int)id]); };
-        _viewMenu.AboutToPopup += FillViewMenu;
-        _viewMenu.GetPopup().IdPressed += id => Main.Instance.RunGuarded("view menu", () => PickView((int)id));
-        _row1Right.AddChild(_viewMenu);
+        _gameMenu.AboutToPopup += FillGameMenu;
+        _gameMenu.GetPopup().IdPressed += id => Main.Instance.RunGuarded("game menu", () => PickGame((int)id));
+        _row1Right.AddChild(_gameMenu);
 
         // A dark strip behind row one while a full screen is open below it.
         _row1Back = new ColorRect { Color = Ui.ScreenBg, MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
@@ -146,13 +149,6 @@ public partial class Hud
         _battleView = SmallButton("Battle view  U", () => _screen.BattleView = !_screen.BattleView,
             "The battle view: your ships and the enemy's, approach and weapon cards, reach rings and when things arrive (U)");
         _menuRight.AddChild(_battleView);
-        _gameMenu = new MenuButton { Text = "☰ Game  Esc", Flat = false, FocusMode = Control.FocusModeEnum.None, TooltipText = "Pause rules, radio silence, saving and loading, display options (Esc opens the full menu)" };
-        _gameMenu.CustomMinimumSize = new Vector2(0, 32);
-        _gameMenu.AddThemeFontSizeOverride("font_size", 15);
-        _gameMenu.GetPopup().AddThemeFontSizeOverride("font_size", 14);
-        _gameMenu.AboutToPopup += FillGameMenu;
-        _gameMenu.GetPopup().IdPressed += id => Main.Instance.RunGuarded("game menu", () => PickGame((int)id));
-        _menuRight.AddChild(_gameMenu);
         inner.AddChild(_menuRight);
         AddChild(_menuBar);
         _researchPopup = new ResearchPopup(_screen) { Visible = false };
@@ -234,6 +230,10 @@ public partial class Hud
         var centerSize = _row1Center.GetCombinedMinimumSize();
         _row1Center.Size = centerSize;
         _row1Center.Position = new Vector2((view.X - centerSize.X) / 2, Row1Y + 4);
+        // A narrow window has shorter names, so the control share keeps its room.
+        var narrow = view.X < 1760;
+        _systemButton.Text = narrow ? "⌂" : "⌂ System";
+        _layers.Text = narrow ? "Layers ▾" : "Map layers ▾";
         var rightSize = _row1Right.GetCombinedMinimumSize();
         _row1Right.Size = rightSize;
         _row1Right.Position = new Vector2(view.X - rightSize.X - 16, Row1Y + 4);
@@ -267,24 +267,18 @@ public partial class Hud
             {
                 var ships = Budget.ShipQueue(w, Side.Player);
                 var attacked = Economy.ShipyardOf(w, Side.Player) is { LastBombardedHour: double h } && w.Hour - h <= 24;
-                var stuck = ships.FirstOrDefault(o => !o.Paid) is WorkOrder next && next.Waiting != null && !next.Waiting.Contains("more Industry", StringComparison.Ordinal);
+                var next = ships.FirstOrDefault(o => !o.Paid);
                 extra = (ships.Count == 0 ? "\n\nNothing being built" : $"\n\n{ships.Count} ship{(ships.Count == 1 ? "" : "s")} in the queue")
-                        + (stuck ? $"\nWAITING: {ships.First(o => !o.Paid).Waiting}" : "") + (attacked ? "\nSHIPYARD UNDER ATTACK" : "");
-                if (stuck && worst is null or > NeedLevel.Soon) worst = NeedLevel.Soon;
+                        + (next?.Waiting != null ? $"\nNext one waits: {next.Waiting}" : "") + (attacked ? "\nSHIPYARD UNDER ATTACK" : "");
                 if (attacked) worst = NeedLevel.Urgent;
             }
             if (tab.Id == "research" && w.Loop)
-            {
-                var line = ResearchLine(w);
-                extra = "\n\n" + line.TrimEnd(' ', '▸');
-                if (line.Contains("WAITING") && worst is null or > NeedLevel.Soon) worst = NeedLevel.Soon;
-            }
+                extra = "\n\n" + ResearchLine(w).TrimEnd(' ', '▸');
             tab.Set(open == tab.Id || tab.Id == "research" && _researchPopup.Visible, worst, list?.Count ?? 0, icons, tip + extra);
         }
         _battleView.Visible = true;
         _battleView.Text = battleView ? "Menus back  U" : "Battle view  U";
         _battleView.Modulate = battleView ? Ui.Player : _screen.MyBattle ? Ui.Danger : new Color(1, 1, 1, 0.8f);
-        _gameMenu.Visible = !battleView;
 
         // Hide when idle: slides away after 5 s; the mouse at the bottom edge of row one, or any screen open, brings it back.
         var mouse = GetViewport().GetMousePosition();
@@ -333,47 +327,19 @@ public partial class Hud
         return next?.ContactHours is double h ? $"pauses on contact in {Format.Hours(h)}" : "";
     }
 
-    private const int ViewKeys = 1, ViewSight = 2, ViewNews = 3, ViewMenu = 4, ViewDetail = 5;
-
-    private void FillViewMenu()
-    {
-        var popup = _viewMenu.GetPopup();
-        popup.Clear();
-        FillNewsMenu();
-        if (_news.GetParent() == null) popup.AddChild(_news);
-        popup.AddSubmenuNodeItem("Recent news", _news, ViewNews);
-        popup.AddItem($"Sight view: {_screen.Sight} (B cycles)", ViewSight);
-        popup.AddItem("Every key (F1)", ViewKeys);
-        popup.AddItem("Interface settings…", ViewDetail);
-        popup.AddItem("Game menu (Esc)", ViewMenu);
-    }
-
-    private void PickView(int id)
-    {
-        switch (id)
-        {
-            case ViewKeys: _screen.ShowHelp = !_screen.ShowHelp; break;
-            case ViewSight:
-                _screen.Sight = _screen.Sight switch
-                {
-                    MapView.SightView.Shadows => MapView.SightView.Coverage,
-                    MapView.SightView.Coverage => MapView.SightView.Off,
-                    _ => MapView.SightView.Shadows,
-                };
-                if ((_screen.Sight != MapView.SightView.Off) != PlayerInfo.Has(MapLayer.Shadows)) PlayerInfo.Toggle(MapLayer.Shadows);
-                break;
-            case ViewDetail: _screen.OpenMenu("display"); break;
-            case ViewMenu: _screen.OpenMenu(); break;
-        }
-    }
-
-    private const int GamePauseContact = 1, GamePauses = 2, GameSilence = 3, GameSave = 4, GameLoad = 5, GameDisplay = 6, GameMenuFull = 7;
+    private const int GamePauseContact = 1, GamePauses = 2, GameSilence = 3, GameSave = 4, GameLoad = 5, GameDisplay = 6, GameMenuFull = 7, GameNews = 8, GameSight = 9, GameKeys = 10;
 
     private void FillGameMenu()
     {
         var popup = _gameMenu.GetPopup();
         popup.Clear();
         var w = Main.Instance.Sim?.World;
+        FillNewsMenu();
+        if (_news.GetParent() == null) popup.AddChild(_news);
+        popup.AddSubmenuNodeItem("Recent news", _news, GameNews);
+        popup.AddItem($"Sight view: {_screen.Sight} (B cycles)", GameSight);
+        popup.AddItem("Every key (F1)", GameKeys);
+        popup.AddSeparator();
         popup.AddCheckItem("Pause on contact (P)", GamePauseContact);
         popup.SetItemChecked(popup.ItemCount - 1, _screen.PauseOnContact);
         popup.AddItem("Pause settings…", GamePauses);
@@ -396,6 +362,16 @@ public partial class Hud
         switch (id)
         {
             case GamePauseContact: _screen.PauseOnContact = !_screen.PauseOnContact; break;
+            case GameKeys: _screen.ShowHelp = !_screen.ShowHelp; break;
+            case GameSight:
+                _screen.Sight = _screen.Sight switch
+                {
+                    MapView.SightView.Shadows => MapView.SightView.Coverage,
+                    MapView.SightView.Coverage => MapView.SightView.Off,
+                    _ => MapView.SightView.Shadows,
+                };
+                if ((_screen.Sight != MapView.SightView.Off) != PlayerInfo.Has(MapLayer.Shadows)) PlayerInfo.Toggle(MapLayer.Shadows);
+                break;
             case GamePauses: _screen.OpenMenu("pause"); break;
             case GameSilence: _screen.ToggleRadioSilence(); break;
             case GameSave: _screen.SaveManual(); break;

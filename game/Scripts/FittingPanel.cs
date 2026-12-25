@@ -14,6 +14,10 @@ public partial class FittingPanel : PanelContainer
     private readonly GameScreen _screen;
     private VBoxContainer _box = null!;
     private string _shape = "";
+    private ScrollContainer _scroll = null!;
+
+    /// <summary>A ship to bring into view when the panel next opens (from its card), then cleared.</summary>
+    public static int? ScrollToShip { get; set; }
 
     public FittingPanel() : this(null!) { }
     public FittingPanel(GameScreen screen) => _screen = screen;
@@ -21,7 +25,7 @@ public partial class FittingPanel : PanelContainer
     public override void _Ready()
     {
         Ui.StylePanel(this, 16, solid: true);
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(760, 560) };
+        var scroll = _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(760, 560) };
         _box = new VBoxContainer { CustomMinimumSize = new Vector2(740, 0) };
         _box.AddThemeConstantOverride("separation", 10);
         scroll.AddChild(_box);
@@ -35,6 +39,7 @@ public partial class FittingPanel : PanelContainer
         var shape = string.Join(";", ships.Select(s => $"{s.Id}:{string.Join(",", Fitting.FitOf(s))}:{s.Disabled}"))
                     + "|" + Economy.Of(w, Side.Player).Researched.Count + "|" + Fitting.CanRefit(w, Side.Player, ships.FirstOrDefault() ?? new Ship())
                     + "|" + (int)(Economy.Of(w, Side.Player).Industry / 10);
+        if (ScrollToShip != null) _shape = "";
         if (shape == _shape || Ui.MouseHeld) return;
         _shape = shape;
         Ui.ClearChildren(_box);
@@ -50,7 +55,13 @@ public partial class FittingPanel : PanelContainer
             ? $"At the shipyard: click a slot to swap its module (paid in Industry, you have {Economy.Of(w, Side.Player).Industry:0})."
             : $"Look only: {refit}. You can still save a design for new ships.", 13, refit == null ? Ui.Text : Ui.Dim));
 
-        foreach (var s in ships) _box.AddChild(ShipCard(w, s, refit == null));
+        foreach (var s in ships)
+        {
+            var card = ShipCard(w, s, refit == null);
+            _box.AddChild(card);
+            if (s.Id == ScrollToShip) Callable.From(() => { if (IsInstanceValid(card)) _scroll.EnsureControlVisible(card); }).CallDeferred();
+        }
+        ScrollToShip = null;
     }
 
     private Control ShipCard(World w, Ship s, bool canRefit)
@@ -71,6 +82,8 @@ public partial class FittingPanel : PanelContainer
         var head = new HBoxContainer();
         head.AddChild(Ui.Label($"{s.Name} · {s.Code} · {cls.Name} · {cls.LengthM:0} m", 15, new Color("f2f5fa")));
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        head.AddChild(Ui.SmallButton("Class on Ships ▸", () => { _screen.FittingFleetId = null; _screen.Hud.ShowClass(s.ClassId); },
+            $"Open the {cls.Name} on the Ships screen (J): its designs, model and what it costs"));
         head.AddChild(Ui.Label($"power {Fitting.PowerUsed(cls, fit):0}/{cls.Power:0} · heat {Fitting.HeatUsed(cls, fit):0}/{cls.HeatBudget:0}", 13, Ui.Dim));
         v.AddChild(head);
 

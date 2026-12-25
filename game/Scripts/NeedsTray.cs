@@ -120,6 +120,16 @@ public static class NeedsUi
         screen.IssueNow(new SnoozeNeedCommand(Side.Player, n.Key, NeedSnooze.Hour, Quiet: true), "putting a need aside");
     }
 
+    /// <summary>What automation does in an area, as one word that opens the Automation menu (where it is set).</summary>
+    public static Button AutoWord(GameScreen screen, World w, AutoArea area, int? bodyId = null)
+    {
+        var b = Small(AutoWordText(w, area, bodyId), () => screen.Hud.ToggleAutomation(bodyId),
+            $"{Stewards.AreaName(area)}: {Stewards.AreaWhat(area)}\nAuto does it · Advise suggests it in the Needs you tray · Manual leaves it to you\nClick to change it in the Automation menu");
+        return b;
+    }
+
+    public static string AutoWordText(World w, AutoArea area, int? bodyId = null) => $"Automation: {Stewards.LevelFor(w, Side.Player, area, bodyId)} ▸";
+
     public static void Act(GameScreen screen, NeedItem n) => screen.IssueNow(new AcceptNeedCommand(Side.Player, n.Key), "acting on a need");
 
     /// <summary>⟳ Auto: hand this kind, here, to automation (the area set to Auto for this planet or fleet, or everywhere).</summary>
@@ -409,7 +419,7 @@ public partial class NeedsTray : PanelContainer
             row.AddChild(NeedsUi.Menu("Not this kind ▾", "Put it aside, or stop suggesting this kind", NeedsUi.SnoozeItems(_screen, n).AsEnumerable().Reverse().ToList()));
             box.AddChild(row);
         }
-        if (advice.Count > 8) box.AddChild(Ui.Label($"and {advice.Count - 8} more (with the tray off, the badge lists them all)", 12, Ui.Dim));
+        if (advice.Count > 8) box.AddChild(Ui.Label($"and {advice.Count - 8} more (\"Its own list\" in Settings › Interface shows them all)", 12, Ui.Dim));
     }
 
     private void AutoStrip(World w, List<AutoNote> today)
@@ -466,12 +476,15 @@ public partial class AutomationMenu : PanelContainer
     private VBoxContainer _root = null!;
     private string _shape = "";
 
+    /// <summary>Opened from a planet: that planet's own Building line comes first.</summary>
+    public int? ForBody { get; set; }
+
     public AutomationMenu() : this(null!) { }
     public AutomationMenu(GameScreen screen) => _screen = screen;
 
     public override void _Ready()
     {
-        Ui.StylePanel(this, 10);
+        Ui.StylePanel(this, 10, solid: true); // it opens over full screens too
         _root = new VBoxContainer { CustomMinimumSize = new Vector2(520, 0) };
         _root.AddThemeConstantOverride("separation", 3);
         AddChild(_root);
@@ -480,7 +493,7 @@ public partial class AutomationMenu : PanelContainer
     public void Refresh(World w)
     {
         var state = Economy.Of(w, Side.Player);
-        var shape = EmpireTabs.AutomationShape(w) + "|" + string.Join(",", state.MutedKinds) + "|" + string.Join(",", state.AutoScores.Select(kv => $"{kv.Key}{kv.Value.Good}{kv.Value.Bad}"));
+        var shape = ForBody + "|" + EmpireTabs.AutomationShape(w) + "|" + string.Join(",", state.MutedKinds) + "|" + string.Join(",", state.AutoScores.Select(kv => $"{kv.Key}{kv.Value.Good}{kv.Value.Bad}"));
         if (shape == _shape || Ui.MouseHeld) return;
         _shape = shape;
         Ui.ClearChildren(_root);
@@ -489,6 +502,30 @@ public partial class AutomationMenu : PanelContainer
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         head.AddChild(NeedsUi.Small("✕", () => Visible = false, "Close"));
         _root.AddChild(head);
+        if (ForBody is int bodyId && w.FindBody(bodyId) is { Owner: Side.Player } planet)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 4);
+            var name = Ui.Label($"Buildings on {planet.Name}", 13, NeedsUi.Amber);
+            name.CustomMinimumSize = new Vector2(150, 0);
+            row.AddChild(name);
+            var own = state.AutoOverrides.Find(o => o.Area == AutoArea.Building && o.BodyId == bodyId && o.FleetId == null)?.Level;
+            void Set(AutoLevel? l) => _screen.IssueNow(new SetAutoLevelCommand(Side.Player, AutoArea.Building, l, bodyId) { Source = "player" }, "planet automation");
+            foreach (var level in Enum.GetValues<AutoLevel>())
+            {
+                var l = level;
+                row.AddChild(NeedsUi.Small(level.ToString(), () => Set(l), level switch
+                {
+                    AutoLevel.Auto => "Buildings are laid down for you",
+                    AutoLevel.Advise => "Suggested in the Needs you tray: you say yes",
+                    _ => "You build them on the planet screen",
+                }, own == level ? Ui.Player : Ui.Dim));
+            }
+            row.AddChild(NeedsUi.Small($"As the empire ({Stewards.LevelFor(w, Side.Player, AutoArea.Building)})", () => Set(null),
+                "Follow the Building line below", own == null ? Ui.Player : Ui.Dim));
+            _root.AddChild(row);
+            _root.AddChild(new HSeparator());
+        }
         _root.AddChild(Ui.Label("Auto does it · Advise suggests it in the tray · Manual leaves it alone", 12, Ui.Dim));
         foreach (var area in Stewards.Areas)
         {

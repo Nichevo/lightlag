@@ -1281,7 +1281,7 @@ public partial class MapView : Node2D
         var short_ = $"{Format.Hours(left)} · {Format.Distance(togo)} to go";
         if (preview || f.Id == SelectedId)
             Note(end, new Vector2(8, 16), $"{GameTime.Format((long)flight.ArriveHour)} · {short_}", 12, new Color(baseColor, alpha), true);
-        else if (f.Side == Side.Player || RevealAll)
+        else if ((f.Side == Side.Player || RevealAll) && (!_drawn.TryGetValue(f.Id, out var fleetAt) || FleetSpot(f, fleetAt).DistanceTo(end) > 50)) // a route too short to see on screen needs no words
             Note(end, new Vector2(8, 16), short_, 11, new Color(baseColor, alpha * 0.9f));
     }
 

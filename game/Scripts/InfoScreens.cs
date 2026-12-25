@@ -81,14 +81,14 @@ public partial class ShipCard : PanelContainer
         head.AddChild(_title);
         head.AddChild(Ui.SmallButton("✕", () => _screen.ShipCardId = null, "Close (Esc)"));
         v.AddChild(head);
-        _bars = new WoundBars();
+        _bars = new WoundBars { Numbers = true };
         v.AddChild(_bars);
         _text = Ui.Label("", 13, Ui.Text);
         _text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _text.CustomMinimumSize = new Vector2(340, 0);
         v.AddChild(_text);
-        _design = Ui.SmallButton("Fit and design ▸", () => { if (_fleetId != null) _screen.FittingFleetId = _fleetId; _screen.ShipCardId = null; },
-            "Open the fleet's ships and fittings: swap modules at your shipyard, or save the fit as the class design");
+        _design = Ui.SmallButton("Fit and design ▸", () => { FittingPanel.ScrollToShip = _shipId; if (_fleetId != null) _screen.FittingFleetId = _fleetId; _screen.ShipCardId = null; },
+            "Open this ship's fittings: swap modules at your shipyard, or save the fit as the class design");
         v.AddChild(_design);
         _repair = Ui.SmallButton("🔧 Send for repair", () =>
         {
@@ -134,8 +134,8 @@ public partial class ShipCard : PanelContainer
         var bars = WoundBars.Of(w, s);
         var lines = new List<string>();
         if (s.Crippled) lines.Add("CRIPPLED: limping home, it can't fight until repaired");
-        lines.Add($"Hull {bars[0]:P0} · weapons {bars[1]:P0} · defence {bars[3]:P0} · crew {bars[4]:P0}");
-        lines.Add($"Engines {bars[2]:P0}" + (bars[2] < 0.05 ? ": out, a quarter speed at best" : bars[2] < 0.5 ? ": slowed" : ""));
+        // The bars above say the rest, each with its number.
+        if (bars[2] < 0.5) lines.Add(bars[2] < 0.05 ? "Engines out: a quarter speed at best" : "Engines damaged: slowed");
         if (s.Knocked.Count > 0) lines.Add("Knocked out: " + string.Join(", ", s.Knocked.Select(Combat.ModuleName)));
         lines.Add("Crew: " + (mine || _screen.RevealAll ? ShipsScreen.CrewText(s) + (Crews.WornOut(s) ? " (worn out: worse aim, slower repairs and dodges; rest in port)" : "") : "unknown"));
         if (mine && Designer.Find(w, s.Side, s.DesignId) is Design d) lines.Add($"Variant: {d.Name}");
@@ -278,11 +278,18 @@ public partial class ProgressScreen : PanelContainer
     public void Refresh(Simulation sim)
     {
         _chart.World = sim.World;
+        var view = GetViewportRect().Size;
+        var size = new Vector2(Mathf.Clamp(view.X * 0.5f, 760, 1300), Mathf.Clamp(view.Y * 0.42f, 320, 620));
+        if (_chart.CustomMinimumSize != size)
+        {
+            _chart.CustomMinimumSize = size;
+            _note.CustomMinimumSize = _standing.CustomMinimumSize = new Vector2(size.X, 0);
+        }
         _standing.Text = StandingText(sim.World);
         for (var i = 0; i < _tabs.Count; i++) _tabs[i].Modulate = i == _chart.Metric ? Ui.Player : new Color(1, 1, 1, 0.7f);
         _note.Text = _chart.Metric switch
         {
-            0 => "Your share of control (solid) against the rival's as you can tell it (dashed), with the 80 % tip line. Ticks along the bottom are battles you fought.",
+            0 => "Your share of control (solid) against the rival's as you can tell it (dashed), with the 80 % tip line. Ticks along the bottom are battles you fought: green went your way, red cost you more ships.",
             1 => "Your Industry a day (solid) against the Industry of the planets the rival is known to hold (dashed estimate).",
             2 => "Your ships (solid) against the rival warships you believe exist (dashed: the middle of your estimate; the band shows its range).",
             3 => "Ideas you have researched. The rival's research shows only as the technology you have seen (Intelligence, I).",
@@ -325,7 +332,6 @@ public partial class ProgressChart : Control
         if (World is not World w) return;
         var font = ThemeDB.FallbackFont;
         var rect = new Rect2(44, 8, Size.X - 56, Size.Y - 36);
-        DrawRect(rect, new Color(1, 1, 1, 0.03f));
         var mine = w.History.Where(r => r.Side == Side.Player).ToList();
         if (mine.Count < 2)
         {
@@ -364,22 +370,8 @@ public partial class ProgressChart : Control
         Vector2 P(int day, double v) => new(rect.Position.X + (float)(day - firstDay) / (lastDay - firstDay) * rect.Size.X,
             rect.End.Y - (float)(v / max) * rect.Size.Y);
 
-        // Grid and labels.
-        for (var i = 0; i <= 4; i++)
-        {
-            var v = max * i / 4;
-            var y = P(firstDay, v).Y;
-            DrawLine(new Vector2(rect.Position.X, y), new Vector2(rect.End.X, y), new Color(1, 1, 1, 0.06f), 1);
-            DrawString(font, new Vector2(0, y + 4), Metric == 0 ? $"{v:P0}" : $"{v:0.#}", HorizontalAlignment.Left, 40, 11, Ui.Dim);
-        }
-        DrawString(font, new Vector2(rect.Position.X, rect.End.Y + 18), $"day {firstDay}", HorizontalAlignment.Left, -1, 11, Ui.Dim);
-        DrawString(font, new Vector2(rect.End.X - 60, rect.End.Y + 18), $"day {lastDay}", HorizontalAlignment.Left, -1, 11, Ui.Dim);
-        if (Metric == 0)
-        {
-            var tip = P(firstDay, Planets.D.TipShare).Y;
-            DrawDashedLine(new Vector2(rect.Position.X, tip), new Vector2(rect.End.X, tip), new Color(Ui.Text, 0.5f), 1, 4);
-            DrawString(font, new Vector2(rect.End.X - 70, tip - 4), "80 % tips it", HorizontalAlignment.Left, -1, 11, Ui.Dim);
-        }
+        ChartLook.Frame(this, rect, firstDay, lastDay, i => Metric == 0 ? $"{i / 4.0:P0}" : $"{max * i / 4:0.#}");
+        if (Metric == 0) ChartLook.TipLine(this, rect);
 
         // Band of the estimate, then the lines.
         for (var i = 1; i < band.Count; i++)
@@ -387,17 +379,9 @@ public partial class ProgressChart : Control
             var pts = new[] { P(band[i - 1].Day, band[i - 1].Low), P(band[i].Day, band[i].Low), P(band[i].Day, band[i].High), P(band[i - 1].Day, band[i - 1].High) };
             this.FillPolygon(pts, new Color(Ui.Rival, 0.08f));
         }
-        for (var i = 1; i < a.Count; i++) DrawLine(P(a[i - 1].Day, a[i - 1].V), P(a[i].Day, a[i].V), Ui.Player, 2, true);
-        for (var i = 1; i < b.Count; i++) DrawDashedLine(P(b[i - 1].Day, b[i - 1].V), P(b[i].Day, b[i].V), Ui.Rival, 2, 5);
-
-        // The moments that moved it: battles you fought.
-        foreach (var battle in w.Battles.Where(x => x.For(Side.Player).ShipsIn > 0 && x.Foes(Side.Player).ShipsIn > 0))
-        {
-            var day = GameTime.DayOf((long)(battle.StartHour / GameTime.HoursPerTick));
-            if (day < firstDay || day > lastDay) continue;
-            var x = P(day, 0).X;
-            var lost = battle.For(Side.Player).ShipsLost.Count > battle.Foes(Side.Player).ShipsLost.Count;
-            DrawLine(new Vector2(x, rect.End.Y), new Vector2(x, rect.End.Y - 8), lost ? Ui.Danger : new Color("7fd67f"), 2);
-        }
+        // The control shares mirror each other: a fill under both would only muddy the picture.
+        ChartLook.Line(this, rect, b.Select(p => P(p.Day, p.V)).ToList(), Ui.Rival, dashed: true, fill: Metric == 0 ? 0 : 0.06f);
+        ChartLook.Line(this, rect, a.Select(p => P(p.Day, p.V)).ToList(), Ui.Player);
+        ChartLook.Battles(this, w, rect, firstDay, lastDay);
     }
 }

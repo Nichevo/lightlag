@@ -82,7 +82,6 @@ public partial class EventBanner : PanelContainer
     {
         if (e.BodyId is int b) { _screen.PickBody(b); return; }
         if (e.At is Vec2 at) { _screen.GoToPoint(at); return; }
-        _screen.ShowEmpire = true;
-        _screen.EmpireTabWanted = EmpirePanel.Tab.Needs;
+        _screen.Hud.OpenTray();
     }
 }

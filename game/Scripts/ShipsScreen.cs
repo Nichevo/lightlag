@@ -192,21 +192,7 @@ public partial class ShipsScreen : PanelContainer
         note.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         top.AddChild(note);
         top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        var level = Stewards.LevelFor(w, Me, AutoArea.Designs);
-        top.AddChild(Ui.Label("Design manager", 13, Ui.Dim));
-        foreach (var l in Enum.GetValues<AutoLevel>())
-        {
-            var lv = l;
-            var b = Ui.SmallButton(l.ToString(), () => _screen.IssueNow(new SetAutoLevelCommand(Me, AutoArea.Designs, lv), "design manager"),
-                l switch
-                {
-                    AutoLevel.Auto => "Auto keeps each class's Standard current as research lands and adds variants when a role makes sense (Q-ship, long range)",
-                    AutoLevel.Advise => "The same, but each change waits in Needs you for your yes",
-                    _ => "Standards stay as they are until you update them; no new variants",
-                });
-            b.Modulate = level == l ? Ui.Player : new Color(1, 1, 1, 0.6f);
-            top.AddChild(b);
-        }
+        top.AddChild(NeedsUi.AutoWord(_screen, w, AutoArea.Designs));
         top.AddChild(Ui.SmallButton("◀ Back", () => Step(w, -1), "The previous class in the list ([)"));
         top.AddChild(Ui.SmallButton("Next ▶", () => Step(w, 1), "The next class in the list (])"));
         top.AddChild(Ui.SmallButton("Back to map", () => _screen.ShowShips = false, "Close the ships screen (J or Esc)"));

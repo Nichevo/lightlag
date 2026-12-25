@@ -364,6 +364,10 @@ public partial class SidePanel : PanelContainer
             line.MouseFilter = MouseFilterEnum.Ignore;
             line.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             line.CustomMinimumSize = new Vector2(Width - 20, 0);
+            // Two lines at most: the whole of it is in the tooltip and on the fleet's panel.
+            line.MaxLinesVisible = 2;
+            line.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            card.TooltipText = r.Line;
             v.AddChild(line);
         }
         card.AddChild(v);

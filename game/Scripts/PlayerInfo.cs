@@ -31,7 +31,6 @@ public enum MapLayer
 public enum MenuBarMode { Always, HideWhenIdle, Off }
 
 /// <summary>The Needs you tray: opens from the badge (it never opens itself; a new urgent item flashes the badge), or off (badge count and "." only).</summary>
-public enum TrayMode { OnBadge, Off }
 
 /// <summary>Advice from automation: a folded strip in the tray, its own list in the tray, or off (only trouble reaches you).</summary>
 public enum AdviceMode { Folded, OwnList, Off }
@@ -55,7 +54,6 @@ public static class PlayerInfo
 
     public static MenuBarMode MenuBar { get; private set; } = MenuBarMode.Always;
     public static bool MenuIcons { get; private set; } = true;
-    public static TrayMode Tray { get; private set; } = TrayMode.OnBadge;
     /// <summary>Needs you pins only for urgent and soon items (news-level items get none).</summary>
     public static bool PinsUrgentOnly { get; private set; }
     public static AdviceMode Advice { get; private set; } = AdviceMode.Folded;
@@ -63,7 +61,6 @@ public static class PlayerInfo
 
     public static void SetMenuBar(MenuBarMode m) { if (m != MenuBar) { MenuBar = m; Save(); } }
     public static void SetMenuIcons(bool on) { if (on != MenuIcons) { MenuIcons = on; Save(); } }
-    public static void SetTray(TrayMode m) { if (m != Tray) { Tray = m; Save(); } }
     public static void SetAdvice(AdviceMode m) { if (m != Advice) { Advice = m; Save(); } }
     public static void SetPauseWhileWorking(bool on) { if (on != PauseWhileWorking) { PauseWhileWorking = on; Save(); } }
 
@@ -139,7 +136,6 @@ public static class PlayerInfo
         if (!cfg.HasSectionKey("ui", "tagsLayer")) Layers |= MapLayer.NameTags;
         if (Enum.TryParse<MenuBarMode>((string)cfg.GetValue("ui", "menuBar", "Always"), out var mb)) MenuBar = mb;
         MenuIcons = (bool)cfg.GetValue("ui", "menuIcons", true);
-        if (Enum.TryParse<TrayMode>((string)cfg.GetValue("ui", "tray", "OnBadge"), out var tm)) Tray = tm;
         PinsUrgentOnly = (bool)cfg.GetValue("ui", "pinsUrgentOnly", false);
         if (Enum.TryParse<AdviceMode>((string)cfg.GetValue("ui", "advice", "Folded"), out var am)) Advice = am;
         PauseWhileWorking = (bool)cfg.GetValue("ui", "pauseWhileWorking", true);
@@ -159,7 +155,6 @@ public static class PlayerInfo
         cfg.SetValue("ui", "tagsLayer", true);
         cfg.SetValue("ui", "menuBar", MenuBar.ToString());
         cfg.SetValue("ui", "menuIcons", MenuIcons);
-        cfg.SetValue("ui", "tray", Tray.ToString());
         cfg.SetValue("ui", "pinsUrgentOnly", PinsUrgentOnly);
         cfg.SetValue("ui", "advice", Advice.ToString());
         cfg.SetValue("ui", "pauseWhileWorking", PauseWhileWorking);

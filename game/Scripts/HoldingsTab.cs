@@ -5,8 +5,7 @@ using Side = Lightlag.Sim.Core.Side;
 namespace Lightlag.Game;
 
 /// <summary>
-/// The planets screen's "Stations and claims" tab (it was the Empire screen's Overview): the station line and
-/// stations over each world you hold, with buttons to start them; satellites with a scrap button and the lift
+/// Stations and claims, beside the worlds on the planets screen: the station line and stations over each world you hold, with buttons to start them; satellites with a scrap button and the lift
 /// to orbit paid; and the claims under way. Built into a box when its shape changes; numbers update live.
 /// </summary>
 public sealed class HoldingsTab
@@ -46,7 +45,7 @@ public sealed class HoldingsTab
             {
                 var row = Row();
                 var name = Ui.Label(b.Name, 13, Ui.Text);
-                name.CustomMinimumSize = new Vector2(110, 0);
+                name.CustomMinimumSize = new Vector2(90, 0);
                 row.AddChild(name);
                 // The station line: what is over it (build and upgrade it on the planet screen, or here while there is none).
                 var lineLabel = Ui.Label("", 12, Ui.Dim);
@@ -152,10 +151,11 @@ public sealed class HoldingsTab
         _live.Add((l, text));
     }
 
-    private HBoxContainer Row()
+    private HFlowContainer Row()
     {
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 6);
+        var row = new HFlowContainer { CustomMinimumSize = new Vector2(Width, 0) };
+        row.AddThemeConstantOverride("h_separation", 6);
+        row.AddThemeConstantOverride("v_separation", 3);
         _box.AddChild(row);
         return row;
     }

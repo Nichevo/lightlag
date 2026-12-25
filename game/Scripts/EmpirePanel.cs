@@ -7,9 +7,8 @@ namespace Lightlag.Game;
 /// <summary>
 /// The drop-downs under the menu bar (the Empire menu is gone; its parts live where they are about):
 /// Shipyard (V: build ships, the queue with its order and the fleet each ship joins), Budget (E: the
-/// Industry budget), Supply (G: the supply chain, with the goods totals) and the Needs you list (the
-/// badge, when the tray is off). Buttons issue commands; the panel rebuilds its buttons only when what
-/// it shows changes shape, and updates the numbers every frame.
+/// Industry budget) and Supply (G: the supply chain, with the goods totals). Buttons issue commands; the
+/// panel rebuilds its buttons only when what it shows changes shape, and updates the numbers every frame.
 /// </summary>
 public partial class EmpirePanel : PanelContainer
 {
@@ -19,14 +18,14 @@ public partial class EmpirePanel : PanelContainer
     private readonly List<(Label Label, Func<World, string> Text)> _live = new();
     private Tab _tab = Tab.Shipyard;
 
-    public enum Tab { Shipyard, Budget, Supply, Needs }
+    public enum Tab { Shipyard, Budget, Supply }
 
     private SupplyTab? _supply;
     private SupplyTab SupplyView => _supply ??= new SupplyTab(_screen);
     private ShipyardView? _yard;
     private ShipyardView YardView => _yard ??= new ShipyardView(_screen, _ => Show(Tab.Budget));
 
-    /// <summary>Open on a view (from the menu bar, a key or the Needs you badge).</summary>
+    /// <summary>Open on a view (from the menu bar or a key).</summary>
     public void Show(Tab tab) { _tab = tab; _shape = ""; }
 
     public EmpirePanel() : this(null!) { }
@@ -80,7 +79,6 @@ public partial class EmpirePanel : PanelContainer
     /// <summary>Everything that changes which buttons and rows exist.</summary>
     private string Shape(World w) => _tab + "|" + _tab switch
     {
-        Tab.Needs => EmpireTabs.NeedsShape(w),
         Tab.Budget => BudgetTab.Shape(w),
         Tab.Supply => "",
         _ => YardView.Shape(w),
@@ -91,10 +89,9 @@ public partial class EmpirePanel : PanelContainer
     {
         Ui.ClearChildren(_box);
         _live.Clear();
-        _box.CustomMinimumSize = new Vector2(SupplyTab.Width, 0);
+        _box.CustomMinimumSize = new Vector2(SupplyView.Width, 0);
         Header("Supply", "The supply chain: where goods come from and go, routes and their risk, problems with fixes, stock targets and siege mode", "G");
-        _box.AddChild(new PotStrip(Pot.Transport, SupplyTab.Width));
-        new EmpireTabs(_screen, _box, _live).Goods(sim.World, SupplyTab.Width);
+        _box.AddChild(new PotStrip(Pot.Transport, SupplyView.Width));
         SupplyView.Build(sim, _box, _live);
     }
 
@@ -105,10 +102,6 @@ public partial class EmpirePanel : PanelContainer
         _live.Clear();
         switch (_tab)
         {
-            case Tab.Needs:
-                Header("Needs you", "What wants your look, with a button to act on each", "");
-                new EmpireTabs(_screen, _box, _live).Needs(w);
-                return;
             case Tab.Budget:
                 Header("Budget", "The Industry budget: six pots with shares of each day's Industry, goals to save for, and the items each pot pays for in your order", "E");
                 new BudgetTab(_screen, _box, _live).Build(w);

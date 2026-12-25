@@ -78,7 +78,11 @@ public partial class ListenMap : Control
     private World? _w;
     private Side _about;
 
-    public ListenMap() => MouseFilter = MouseFilterEnum.Pass;
+    public ListenMap()
+    {
+        MouseFilter = MouseFilterEnum.Pass;
+        ClipContents = true;
+    }
 
     public void Show(World w, Side about)
     {
@@ -98,14 +102,16 @@ public partial class ListenMap : Control
     {
         if (_w is not World w) return;
         var size = Size;
-        DrawRect(new Rect2(Vector2.Zero, size), new Color("0b111b"));
+        SmallMap.Space(this, size);
         var file = Intel.Of(w, Side.Player, _about);
         var ears = Intentions.Ears(w, Side.Player);
         var command = CommandAsKnown(w, _about);
-        var points = w.Bodies.Where(b => b.Kind == BodyKind.Planet && b.Position.IsFinite).Select(b => b.Position).Concat(ears).ToList();
+        // As wide as what matters here: where you listen, both sides' planets and their fleets; empty outer worlds may fall outside.
+        var points = w.Bodies.Where(b => b.Kind == BodyKind.Planet && b.Owner != null && b.Position.IsFinite).Select(b => b.Position).Concat(ears)
+            .Concat(file.Fleets.Where(x => !x.Cargo && x.Position.IsFinite && Intel.Sure(w, x) > 0.3).Select(x => x.Position)).ToList();
         if (command is Vec2 c) points.Add(c);
         var reach = points.Count == 0 ? 1 : points.Max(p => p.Length);
-        reach = Math.Max(reach, Intentions.ListenMaxAu * Physics.MmPerAu) * 1.08;
+        reach = Math.Max(reach, Intentions.ListenMaxAu * Physics.MmPerAu) * 1.2;
         var centre = size / 2;
         var scale = (float)(Math.Min(size.X, size.Y) / 2 / reach);
         Vector2 At(Vec2 p) => centre + new Vector2((float)p.X, (float)p.Y) * scale;
@@ -114,19 +120,22 @@ public partial class ListenMap : Control
         // The listening rings first, faint, so everything else draws over them.
         var full = (float)(Intentions.ListenFullAu * Physics.MmPerAu) * scale;
         var max = (float)(Intentions.ListenMaxAu * Physics.MmPerAu) * scale;
+        // Many ears close together would add up to a solid disc: each one is fainter the more there are.
+        var share = 1f / Math.Max(1, ears.Count);
         foreach (var e in ears)
         {
-            DrawCircle(At(e), max, new Color(Ui.Player, 0.035f));
-            DrawCircle(At(e), full, new Color(Ui.Player, 0.07f));
+            DrawCircle(At(e), max, new Color(Ui.Player, Math.Min(0.035f, 0.16f * share)));
+            DrawCircle(At(e), full, new Color(Ui.Player, Math.Min(0.07f, 0.3f * share)));
         }
-        DrawCircle(centre, 5, new Color("ffd27a"));
+        SmallMap.Sun(this, centre, 4.5f, new Color("ffd27a"));
         foreach (var b in w.Bodies.Where(b => b.Kind == BodyKind.Planet && b.Position.IsFinite))
         {
-            DrawArc(centre, (float)b.Position.Length * scale, 0, Mathf.Tau, 96, Ui.Orbit, 1);
+            SmallMap.Orbit(this, centre, (float)b.Position.Length * scale);
             var at = At(b.Position);
             var tint = b.Owner is Side o ? Ui.SideColor(o) : Ui.Dim;
-            DrawCircle(at, 4, tint);
-            DrawString(font, at + new Vector2(6, -4), b.Name, HorizontalAlignment.Left, -1, 10, new Color(tint, 0.8f));
+            SmallMap.World(this, at, b.Type is "gas" ? 6 : b.Type == "ice-giant" ? 5.2f : 4.2f, new Color(b.Color), centre);
+            if (b.Owner != null) DrawArc(at, 8, 0, Mathf.Tau, 32, new Color(tint, 0.75f), 1.2f, true);
+            DrawString(font, at + new Vector2(9, -6), b.Name, HorizontalAlignment.Left, -1, 10, new Color(tint, 0.8f));
         }
         foreach (var f in w.Fleets.Where(f => f.Side == Side.Player && f.ShipIds.Count > 0 && f.Position.IsFinite))
             DrawRect(new Rect2(At(f.Position) - new Vector2(3, 3), new Vector2(6, 6)), Ui.Player);
@@ -147,10 +156,10 @@ public partial class ListenMap : Control
         {
             var at = At(cmd);
             var cover = Intentions.Cover(ears, cmd).Cover;
-            DrawArc(at, 8, 0, Mathf.Tau, 24, Ui.SideColor(_about), 2);
+            DrawArc(at, 11, 0, Mathf.Tau, 32, Ui.SideColor(_about), 2, true);
             DrawLine(at + new Vector2(-5, 0), at + new Vector2(5, 0), Ui.SideColor(_about), 2);
             DrawLine(at + new Vector2(0, -5), at + new Vector2(0, 5), Ui.SideColor(_about), 2);
-            DrawString(font, at + new Vector2(10, 14), cover > 0 ? $"their command · {cover:P0} heard" : "their command · out of reach",
+            DrawString(font, at + new Vector2(14, 16), cover > 0 ? $"their command · {cover:P0} heard" : "their command · out of reach",
                 HorizontalAlignment.Left, -1, 10, cover > 0 ? new Color("ffd27a") : Ui.Dim);
         }
     }

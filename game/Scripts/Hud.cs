@@ -387,7 +387,7 @@ public partial class Hud : CanvasLayer
         var covered = _research.Visible || _colonies.Visible || _fleets.Visible || _ships.Visible || _ground.Visible || _fitting.Visible || _empire.Visible || _plannerPanel.Visible || _reportPanel.Visible || _replayPanel.Visible || _menu.Visible;
         _contacts.Refresh();
         BenchProbe.Lap("contacts");
-        if (engagement != null || _empire.Visible || _mindPanel.Visible) _contacts.Visible = false;
+        if (engagement != null || _empire.Visible || _mindPanel.Visible || _cards.Visible || w.Loop && _screen.ShowProgress) _contacts.Visible = false;
         if (engagement != null)
         {
             _fleetPanel.Visible = false;
@@ -540,17 +540,26 @@ public partial class Hud : CanvasLayer
     /// <summary>The Needs you badge opens the list, and closes it again when it is already showing.</summary>
     public bool SideVisible => _side.Visible;
 
-    /// <summary>The badge drops the tray (or, with the tray off, opens the Needs you list); again closes it.</summary>
+    /// <summary>The Ships screen on one class (from a fitted ship).</summary>
+    public void ShowClass(string classId)
+    {
+        if (!_screen.ShowShips) _screen.ToggleShips();
+        _ships.Show(classId);
+    }
+
+    /// <summary>The badge drops the tray; again closes it. A screen over the map closes first, so the tray always shows.</summary>
     private void ToggleNeeds()
     {
-        if (PlayerInfo.Tray == TrayMode.Off)
-        {
-            if (_empire.Visible && _empire.Current == EmpirePanel.Tab.Needs) { _screen.ShowEmpire = false; return; }
-            _screen.ShowEmpire = true;
-            _empire.Show(EmpirePanel.Tab.Needs);
-            return;
-        }
-        TrayOpen = !TrayOpen;
+        if (_tray.Visible) { TrayOpen = false; return; }
+        OpenTray();
+    }
+
+    /// <summary>Show the tray, closing any screen that covers it (the battle view too).</summary>
+    public void OpenTray()
+    {
+        _screen.CloseMenuScreens();
+        if (_screen.BattleView) _screen.CloseBattle();
+        TrayOpen = true;
     }
 
     // ---- Needs you tray, pins and cards ----------------------------------------------------------
@@ -573,7 +582,21 @@ public partial class Hud : CanvasLayer
     public string? HoverNeed { get; set; }
     public string? SelectedNeed { get; set; }
 
-    public bool AutomationOpen { get => _automation.Visible; set => _automation.Visible = value; }
+    public bool AutomationOpen { get => _automation.Visible; set { _automation.Visible = value; _automationAlone = false; _automation.ForBody = null; } }
+
+    private bool _automationAlone;
+
+    /// <summary>
+    /// The Automation menu over whatever is open: every "Automation: Advise ▸" button on the screens leads here, so
+    /// there is one place that sets it. From a planet it has that planet's own line on top. Again closes it.
+    /// </summary>
+    public void ToggleAutomation(int? bodyId = null)
+    {
+        var open = !_automation.Visible || _automation.ForBody != bodyId;
+        _automation.ForBody = bodyId;
+        _automation.Visible = open;
+        _automationAlone = open;
+    }
 
     /// <summary>For screenshots: the tray with its strips unfolded.</summary>
     public void UnfoldTray() => _tray.Unfold();
@@ -586,7 +609,7 @@ public partial class Hud : CanvasLayer
     /// <summary>A pin was clicked: open the tray on that row and go there.</summary>
     public void PickNeed(NeedItem n)
     {
-        if (PlayerInfo.Tray != TrayMode.Off) TrayOpen = true;
+        TrayOpen = true;
         SelectedNeed = n.Key;
         GoTo(n);
     }
@@ -611,7 +634,6 @@ public partial class Hud : CanvasLayer
     private void RefreshNeedsUi(Simulation sim)
     {
         var w = sim.World;
-        if (PlayerInfo.Tray == TrayMode.Off) TrayOpen = false;
         var covered = _research.Visible || _colonies.Visible || _fleets.Visible || _ships.Visible || _ground.Visible || _fitting.Visible || _empire.Visible || _menu.Visible;
         _tray.Visible = w.Loop && TrayOpen && !covered && !_cards.Visible && !_screen.BattleView;
         if (_tray.Visible)
@@ -621,11 +643,14 @@ public partial class Hud : CanvasLayer
             _tray.MaxHeight = Mathf.Max(220, view.Y - _tray.Position.Y - 90);
             _tray.Refresh(w);
         }
-        else _automation.Visible = false;
+        else if (!_automationAlone) _automation.Visible = false;
+        if (!_automation.Visible || _menu.Visible || _screen.BattleView || !w.Loop) { _automationAlone = false; if (!_tray.Visible) _automation.Visible = false; }
         if (_automation.Visible)
         {
-            _automation.Position = new Vector2(_tray.Position.X + _tray.Size.X + 8, _tray.Position.Y);
+            // Beside the tray, or in the top right corner when a screen opened it.
             _automation.Refresh(w);
+            _automation.Position = _tray.Visible ? new Vector2(_tray.Position.X + _tray.Size.X + 8, _tray.Position.Y)
+                : new Vector2(GetViewport().GetVisibleRect().Size.X - _automation.Size.X - 16, ContentTop + 8);
         }
         _cards.Visible = _cards.Visible && w.Loop && !_menu.Visible;
         if (_cards.Visible) _cards.Refresh(w);
@@ -642,7 +667,7 @@ public partial class Hud : CanvasLayer
         _needsBadge.Text = me.Needs.Count == 0 ? "✓ Nothing needs you" : trouble == 0 ? $"✓ {me.Needs.Count} advice" : $"⚠ {trouble} need{(trouble == 1 ? "s" : "")} you" + (urgent.Count > 0 ? $" ({urgent.Count} urgent)" : "");
         var badgeColor = urgent.Count > 0 ? Ui.Danger : me.Needs.Count > 0 ? new Color("ffd34d") : new Color(1, 1, 1, 0.6f);
         // A new urgent item flashes the badge (the tray never opens by itself) until you open the tray or the list.
-        if (urgent.Count == 0 || TrayOpen || _empire.Visible && _empire.Current == EmpirePanel.Tab.Needs) _flashing = false;
+        if (urgent.Count == 0 || TrayOpen) _flashing = false;
         if (_flashing)
         {
             var on = Time.GetTicksMsec() / 450 % 2 == 0;
@@ -652,7 +677,7 @@ public partial class Hud : CanvasLayer
         else _needsBadge.SelfModulate = Colors.White;
         _needsBadge.Modulate = badgeColor;
         _needsBadge.TooltipText = me.Needs.Count == 0 ? "Nothing waits for you" : string.Join("\n", me.Needs.OrderBy(n => n.Level).Take(6).Select(n => $"{n.Level}: {n.Text}"))
-                                                                               + (PlayerInfo.Tray == TrayMode.Off ? "\nClick for the Needs you list" : "\nClick for the Needs you tray (. next item)");
+                                                                               + "\nClick for the Needs you tray (. next item)";
         foreach (var n in urgent)
         {
             if (!_toasted.Add(n.Key) || !_needsPrimed) continue;
@@ -678,7 +703,7 @@ public partial class Hud : CanvasLayer
         var i = _nextNeed % needs.Count;
         _nextNeed = i + 1;
         var n = needs[i];
-        if (PlayerInfo.Tray != TrayMode.Off && n.Level != NeedLevel.Advice)
+        if (n.Level != NeedLevel.Advice)
         {
             TrayOpen = true;
             SelectedNeed = n.Key;
@@ -700,7 +725,7 @@ public partial class Hud : CanvasLayer
         else if (n.FleetId is int f && w?.FindFleet(f) != null) _screen.PickFleet(f);
         else if (n.BodyId is int b && screen == NeedScreens.Planets && w?.FindBody(b)?.Owner == Side.Player) { _screen.PickBody(b); _screen.OpenPlanet(b); }
         else if (n.BodyId is int b2) _screen.PickBody(b2);
-        else { _screen.ShowEmpire = true; _empire.Show(EmpirePanel.Tab.Needs); }
+        else { OpenTray(); SelectedNeed = n.Key; }
     }
 
     private const int PinsUrgentOnlyId = 999;

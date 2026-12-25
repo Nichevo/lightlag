@@ -33,6 +33,17 @@ public partial class FleetRules : VBoxContainer
 
     private static readonly Formation[] Shapes = { Formation.Auto, Formation.Staggered, Formation.Wall, Formation.Line, Formation.Column };
 
+    /// <summary>The same choices for the fleets screen (a fleet with its own custom rule shows it).</summary>
+    internal static IReadOnlyList<(PullPreset? Key, string Label)> PresetNames(Fleet f)
+    {
+        var list = new List<(PullPreset?, string)> { (null, "Auto") };
+        list.AddRange(Presets.Select(p => ((PullPreset?)p, EmpireTabs.PresetName(p))));
+        if (f.RuleByHand && !Presets.Contains(f.Rule.Preset)) list.Add((f.Rule.Preset, EmpireTabs.PresetName(f.Rule.Preset)));
+        return list;
+    }
+
+    internal static IReadOnlyList<(Formation Key, string Label)> ShapeNames => Shapes.Select(x => (x, Formations.Name(x))).ToList();
+
     /// <summary>The refit and zone rows, for the fleet panel's Refit and Zone sections.</summary>
     public VBoxContainer RefitBox { get; } = new();
     public VBoxContainer ZoneBox { get; } = new();
@@ -48,7 +59,7 @@ public partial class FleetRules : VBoxContainer
 
         var rules = Row();
         rules.AddChild(Caption("Pull back"));
-        _preset = new OptionButton { FocusMode = FocusModeEnum.None, TooltipText = "When the fleet pulls back from a fight. Auto: the default for its situation (Empire, Automation)" };
+        _preset = new OptionButton { FocusMode = FocusModeEnum.None, TooltipText = "When the fleet pulls back from a fight. Auto: the default for its situation (Fleets › Operations › Fights has the defaults)" };
         _preset.AddThemeFontSizeOverride("font_size", 13);
         _preset.AddItem("Auto", 0);
         for (var i = 0; i < Presets.Length; i++)

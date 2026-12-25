@@ -64,8 +64,7 @@ public partial class FleetScreen : PanelContainer
                     + "|" + string.Join(",", w.Light.InTransit.Concat(w.Light.Held).Where(t => t.Command is SetFleetRoleCommand).Select(t => t.Command.GetHashCode()))
                     + "|" + string.Join(";", w.Zones.Where(z => z.Side == Side.Player).Select(z => $"{z.Id}:{z.Name}:{z.RadiusMm:0}:{z.AnchorBodyId}:{z.FromBodyId}:{z.Hold}:{z.Prey}:{z.Kind}"))
                     + "|" + string.Join(",", w.Fleets.Where(f => f.Side == Side.Player && f.ZoneId != null).Select(f => $"{f.Id}>{f.ZoneId}"))
-                    + "|" + _screen.FleetsTab + (_screen.FleetsTab == "operations" ? OpsShape(w) : _screen.FleetsTab == "war" ? WarTab.Shape(w) + EmpireTabs.AutomationShape(w)
-                       : _screen.FleetsTab == "organise" ? OrganiseShape(w) : "")
+                    + "|" + _screen.FleetsTab + (_screen.FleetsTab == "operations" ? OpsShape(w) : _screen.FleetsTab == "organise" ? OrganiseShape(w) : "")
                     + "|" + _moveTo + "|" + _moveWait + "|" + _bringFrom;
         if (shape != _shape && !Ui.MouseHeld)
         {
@@ -146,6 +145,19 @@ public partial class FleetScreen : PanelContainer
         return l;
     }
 
+    /// <summary>Fixed text that wraps inside its column instead of pushing the column wide.</summary>
+    private static Label Note(string text, int size = 12, Color? color = null)
+    {
+        var l = Ui.Label(text, size, color ?? Ui.Dim);
+        l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        l.CustomMinimumSize = new Vector2(120, 0);
+        return l;
+    }
+
+    /// <summary>The width of a side column: a share of the window, between the two limits.</summary>
+    private float SideWidth(float share, float least, float most) => Mathf.Clamp(GetViewportRect().Size.X * share, least, most);
+
     private static OptionButton Pick<T>(IReadOnlyList<(T Key, string Label)> items, T current, Action<T> chosen, string tip)
     {
         var o = new OptionButton { FocusMode = FocusModeEnum.None, TooltipText = tip };
@@ -179,21 +191,6 @@ public partial class FleetScreen : PanelContainer
         return HelpCalls.Free(w, f) ? $"{HelpCalls.RoleName(f.Role)}: ready" : $"{HelpCalls.RoleName(f.Role)}: busy";
     }
 
-    /// <summary>The War tab: boarding, ground fighting, after battle and survivors (WarTab), then the pull-back defaults.</summary>
-    private void BuildWar(World w)
-    {
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        var box = Column(4);
-        box.CustomMinimumSize = new Vector2(780, 0);
-        scroll.AddChild(Box(box, 16));
-        _root.AddChild(scroll);
-        var live = new List<(Label Label, Func<World, string> Text)>();
-        new WarTab(_screen, box, live, 760).Build(w);
-        box.AddChild(new HSeparator());
-        new EmpireTabs(_screen, box, live).PullDefaults(w);
-        _live.Add(w2 => { foreach (var (label, text) in live) label.Text = text(w2); });
-    }
-
     // ---- Layout --------------------------------------------------------------------------------
 
     private void Build(World w, List<Fleet> fleets, Fleet? picked)
@@ -204,8 +201,7 @@ public partial class FleetScreen : PanelContainer
                  {
                      ("fleets", "Fleets list", "Every fleet with its role, orders, supplies and ships"),
                      ("organise", "Organise", "Every fleet side by side: move ships between fleets, near or far, and see who supplies whom"),
-                     ("operations", "Operations", "The map: who covers what, strikes and patrol loops"),
-                     ("war", "War", "Boarding, ground fighting, clearing up after battles, survivors adrift, and the pull-back rule Auto gives fleets"),
+                     ("operations", "Operations", "The map: who covers what, strikes, patrol loops, and the fights and rescues under way"),
                  })
         {
             var tab = Ui.SmallButton(label, () => _screen.FleetsTab = key, tip);
@@ -215,12 +211,15 @@ public partial class FleetScreen : PanelContainer
         }
         var note = Ui.Label(_screen.FleetsTab == "organise" ? "Move ships between fleets, near or far, and see which supply fleets look after each fleet"
             : _screen.FleetsTab == "operations"
-            ? "What is covered and what is not, strikes with several fleets, and patrol loops"
-            : _screen.FleetsTab == "war" ? "Boardings, ground fights and clearing up after battles, with their calls; works while paused"
+            ? "What is covered and what is not, strikes with several fleets, patrol loops, and the fights under way"
             : "Pick a fleet to see its ships, role and supplies. Roles let free fleets answer calls for help by themselves", 13, Ui.Dim);
         note.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        note.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        note.ClipText = true;
+        note.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        note.TooltipText = note.Text;
+        note.MouseFilter = MouseFilterEnum.Pass;
         top.AddChild(note);
-        top.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         var quiet = new CheckBox { Text = "No pause when a role fleet has it in hand", ButtonPressed = _screen.QuietWhenHandled, FocusMode = FocusModeEnum.None,
             TooltipText = "When an enemy is spotted or a fight starts that your role fleets are already dealing with inside their rules (range, odds, wear), "
                           + "show a news line instead of pausing. Anything outside their rules still pauses and asks you" };
@@ -232,11 +231,6 @@ public partial class FleetScreen : PanelContainer
         if (_screen.FleetsTab == "operations")
         {
             BuildOperations(w, fleets, picked);
-            return;
-        }
-        if (_screen.FleetsTab == "war")
-        {
-            BuildWar(w);
             return;
         }
         if (_screen.FleetsTab == "organise")
@@ -251,7 +245,7 @@ public partial class FleetScreen : PanelContainer
 
         // Left: the list of fleets.
         var left = Column(8);
-        left.CustomMinimumSize = new Vector2(360, 0);
+        left.CustomMinimumSize = new Vector2(SideWidth(0.26f, 360, 620), 0);
         var sortRow = Row(8);
         sortRow.AddChild(Ui.Label("Sort by", 13, Ui.Dim));
         sortRow.AddChild(Pick(Sorts.Select(s => (s, Format.Title(s))).ToList(), _sort, k => _sort = k, "Order of the list"));
@@ -336,7 +330,7 @@ public partial class FleetScreen : PanelContainer
         col.AddChild(Heading("Zones"));
         var zones = w.Zones.Where(z => z.Side == Side.Player).OrderBy(z => z.Id).ToList();
         if (zones.Count == 0)
-            col.AddChild(Ui.Label("No zones. Draw one from a fleet's Zone menu (Raid, Guard or Picket)", 13, Ui.Dim));
+            col.AddChild(Note("No zones. Draw one from a fleet's Zone menu (Raid, Guard or Picket)", 13));
         foreach (var z in zones)
         {
             var id = z.Id;
@@ -370,9 +364,10 @@ public partial class FleetScreen : PanelContainer
                 jobs.AddChild(jb);
             }
             line.AddChild(jobs);
-            line.AddChild(Ui.Label($"{z.Kind} · radius {Format.Distance(z.RadiusMm)} · {where} · "
-                                   + (holders.Count == 0 ? "no fleet holds it" : $"held by {string.Join(", ", holders)}"), 12, Ui.Dim));
-            var tools = Row(4);
+            line.AddChild(Note($"{z.Kind} · radius {Format.Distance(z.RadiusMm)} · {where} · "
+                                   + (holders.Count == 0 ? "no fleet holds it" : $"held by {string.Join(", ", holders)}")));
+            var tools = new HFlowContainer();
+            tools.AddThemeConstantOverride("h_separation", 4);
             tools.AddChild(Ui.SmallButton("Redraw", () => _screen.StartZoneDraw(null, id, z.Kind),
                 "Draw this zone again on the map: click its centre and drag out its size (right-click or Esc to stop)"));
             tools.AddChild(Ui.SmallButton("Smaller", () => Resize(id, 0.75), "Shrink the zone by a quarter"));
@@ -421,11 +416,11 @@ public partial class FleetScreen : PanelContainer
         top.AddChild(title);
         if (f.Locked) top.AddChild(Ui.Label("Locked", 12, Warn));
         col.AddChild(top);
-        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? RoleState(w2, g) : "", 13, RoleColor(f.Role)));
-        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? FleetPanel.Doing(w2, g) : "", 12, Ui.Dim));
-        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? Condition(w2, g) : "", 12, Ui.Dim));
+        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? RoleState(w2, g) : "", 13, RoleColor(f.Role), wrap: true));
+        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? FleetPanel.Doing(w2, g) : "", 12, Ui.Dim, wrap: true));
+        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? Condition(w2, g) : "", 12, Ui.Dim, wrap: true));
         if (!HelpCalls.SupplyOnly(w, f))
-            col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? SupplyLine(w2, g) : "", 12, new Color("c7a0ff")));
+            col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? SupplyLine(w2, g) : "", 12, new Color("c7a0ff"), wrap: true));
         var box = Box(col, 8);
         if (picked && box.GetThemeStylebox("panel") is StyleBoxFlat st)
         {
@@ -506,7 +501,7 @@ public partial class FleetScreen : PanelContainer
                 naming.AddChild(Ui.SmallButton("Auto name", () => _screen.IssueNow(new RenameFleetCommand(Side.Player, id, ""), "rename fleet"),
                     $"Go back to the automatic name ({FleetNames.Kind(w, f)})"));
             else
-                naming.AddChild(Ui.Label("Automatic: named for its role and the planet it looks after", 12, Ui.Dim));
+                naming.AddChild(Note("Automatic: named for its role and the planet it looks after"));
             col.AddChild(naming);
         }
         col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? FleetPanel.Doing(w2, g) + (g.Mission != Mission.None ? $" · mission: {FleetPanel.MissionText(w2, g)}" : "") : "", 14, wrap: true));
@@ -528,8 +523,8 @@ public partial class FleetScreen : PanelContainer
         var (role, rules, landsIn) = Wanted(w, f);
         var row = Row(8);
         row.AddChild(Pick(roles, role, r => SetRole(id, r, null), "Which calls for help this fleet answers by itself when it is free"));
-        row.AddChild(Ui.Label(HelpCalls.RoleHelp(role), 13, Ui.Dim));
         col.AddChild(row);
+        col.AddChild(Note(HelpCalls.RoleHelp(role), 13));
         if (landsIn is double lands)
             col.AddChild(Live(w2 => Wanted(w2, f).LandsIn is double h
                 ? $"Order on its way: the fleet takes this role in {Format.Lag(h)} of game time (light lag; it can't land while the game is paused). A drone from the fleet panel gets it there sooner."
@@ -542,7 +537,7 @@ public partial class FleetScreen : PanelContainer
             if (role == FleetRole.ForwardGuard)
             {
                 // Which planets it guards: it waits at a post central to them and answers any of them, however far.
-                col.AddChild(Ui.Label("Planets it guards (it waits at a post central to them):", 13, Ui.Dim));
+                col.AddChild(Note("Planets it guards (it waits at a post central to them):", 13));
                 var flow = new HFlowContainer();
                 flow.AddThemeConstantOverride("h_separation", 10);
                 foreach (var b in w.Bodies.Where(b => b.Owner == Side.Player && b.Kind != BodyKind.Star).OrderBy(b => b.Name, StringComparer.Ordinal))
@@ -609,7 +604,7 @@ public partial class FleetScreen : PanelContainer
     {
         var id = f.Id;
         var col = Column(4);
-        col.AddChild(Ui.Label("Serve first, in this order (then any other fleet in range, nearest first):", 13, Ui.Dim));
+        col.AddChild(Note("Serve first, in this order (then any other fleet in range, nearest first):", 13));
         var first = f.SupplyFirst.Where(x => w.FindFleet(x) is Fleet o && o.ShipIds.Count > 0).ToList();
         void Set(List<int> ids) => _screen.IssueNow(new SetSupplyFirstCommand(id, ids), "supply priorities");
         for (var i = 0; i < first.Count; i++)
@@ -635,7 +630,7 @@ public partial class FleetScreen : PanelContainer
             items.AddRange(others.Select(o => (o.Id, o.Name)));
             col.AddChild(Pick(items, -1, fid => { if (fid >= 0) Set(first.Append(fid).ToList()); }, "Put a fleet on this supply fleet's list: when several run short, listed ones come first"));
         }
-        if (first.Count == 0) col.AddChild(Ui.Label("No list: it serves the nearest fleet in range that runs short.", 12, Ui.Dim));
+        if (first.Count == 0) col.AddChild(Note("No list: it serves the nearest fleet in range that runs short."));
         return col;
     }
 
@@ -655,7 +650,7 @@ public partial class FleetScreen : PanelContainer
     /// The role and rules the player last chose for a fleet: the latest role order still on its way (or held by radio
     /// silence) if there is one, with the game hours until it lands; else the fleet's own.
     /// </summary>
-    private static (FleetRole Role, RoleRules Rules, double? LandsIn) Wanted(World w, Fleet f)
+    internal static (FleetRole Role, RoleRules Rules, double? LandsIn) Wanted(World w, Fleet f)
     {
         var t = w.Light.InTransit.Concat(w.Light.Held).Where(t => t.Side == f.Side && t.Command is SetFleetRoleCommand c && c.FleetId == f.Id)
             .OrderBy(t => t.ArriveHour).LastOrDefault();
@@ -663,27 +658,41 @@ public partial class FleetScreen : PanelContainer
         return (cmd.Role, cmd.Rules ?? f.RoleRules, Math.Max(0, t.ArriveHour - w.Hour));
     }
 
-    // ---- Standing orders (a summary: the fleet panel changes them) -----------------------------
+    // ---- Standing orders -----------------------------------------------------------------------
 
+    /// <summary>What the fleet does by itself: the same choices as its panel on the map, so either place will do.</summary>
     private Control OrdersBox(World w, Fleet f)
     {
         var id = f.Id;
-        var col = Column(4);
+        var col = Column(6);
         col.AddChild(Heading("Standing orders"));
-        col.AddChild(Live(w2 =>
+        var grid = new GridContainer { Columns = 2 };
+        grid.AddThemeConstantOverride("h_separation", 12);
+        grid.AddThemeConstantOverride("v_separation", 6);
+        void Choice<T>(string name, IReadOnlyList<(T Key, string Label)> items, Func<Fleet, T> now, Func<Fleet, T, GameCommand> order, string tip)
         {
-            if (w2.FindFleet(id) is not Fleet g) return "";
-            var lines = new List<string>
+            grid.AddChild(Ui.Label(name, 13, Ui.Dim));
+            var pick = Pick(items, now(f), k => { if (_screen.World.FindFleet(id) is Fleet g) _screen.IssueNow(order(g, k), name.ToLowerInvariant()); }, tip);
+            pick.AddThemeFontSizeOverride("font_size", 13);
+            // An order can be on its way for a while (light lag): the box follows what the fleet has now.
+            _live.Add(w2 =>
             {
-                $"On contact: {g.Stance}",
-                $"Pull back: {PullRule.Name(g.Rule.Preset)}{(g.RuleByHand ? " (set by hand)" : "")}",
-                $"Formation: {Formations.Name(g.Formation)}",
-                $"Cut off from command: {g.Autonomy}",
-                $"Mission: {FleetPanel.MissionText(w2, g)}",
-            };
-            return string.Join("\n", lines);
-        }, 13));
-        col.AddChild(Ui.Label("Change these in the fleet panel on the map (Show on map)", 12, Ui.Dim));
+                if (w2.FindFleet(id) is not Fleet g || pick.GetPopup().Visible) return;
+                var at = items.ToList().FindIndex(x => EqualityComparer<T>.Default.Equals(x.Key, now(g)));
+                if (at >= 0 && pick.Selected != at) pick.Select(at);
+            });
+            grid.AddChild(pick);
+        }
+        Choice("On contact", FleetPanel.StanceNames, g => g.Stance, (g, k) => new SetStanceCommand(id, k, g.RetreatWhenDamaged),
+            "What the fleet does when enemies come into contact");
+        if (w.Loop)
+            Choice("Pull back", FleetRules.PresetNames(f), g => g.RuleByHand ? g.Rule.Preset : (PullPreset?)null, (_, k) => new SetPullRuleCommand(id, k),
+                "When it breaks off a fight. Auto picks for the situation (Operations › Fights has the defaults)");
+        Choice("Formation", FleetRules.ShapeNames, g => g.Formation, (_, k) => new SetFormationCommand(id, k), "How the ships stand to each other in a fight");
+        Choice("Cut off from command", FleetPanel.LevelNames, g => g.Autonomy, (_, k) => new SetAutonomyCommand(id, k),
+            "How much the fleet decides for itself when it is cut off from your flagship");
+        col.AddChild(grid);
+        col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? $"Mission: {FleetPanel.MissionText(w2, g)}. Missions, heat and weapons are on the fleet's panel on the map." : "", 12, Ui.Dim, wrap: true));
         return Box(col);
     }
 
@@ -707,7 +716,7 @@ public partial class FleetScreen : PanelContainer
             if (racks.Count > 0) parts.Add($"missiles {racks.Sum(s => s.Missiles)}/{racks.Sum(s => Tech.Racks(w2, s))}");
             if (eaters.Count > 0) parts.Add(eaters.Any(SupplyLines.Hungry) ? "food: HUNGRY" : $"food {eaters.Min(s => SupplyLines.FoodDaysLeft(w2, s)):0} days");
             return string.Join(" · ", parts) + (Supply.Status(w2, g) is string refill ? $" · {refill}" : "") + $"\nFuel: {(g.Fuel == "" ? "Auto" : Fuels.Data(g.Fuel).Name)}";
-        }, 13));
+        }, 13, null, wrap: true));
         if (!HelpCalls.SupplyOnly(w, f))
         {
             col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g && SupplyCover.Of(w2, g) is var p
@@ -727,7 +736,8 @@ public partial class FleetScreen : PanelContainer
         }
         // Send one of the fleets with tankers or freighters on a run to this one, or stop a run.
         var suppliers = w.Fleets.Where(o => o.Side == Side.Player && o.Id != f.Id && w.ShipsOf(o).Any(SupplyLines.IsSupplyShip)).OrderBy(o => o.Id).ToList();
-        var row = Row(8);
+        var row = new HFlowContainer();
+        row.AddThemeConstantOverride("h_separation", 8);
         if (suppliers.Count > 0)
         {
             var items = new List<(int, string)> { (-1, "Send a supply fleet…") };
@@ -773,7 +783,7 @@ public partial class FleetScreen : PanelContainer
                 .OrderBy(s => Vec2.Distance(s.Guess(w2.Hour), g.Position)).FirstOrDefault();
             if (enemy != null) lines.Add($"Nearest enemy seen: {enemy.Name} ({enemy.Ships}), {Format.Distance(Vec2.Distance(enemy.Guess(w2.Hour), g.Position))}");
             return string.Join("\n", lines);
-        }, 13));
+        }, 13, null, wrap: true));
         return Box(col);
     }
 
@@ -785,7 +795,7 @@ public partial class FleetScreen : PanelContainer
         var col = Column(6);
         var head = Row(10);
         head.AddChild(Heading("Ships"));
-        head.AddChild(Ui.Label("Bars: hull, weapons, engines, defence, crew, fuel. Tick ships to move them", 12, Ui.Dim));
+        head.AddChild(Note("Bars: hull, weapons, engines, defence, crew, fuel. Tick ships to move them"));
         col.AddChild(head);
         var grid = new GridContainer { Columns = 6 };
         grid.AddThemeConstantOverride("h_separation", 14);
@@ -939,7 +949,7 @@ public partial class FleetScreen : PanelContainer
         var calls = w.HelpCalls.Where(c => c.Side == Side.Player).OrderByDescending(c => c.Open).ThenByDescending(c => c.RaisedHour).Take(8).ToList();
         if (calls.Count == 0)
         {
-            col.AddChild(Ui.Label("None. Planets call when they see an enemy fleet close, cargo runs when raiders hit them, and fleets when an enemy they can't beat comes near", 13, Ui.Dim));
+            col.AddChild(Note("None. Planets call when they see an enemy fleet close, cargo runs when raiders hit them, and fleets when an enemy they can't beat comes near", 13));
             return Box(col);
         }
         var pickedId = picked.Id;
