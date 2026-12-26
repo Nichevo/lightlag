@@ -262,7 +262,11 @@ public partial class ProgressScreen : PanelContainer
             tabs.AddChild(b);
         }
         v.AddChild(tabs);
-        _chart = new ProgressChart { CustomMinimumSize = new Vector2(760, 340) };
+        _chart = new ProgressChart
+        {
+            CustomMinimumSize = new Vector2(760, 340),
+            OnPick = b => { _screen.ShowProgress = false; _screen.ShowReportOf(b); },
+        };
         v.AddChild(_chart);
         _note = Ui.Label("", 12, Ui.Dim);
         _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -289,7 +293,7 @@ public partial class ProgressScreen : PanelContainer
         for (var i = 0; i < _tabs.Count; i++) _tabs[i].Modulate = i == _chart.Metric ? Ui.Player : new Color(1, 1, 1, 0.7f);
         _note.Text = _chart.Metric switch
         {
-            0 => "Your share of control (solid) against the rival's as you can tell it (dashed), with the 80 % tip line. Ticks along the bottom are battles you fought: green went your way, red cost you more ships.",
+            0 => "Your share of control (solid) against the rival's as you can tell it (dashed), with the 80 % tip line. The marks along the bottom are your battles (green won, red lost, grey even): point at one for how it went, click it for the report.",
             1 => "Your Industry a day (solid) against the Industry of the planets the rival is known to hold (dashed estimate).",
             2 => "Your ships (solid) against the rival warships you believe exist (dashed: the middle of your estimate; the band shows its range).",
             3 => "Ideas you have researched. The rival's research shows only as the technology you have seen (Intelligence, I).",
@@ -326,6 +330,37 @@ public partial class ProgressChart : Control
 {
     public World? World;
     public int Metric;
+    /// <summary>A battle's mark was clicked.</summary>
+    public Action<Battle> OnPick = _ => { };
+    private List<(Vector2 At, Battle Battle)> _marks = new();
+    private Vector2? _pointer;
+
+    public ProgressChart()
+    {
+        MouseFilter = MouseFilterEnum.Stop;
+        MouseExited += () => { _pointer = null; QueueRedraw(); };
+    }
+
+    /// <summary>Point at the chart as the mouse would (pictures and tests).</summary>
+    public void PointAt(Vector2? at) { _pointer = at; QueueRedraw(); }
+
+    /// <summary>Where the battles' marks are, as last drawn.</summary>
+    public IReadOnlyList<Vector2> BattleSpots => _marks.Select(m => m.At).ToList();
+
+    public override void _GuiInput(InputEvent e)
+    {
+        if (e is InputEventMouseMotion motion)
+        {
+            _pointer = motion.Position;
+            MouseDefaultCursorShape = ChartLook.At(_marks, motion.Position) != null ? CursorShape.PointingHand : CursorShape.Arrow;
+            QueueRedraw();
+        }
+        else if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } click && ChartLook.At(_marks, click.Position) is Battle b)
+        {
+            AcceptEvent();
+            Main.Instance.RunGuarded("battle mark", () => OnPick(b));
+        }
+    }
 
     public override void _Draw()
     {
@@ -380,8 +415,34 @@ public partial class ProgressChart : Control
             this.FillPolygon(pts, new Color(Ui.Rival, 0.08f));
         }
         // The control shares mirror each other: a fill under both would only muddy the picture.
-        ChartLook.Line(this, rect, b.Select(p => P(p.Day, p.V)).ToList(), Ui.Rival, dashed: true, fill: Metric == 0 ? 0 : 0.06f);
+        ChartLook.Line(this, rect, b.Select(p => P(p.Day, p.V)).ToList(), Ui.Rival, dashed: true, fill: Metric == 0 ? 0 : 0.14f);
         ChartLook.Line(this, rect, a.Select(p => P(p.Day, p.V)).ToList(), Ui.Player);
-        ChartLook.Battles(this, w, rect, firstDay, lastDay);
+        var pointed = _pointer is Vector2 p0 ? ChartLook.At(_marks, p0) : null;
+        _marks = ChartLook.Battles(this, w, rect, firstDay, lastDay, pointed);
+        // Whatever is pointed at: a battle, or the figures on that day.
+        if (pointed != null) ChartLook.Card(this, rect, _marks.Where(m => m.Battle == pointed).Select(m => m.At).FirstOrDefault(rect.End), ChartLook.BattleLines(w, pointed, canOpen: true));
+        else if (_pointer is Vector2 at && rect.HasPoint(at)) DayCard(w, rect, at, firstDay, lastDay, a, b, P);
+    }
+
+    /// <summary>A line down the day under the pointer, a dot on each line there and their figures.</summary>
+    private void DayCard(World w, Rect2 rect, Vector2 at, int firstDay, int lastDay, List<(int Day, double V)> a, List<(int Day, double V)> b, Func<int, double, Vector2> place)
+    {
+        var day = firstDay + (int)Math.Round((at.X - rect.Position.X) / rect.Size.X * (lastDay - firstDay));
+        var x = place(day, 0).X;
+        DrawLine(new Vector2(x, rect.Position.Y), new Vector2(x, rect.End.Y), new Color(1, 1, 1, 0.22f), 1);
+        var lines = new List<(string Text, Color Color)> { ($"Day {day}", Ui.Dim) };
+        string Figure(double v) => Metric == 0 ? $"{v:P0}" : $"{v:0.#}";
+        var (mine, theirs) = Metric == 4 ? ("You lost", "You destroyed") : ("You", Metric is 1 or 2 ? "Rival, your estimate" : "Rival");
+        void Add(List<(int Day, double V)> line, string who, Color color)
+        {
+            var known = line.Where(p => p.Day <= day).ToList();
+            if (known.Count == 0) return;
+            var p = known[^1];
+            DrawCircle(place(day, p.V), 3.5f, color);
+            lines.Add(($"{who}: {Figure(p.V)}", color));
+        }
+        Add(a, mine, Ui.Player);
+        Add(b, theirs, Ui.Rival);
+        ChartLook.Card(this, rect, at, lines);
     }
 }

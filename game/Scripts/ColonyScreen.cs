@@ -369,9 +369,22 @@ public partial class ColonyScreen : PanelContainer
             : b.PopK <= 0 ? $"Empty, {cap:0}k room"
             : rival ? Cap(Intel.PeopleText(w2, Side.Player, b)) : $"{b.PopK:0.#}k of {cap:0}k"));
         cells.Add(Live(w2 => b.PopK <= 0 || b.Owner == null ? "—" : rival ? Cap(Intel.MoodText(w2, Side.Player, b)) : $"{b.Happiness:0}"));
-        cells.Add(Wide(Live(w2 => mine ? Makes(w2, b) : rival ? SeenMakes(w2, b) : b.Industry > 0 ? $"Worth {b.Industry:0} Industry" : "—", 13), 190, 1.5f));
-        var minerals = b.Board?.Deposits.GroupBy(d => d.Mineral).Select(g => $"{GoodShort(g.Key)}{(g.Any(d => d.Rich) ? "+" : "")}") ?? Enumerable.Empty<string>();
-        cells.Add(Ui.Label(string.Join(" ", minerals) is { Length: > 0 } m ? m : "—", 13));
+        if (mine)
+        {
+            var makes = new GoodsRow(190) { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1.5f, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            _live.Add(w2 => makes.Set(MakesMarks(w2, b)));
+            cells.Add(makes);
+        }
+        else cells.Add(Wide(Live(w2 => rival ? SeenMakes(w2, b) : b.Industry > 0 ? $"Worth {b.Industry:0} Industry" : "—", 13), 190, 1.5f));
+        var minerals = b.Board?.Deposits.GroupBy(d => d.Mineral)
+            .Select(g => (g.Key, $"{GoodShort(g.Key)}{(g.Any(d => d.Rich) ? "+" : "")}", $"{Colonies.GoodName(g.Key)}{(g.Any(d => d.Rich) ? ", a rich deposit" : "")}")).ToList() ?? new();
+        if (minerals.Count > 0)
+        {
+            var found = new GoodsRow(92) { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            _live.Add(_ => found.Set(minerals));
+            cells.Add(found);
+        }
+        else cells.Add(Ui.Label("—", 13));
         cells.Add(Ui.Label(Climate(w, b).Replace(" · ", "\n"), 13));
         cells.Add(Live(w2 =>
         {
@@ -403,6 +416,20 @@ public partial class ColonyScreen : PanelContainer
         (PlanetView.Looked, { } look) => $"Ind {look.Industry:0.#}, seen {Format.Hours(w.Hour - look.Hour)} ago",
         _ => "Not seen",
     };
+
+    /// <summary>What a world of yours makes a day, as pictures with figures.</summary>
+    private static List<(string Id, string Figure, string Tip)> MakesMarks(World w, Body b)
+    {
+        var list = new List<(string Id, string Figure, string Tip)>();
+        void Add(string id, string name, double made, double least)
+        {
+            if (made > least) list.Add((id, $"{made:0.#}", $"{name}: {made:0.##} a day"));
+        }
+        Add("industry", "Industry", Planets.IndustryPerDay(w, b), -1);
+        Add(Colonies.Food, "Food", Planets.FoodMadePerDay(b), 0.01);
+        foreach (var g in Colonies.Goods.Where(g => g.Id != Colonies.Food)) Add(g.Id, g.Name, Colonies.MadePerDay(b, g.Id), 0.05);
+        return list;
+    }
 
     private static string Makes(World w, Body b)
     {
@@ -851,7 +878,7 @@ public partial class ColonyScreen : PanelContainer
         foreach (var g in Colonies.Goods)
         {
             var id = g.Id;
-            grid.AddChild(GoodName(b, id, g.Name));
+            grid.AddChild(Mark.Beside(id, GoodName(b, id, g.Name)));
             grid.AddChild(Live(_ => Colonies.MadePerDay(b, id) is var v && v > 0.001 ? $"{v:0.##}" : "—", 13));
             grid.AddChild(Live(_ => Colonies.UsePerDay(b, id) is var v && v > 0.001 ? $"{v:0.##}" : "—", 13));
             grid.AddChild(Live(_ => $"{Colonies.Held(b, id):0}", 13));

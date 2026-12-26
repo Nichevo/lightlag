@@ -87,7 +87,14 @@ public partial class SidePanel : PanelContainer
     }
 
     private sealed record Row(string Group, int Id, bool IsBody, string Title, string? Badge, Color BadgeColor, string Line, Color TitleColor,
-        Side? Owner = null, double DistanceMm = 0, int Attention = 0, string Name = "");
+        Side? Owner = null, double DistanceMm = 0, int Attention = 0, string Name = "")
+    {
+        /// <summary>The picture beside the name: what a fleet is doing, or the world's own colour.</summary>
+        public (string Id, Color Color, string Word)? Mark { get; init; }
+
+        /// <summary>The class of each ship in a fleet, where you know them.</summary>
+        public IReadOnlyList<string> Classes { get; init; } = Array.Empty<string>();
+    }
 
     private OptionButton Choice((string Key, string Label)[] items, string current, Action<string> picked, string tip)
     {
@@ -144,7 +151,7 @@ public partial class SidePanel : PanelContainer
 
         var rows = Arrange(_planets ? BodyRows(w) : FleetRows(w));
         var selected = _screen.SelectedId;
-        var shape = string.Join("|", rows.Select(r => $"{r.Group}{r.Id}{r.Title}{r.Badge}{r.Line}")) + "#" + selected;
+        var shape = string.Join("|", rows.Select(r => $"{r.Group}{r.Id}{r.Title}{r.Badge}{r.Line}{r.Mark?.Id}{string.Concat(r.Classes)}")) + "#" + selected;
         if (shape == _shape || Ui.MouseHeld) return;
         _shape = shape;
         Ui.ClearChildren(_rows);
@@ -346,11 +353,17 @@ public partial class SidePanel : PanelContainer
         var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         v.AddThemeConstantOverride("separation", 1);
         var head = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var title = Ui.Label(r.Title, 14, r.TitleColor);
+        head.AddThemeConstantOverride("separation", 6);
+        // A moon's name is set in under its planet's: the picture goes in with it.
+        var name = r.Title.TrimStart();
+        if (r.Title.Length > name.Length) head.AddChild(new Control { CustomMinimumSize = new Vector2((r.Title.Length - name.Length) * 4, 0), MouseFilter = MouseFilterEnum.Ignore });
+        if (r.Mark is { } mark) head.AddChild(new Mark(mark.Id, mark.Color, 13, mark.Word));
+        var title = Ui.Label(name, 14, r.TitleColor);
         title.MouseFilter = MouseFilterEnum.Ignore;
         title.ClipText = true;
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         head.AddChild(title);
+        if (r.Classes.Count > 0) head.AddChild(new ClassStrip(r.Classes, new Color(r.TitleColor, 0.85f)));
         if (r.Badge != null)
         {
             var badge = Ui.Label(r.Badge, 11, r.BadgeColor);
@@ -412,19 +425,18 @@ public partial class SidePanel : PanelContainer
         var later = new List<Row>();
         foreach (var f in w.Fleets.Where(f => f.Side == Side.Player).OrderBy(f => f.Id))
         {
-            var ships = f.ShipIds.Count;
             var lag = w.Light.On ? Light.DelayHours(w, Side.Player, f.Position) : 0;
-            var title = $"{f.Name} · {ships} ship{(ships == 1 ? "" : "s")}";
+            var classes = w.ShipsOf(f).Select(s => s.ClassId).ToList();
             var line = FleetPanel.Doing(w, f);
             if (f.Flight is { FlybyBodyId: int via } fl && fl.FlybyHour > w.Hour && w.FindBody(via) is Body swing)
                 line += $" · slingshot at {swing.Name}";
             if (f.SupplyRunFor is int runFor && w.FindFleet(runFor) is Fleet served) line = $"Supply run (Auto) for {served.Name} · " + line;
-            if (lag > 1.0 / 60) line += $" · {Format.Hours(lag)} of light";
+            if (lag >= 0.05) line += $" · {Format.Hours(lag)} of light";
             var dist = Vec2.Distance(f.Position, home);
             if (Trouble(w, f) is var (badge, color))
-                rows.Add(new Row("Needs you", f.Id, false, title, badge, color, line, Ui.Player, Side.Player, dist, color == Ui.Danger ? 2 : 1, f.Name));
+                rows.Add(new Row("Needs you", f.Id, false, f.Name, badge, color, line, Ui.Player, Side.Player, dist, color == Ui.Danger ? 2 : 1, f.Name) { Mark = badge == "IN BATTLE" ? ("fight", Ui.Danger, "In a battle") : Marks.Job(w, f), Classes = classes });
             else
-                later.Add(new Row("On their orders", f.Id, false, title, null, Ui.Dim, line, Ui.Player, Side.Player, dist, 0, f.Name));
+                later.Add(new Row("On their orders", f.Id, false, f.Name, null, Ui.Dim, line, Ui.Player, Side.Player, dist, 0, f.Name) { Mark = Marks.Job(w, f), Classes = classes });
         }
         rows.AddRange(later);
         foreach (var s in Sensors.Known(w, seat: true).Where(s => !s.Own && s.SeenBy == Side.Player && w.FindFleet(s.FleetId) != null)
@@ -432,9 +444,11 @@ public partial class SidePanel : PanelContainer
         {
             var near = w.Bodies.Where(b => b.Kind != BodyKind.Star).OrderBy(b => Vec2.Distance(b.Position, s.Guess(w.Hour))).FirstOrDefault();
             var them = s.Owner(w);
-            rows.Add(new Row("Enemy (last seen)", s.FleetId, false, $"{s.Name} · {s.Ships} ship{(s.Ships == 1 ? "" : "s")}",
+            // Their classes, once a close look has told every ship's; until then only how many there are.
+            var told = s.Classes.Count >= s.Ships;
+            rows.Add(new Row("Enemy (last seen)", s.FleetId, false, told ? s.Name : $"{s.Name} · {s.Ships} ship{(s.Ships == 1 ? "" : "s")}",
                 s.Visible ? "seen now" : $"{Format.Hours(w.Hour - s.Hour)} ago", s.Visible ? Ui.Danger : Ui.Dim,
-                (near != null ? $"Near {near.Name}" : "") + (Sides.Three(w) ? $" · {Races.Of(w, them).Name}" : ""), Ui.SideColor(them), them, Vec2.Distance(s.Guess(w.Hour), home), s.Visible ? 1 : 0, s.Name));
+                (near != null ? $"Near {near.Name}" : "") + (Sides.Three(w) ? $" · {Races.Of(w, them).Name}" : ""), Ui.SideColor(them), them, Vec2.Distance(s.Guess(w.Hour), home), s.Visible ? 1 : 0, s.Name) { Classes = told ? s.Classes : Array.Empty<string>() });
         }
         return rows;
     }
@@ -469,7 +483,7 @@ public partial class SidePanel : PanelContainer
             var attention = b.Owner != Side.Player || !w.Loop ? 0
                 : (b.Hungry || b.LandingSide != null ? 2 : 0) + (Economy.Blockaded(w, b) ? 2 : 0) + (b.PowerWanted > b.PowerMade + 1e-6 ? 1 : 0);
             rows.Add(new Row("Outward from the star", b.Id, true, new string(' ', depth * 4) + b.Name, badge, color, string.Join(" · ", tags),
-                b.Owner == Side.Player ? Ui.Player : b.Owner is Side.Rival or Side.Third ? Ui.SideColor(b.Owner) : Ui.Text, b.Owner, Vec2.Distance(b.Position, home), attention, b.Name));
+                b.Owner == Side.Player ? Ui.Player : b.Owner is Side.Rival or Side.Third ? Ui.SideColor(b.Owner) : Ui.Text, b.Owner, Vec2.Distance(b.Position, home), attention, b.Name) { Mark = ("world", Marks.WorldColor(b), "") });
             foreach (var child in w.Bodies.Where(c => c.ParentId == b.Id).OrderBy(c => c.OrbitRadius)) Add(child, depth + 1);
         }
         foreach (var root in w.Bodies.Where(b => b.ParentId == null || w.FindBody(b.ParentId.Value) == null)) Add(root, 0);

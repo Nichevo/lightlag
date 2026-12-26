@@ -666,6 +666,7 @@ public partial class GameScreen : Node2D
         void Lap(string n) { var t = _processClock.Elapsed.TotalMilliseconds; BenchProbe.Add(n, t - lap); lap = t; }
         KeyboardPan(delta);
         _map.TurnShips(delta);
+        _map.ClockRate = Speeds[_speed];
         _map.DrawHour = Sim.World.Hour - (1 - _map.Blend) * _lastStepHours;
         _map.UpdatePositions();
         Lap("p:positions");
