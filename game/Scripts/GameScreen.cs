@@ -1166,7 +1166,7 @@ public partial class GameScreen : Node2D
         if (Sim.World.FindBody(id) is Body body)
             _camera.SetScale(_camera.ScreenSize.Y * 0.35 / body.Radius);
         else if (Sim.World.FindFleet(id) != null)
-            _camera.SetScale(30 / Fleets.FormationSpacing);
+            _camera.SetScale(60 / Fleets.FormationSpacing);
     }
 
     /// <summary>Select a body or fleet (a ship selects its fleet).</summary>

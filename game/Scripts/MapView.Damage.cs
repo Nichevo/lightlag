@@ -132,28 +132,24 @@ public partial class MapView
             if (!Camera.OnScreen(at, 300)) continue;
             var heading = (float)(H(wr.Id, 1) * Math.Tau);
             var turn = (float)(Time.GetTicksMsec() / 1000.0 * 0.05);
-            var spacingPx = (float)(Fleets.FormationSpacing * Camera.Scale);
             GameData.ShipClasses.TryGetValue(wr.ClassId, out var cls);
-            var hullPx = cls != null ? Mathf.Clamp(spacingPx * 0.75f * (float)(cls.LengthM / 260.0), 4f, 900f) : 8f;
+            var hullPx = cls != null && ShipsApart ? HullPx(cls) : 8f;
             var color = Ui.SideColor(wr.Side);
             var wreckArt = cls != null ? ShipArt.For(cls, Races.Of(w, wr.Side).Id) : "";
             if (cls != null && hullPx >= 24 && Art.Texture("Ships", wreckArt) is Texture2D tex)
             {
-                var art = wreckArt;
-                var width = hullPx / ShipArt.HullShare(art);
-                var height = width * tex.GetHeight() / tex.GetWidth();
-                var left = -(width - hullPx) - hullPx / 2;
-                var cut = 0.55f; // where it broke, as a share of the drawing's width
+                var hull = HullPart(tex, ShipArt.HullShare(wreckArt));
+                var height = hullPx * hull.Size.Y / hull.Size.X;
+                const float cut = 0.45f; // where it broke, as a share of the hull from the stern
                 var tint = new Color(0.34f, 0.32f, 0.31f);
                 var apart = hullPx * 0.12f;
                 // Stern half.
-                var sternRect = new Rect2(left, -height / 2, width * cut, height);
                 DrawSetTransform(at, heading - turn, Vector2.One);
-                DrawTextureRectRegion(tex, new Rect2(sternRect.Position - new Vector2(apart, 0), sternRect.Size), new Rect2(0, 0, tex.GetWidth() * cut, tex.GetHeight()), tint);
+                DrawTextureRectRegion(tex, new Rect2(-hullPx / 2 - apart, -height / 2, hullPx * cut, height), new Rect2(hull.Position, hull.Size * new Vector2(cut, 1)), tint);
                 // Bow half, turning the other way.
                 DrawSetTransform(at, heading + turn * 1.3f + 0.25f, Vector2.One);
-                DrawTextureRectRegion(tex, new Rect2(new Vector2(left + width * cut + apart, -height / 2), new Vector2(width * (1 - cut), height)),
-                    new Rect2(tex.GetWidth() * cut, 0, tex.GetWidth() * (1 - cut), tex.GetHeight()), tint);
+                DrawTextureRectRegion(tex, new Rect2(hullPx * (cut - 0.5f) + apart, -height / 2, hullPx * (1 - cut), height),
+                    new Rect2(hull.Position + new Vector2(hull.Size.X * cut, 0), hull.Size * new Vector2(1 - cut, 1)), tint);
                 DrawSetTransform(Vector2.Zero, 0, Vector2.One);
                 for (var i = 0; i < 10; i++)
                 {

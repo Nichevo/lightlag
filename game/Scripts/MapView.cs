@@ -57,7 +57,11 @@ public partial class MapView : Node2D
     private readonly Dictionary<int, Vec2> _drawn = new();
     private Font _font = null!;
 
-    public override void _Ready() => _font = ThemeDB.FallbackFont;
+    public override void _Ready()
+    {
+        _font = ThemeDB.FallbackFont;
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps; // ship drawings shrink a long way
+    }
 
     /// <summary>Call just before each simulation step, to remember where things were.</summary>
     public void BeforeStep()
@@ -697,9 +701,10 @@ public partial class MapView : Node2D
                 var p = Camera.ToScreen(_drawn.TryGetValue(s.Id, out var sp) ? sp : world);
                 DrawShipOrBlip(p, s, color, heading, known);
                 if (Quiet) continue;
-                if (known && !CloseUp) DrawDamageStrip(p + new Vector2(-8, -16), new[] { s });
+                var reach = ShipReach(s, heading, known);
+                if (known && !CloseUp) DrawDamageStrip(p + new Vector2(-8, -9 - reach.Y), new[] { s });
                 if (Camera.Scale > 0.05 || f.Id == SelectedId)
-                    Note(p, new Vector2(12, -8), known ? s.Name : "unknown ship", nameSize, color, f.Id == SelectedId);
+                    Note(p, new Vector2(reach.X + 4, -8), known ? s.Name : "unknown ship", nameSize, color, f.Id == SelectedId);
             }
         }
         else
@@ -710,15 +715,17 @@ public partial class MapView : Node2D
                 DrawShipOrBlip(at + ClusterOffset(i, heading), ships[i], color, heading, known);
             if (Quiet) return;
             // One strip for the fleet: the worst of each bar.
-            if (known && ships.Count > 0) DrawDamageStrip(at + new Vector2(-8, -18), ships);
+            if (known && ships.Count > 0) DrawDamageStrip(at + new Vector2(-8, -Mathf.Max(18, 9 + ShipReach(ships[0], heading, known).Y)), ships);
             if (ships.Count > count)
-                DrawString(_font, at + new Vector2(-4, 26), $"+{ships.Count - count}", HorizontalAlignment.Left, -1, 11, color);
+                DrawString(_font, at + new Vector2(-4, 26 * ClusterStep), $"+{ships.Count - count}", HorizontalAlignment.Left, -1, 11, color);
         }
         if (Quiet) return;
         if (FleetTags.Of(f.Id) is Color tagged)
             FleetTags.Draw(this, at + new Vector2(-16, apart ? 18 : -12), onlyThere ? 7 : 10, new Color(tagged, onlyThere ? 0.6f : 1), f.Side == Side.Player);
+        // Lines about the whole fleet go beside the lead ship's bars, below its hull.
+        var under = apart ? 15 + ShipReach(ships.FirstOrDefault(s => s.FormationOffset.Length < 1e-6) ?? ships.FirstOrDefault(), heading, known).Y : 0;
         if (apart && SpeedTag(f) is { Length: > 0 } tag)
-            Note(at, new Vector2(12, 22), $"{f.Name}{tag}", nameSize, color, f.Id == SelectedId);
+            Note(at, new Vector2(12, under), $"{f.Name}{tag}", nameSize, color, f.Id == SelectedId);
         if (!apart)
         {
             // Zoomed out: the fleet is one icon with a count.
@@ -734,10 +741,10 @@ public partial class MapView : Node2D
         // A stuck or refused order shows under the name, so it is seen without opening the fleet.
         if (f.Side == Side.Player && (f.Id == SelectedId || f.Id == HoverId || Camera.Scale > 0.01)
             && FleetPanel.OrderStatus(Sim.World, f).FirstOrDefault(IsWarning) is string stuck)
-            Note(at, new Vector2(apart ? 12 : NameGap(f), apart ? 36 : 18), stuck.Length > 60 ? stuck[..58] + "…" : stuck, 11, Ui.Warn, must: true);
+            Note(at, new Vector2(apart ? 12 : NameGap(f), apart ? under + 14 : 18), stuck.Length > 60 ? stuck[..58] + "…" : stuck, 11, Ui.Warn, must: true);
         if (f.Id == SelectedId || GroupIds.Contains(f.Id))
         {
-            var radius = apart ? (float)(Fleets.FormationSpacing * 1.6 * Camera.Scale) + 14 : 14f;
+            var radius = apart ? (float)(Fleets.FormationSpacing * 1.6 * Camera.Scale) + 14 : 14f * ClusterStep;
             Circle(at, radius, color, 1.5f);
         }
     }
@@ -753,17 +760,18 @@ public partial class MapView : Node2D
     private void DrawHeat(Fleet f, List<Ship> ships, Vector2 at)
     {
         if (ships.Count == 0) return;
+        var facing = (float)(_shownFacing.TryGetValue(f.Id, out var shown) ? shown : f.Facing);
         var w = Sim.World;
         if (ShipsApart)
             foreach (var s in ships)
-                DrawBars(Camera.ToScreen(_drawn.TryGetValue(s.Id, out var sp) ? sp : f.Position) + new Vector2(-10, 12), new[] { s });
-        else DrawBars(at + new Vector2(-10, 14), ships);
+                DrawBars(Camera.ToScreen(_drawn.TryGetValue(s.Id, out var sp) ? sp : f.Position) + new Vector2(-10, 5 + ShipReach(s, facing, true).Y), new[] { s });
+        else DrawBars(at + new Vector2(-10, Mathf.Max(14, 5 + ShipReach(ships[0], facing, true).Y)), ships);
         var overheated = ships.Any(s => s.Overheated);
         var radiatorsIn = ships.Any(s => !Heat.RadiatorsOut(w, f, s));
         var tag = overheated ? "OVERHEATED" : f.Radiators == RadiatorMode.Cold ? (Heat.ColdClockHours(w, f) is double c ? $"running cold, {Format.Hours(c)} left" : "running cold")
             : radiatorsIn ? "radiators in" : null;
         if (tag != null && (f.Id == SelectedId || overheated || Camera.Scale > 0.01))
-            Note(at, new Vector2(ShipsApart ? 12 : NameGap(f), 22), tag, 10, overheated ? Ui.Danger : new Color(Ui.Rival, 0.85f), overheated);
+            Note(at, new Vector2(ShipsApart ? 12 : NameGap(f), ShipsApart ? 15 + ShipReach(ships[0], facing, true).Y : 22), tag, 10, overheated ? Ui.Danger : new Color(Ui.Rival, 0.85f), overheated);
     }
 
     private void DrawBars(Vector2 origin, IReadOnlyList<Ship> ships)
@@ -1078,122 +1086,16 @@ public partial class MapView : Node2D
         Sim.World.Fleets.Any(o => o.Side != f.Side && Vec2.Distance(o.Position, f.Position) <= GameData.Combat.ContactRangeMm);
 
     /// <summary>Where the i-th ship of a zoomed-out fleet sits: the lead at the centre, the rest in a small V behind it.</summary>
-    private static Vector2 ClusterOffset(int i, float heading)
+    private Vector2 ClusterOffset(int i, float heading)
     {
         if (i == 0) return Vector2.Zero;
         var row = (i + 1) / 2;
         var side = i % 2 == 1 ? -1 : 1;
-        return new Vector2(-9 * row, side * 7 * row).Rotated(heading);
+        return new Vector2(-9 * row, side * 7 * row).Rotated(heading) * ClusterStep;
     }
 
-    /// <summary>Zoomed in close: ships are drawn from the approved drawings instead of icons.</summary>
-    private bool CloseUp => Fleets.FormationSpacing * Camera.Scale >= 90;
-
-    private void DrawShipOrBlip(Vector2 at, Ship s, Color color, float heading, bool known)
-    {
-        // A crippled ship tumbles slowly.
-        var shown = s.Crippled ? heading + Tumble(s.Id) : heading;
-        if (CloseUp && DrawShipDrawing(at, s, shown, known)) return;
-        if (known)
-        {
-            if (Sim.World.FleetOf(s) is { Thrusting: true } fleet && EnginesLit(s)) IconPlume(at, s, heading, fleet);
-            DrawHeatGlow(at, s, 9f);
-            DrawShipIcon(at, s, color, shown);
-            return;
-        }
-        DrawCircle(at, 4, color);
-        DrawArc(at, 4, 0, Mathf.Tau, 12, color.Darkened(0.5f), 1, true);
-    }
-
-    /// <summary>
-    /// A ship from its approved drawing, nose along its heading. Sizes keep the real lengths in step
-    /// (a cruiser is about 2.4 frigates long), scaled up with the zoom so the formation stays readable.
-    /// Rival ships are only drawn in full once a close look tells their fittings; until then, a dark
-    /// outline. Damage shows on the drawing: darker when hurt, a red mark for a part knocked out, a glow
-    /// when overheated, a brighter plume while burning.
-    /// </summary>
-    private bool DrawShipDrawing(Vector2 at, Ship s, float heading, bool known)
-    {
-        if (!GameData.ShipClasses.TryGetValue(s.ClassId, out var cls)) return false;
-        var art = ShipArt.For(cls, Races.Of(Sim.World, s.Side).Id);
-        if (Art.Texture("Ships", art) is not Texture2D tex) return false;
-        var spacingPx = (float)(Fleets.FormationSpacing * Camera.Scale);
-        var hullPx = Mathf.Clamp(spacingPx * 0.75f * (float)(cls.LengthM / 260.0), 10f, 900f);
-        var width = hullPx / ShipArt.HullShare(art);
-        var height = width * tex.GetHeight() / tex.GetWidth();
-        var share = (float)Math.Clamp(s.Armour / Tech.MaxArmour(Sim.World, s), 0, 1);
-        var tint = !known ? new Color(0.18f, 0.21f, 0.27f, 0.9f)
-            : s.Crippled ? new Color(0.3f, 0.29f, 0.3f)
-            : s.Side == Side.Player ? Colors.White.Lerp(new Color(0.45f, 0.45f, 0.5f), (1 - share) * 0.6f)
-            : new Color(1f, 0.88f, 0.75f).Lerp(new Color(0.45f, 0.4f, 0.35f), (1 - share) * 0.6f);
-        var fleet = Sim.World.FleetOf(s);
-        var fancy = Graphics.Fancy;
-        if (known && fancy)
-        {
-            if (fleet is { Thrusting: true } && EnginesLit(s))
-            {
-                var burn = BurnLevel(fleet);
-                var stern = at - new Vector2(Mathf.Cos(heading), Mathf.Sin(heading)) * (hullPx * 0.5f);
-                AddPlume(stern, heading, hullPx * (0.45f + 1.3f * burn), Mathf.Max(6f, hullPx * (0.16f + 0.08f * burn)), burn, s.Id);
-            }
-            DrawHeatGlow(at, s, hullPx * 0.45f);
-        }
-        DrawSetTransform(at, heading, Vector2.One);
-        if (known && !fancy && fleet is { Thrusting: true } && EnginesLit(s))
-        {
-            // A burn: a bright plume behind the engine bell.
-            var stern = -hullPx / 2;
-            for (var i = 3; i >= 1; i--)
-                DrawCircle(new Vector2(stern - hullPx * 0.12f * i, 0), hullPx * 0.05f * (4 - i), new Color(0.75f, 0.92f, 1f, 0.12f * i));
-        }
-        if (known && !fancy && s.Overheated) DrawCircle(Vector2.Zero, hullPx * 0.45f, new Color(1f, 0.5f, 0.2f, 0.18f));
-        DrawTextureRect(tex, new Rect2(-(width - hullPx) - hullPx / 2, -height / 2, width, height), false, tint);
-        if (known)
-        {
-            DrawShipDamage(s, hullPx, height);
-            if (!s.Crippled) DrawRunningLights(hullPx, height, s.Id);
-        }
-        DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-        return true;
-    }
-
-    private void DrawShipIcon(Vector2 at, Ship s, Color color, float heading)
-    {
-        // Damaged ships darken; a ship with a part knocked out gets a red mark.
-        var share = (float)(s.Armour / Fitting.Spec(s).Armour);
-        color = color.Lerp(new Color(0.35f, 0.35f, 0.4f), Math.Clamp(1 - share, 0, 1) * 0.7f);
-        if (s.Disabled != null) DrawCircle(at + new Vector2(0, -10), 2.5f, Ui.Danger);
-        var shape = ShipIcons.For(GameData.ShipClasses.TryGetValue(s.ClassId, out var cls) ? cls.Icon : "frigate");
-        // A crippled ship fades and gets a cross.
-        if (s.Crippled) color = new Color(color.Darkened(0.3f), 0.45f);
-        // Same shape per class for every race; the race shows in the fill (board 28): humans solid, the Hive
-        // rounded and swollen with a dark centre, the Lattice a hollow frame with a bright core. The colour stays the side's.
-        var race = Races.Of(Sim.World, s.Side).Id;
-        var swell = race == Races.Hive ? 1.15f : 1f;
-        var pts = new Vector2[shape.Length];
-        for (var i = 0; i < shape.Length; i++) pts[i] = at + (shape[i] * swell).Rotated(heading);
-        var outline = new Vector2[pts.Length + 1];
-        pts.CopyTo(outline, 0);
-        outline[^1] = pts[0];
-        if (race == Races.Lattice)
-        {
-            this.FillPolygon(pts, new Color(0.043f, 0.059f, 0.082f, color.A));
-            DrawPolyline(outline, color, 1.2f, true);
-            DrawCircle(at, 1.6f, color);
-        }
-        else if (race == Races.Hive)
-        {
-            this.FillPolygon(pts, color);
-            DrawPolyline(outline, color.Darkened(0.55f), 2.4f, true);
-            DrawCircle(at, 1.5f, color.Darkened(0.7f));
-        }
-        else
-        {
-            this.FillPolygon(pts, color);
-            DrawPolyline(outline, color.Darkened(0.5f), 1, true);
-        }
-        if (s.Crippled) DrawCross(at, 7, Ui.Danger, 1.6f);
-    }
+    /// <summary>How much wider a zoomed-out fleet's cluster is when its ships are drawn by their shapes, which are longer than the icons.</summary>
+    private float ClusterStep => Shapes ? 1.5f : 1f;
 
     /// <summary>
     /// A flight's path: bright where the engines burn, faint where it coasts, a ring where it ends and
@@ -1338,6 +1240,7 @@ public partial class MapView : Node2D
             if (!_drawn.TryGetValue(s.FleetId, out var fp) || !fp.IsFinite) continue;
             var p = ShipsApart && _drawn.TryGetValue(s.Id, out var sp) ? sp : fp;
             var d = (ShipsApart ? Camera.ToScreen(p) : FleetSpot(owner, p)).DistanceTo(screen);
+            if (ShipsApart && GameData.ShipClasses.TryGetValue(s.ClassId, out var cls)) d *= 14f / Mathf.Max(14f, HullPx(cls) * 0.45f);
             if (d < bestD) { bestD = d; best = s.FleetId; }
         }
         foreach (var sight in Sensors.Known(Sim.World, seat: Lagging))
@@ -1359,7 +1262,8 @@ public partial class MapView : Node2D
         {
             if (Sim.World.FleetOf(s) is not Fleet owner || !Shown(owner)) continue;
             if (!_drawn.TryGetValue(s.Id, out var sp) || !sp.IsFinite) continue;
-            var d = Camera.ToScreen(sp).DistanceTo(screen);
+            // Anywhere on a large ship's hull counts.
+            var d = Camera.ToScreen(sp).DistanceTo(screen) * 14f / Mathf.Max(14f, GameData.ShipClasses.TryGetValue(s.ClassId, out var cls) ? HullPx(cls) * 0.45f : 14f);
             if (d < bestD) { bestD = d; best = s.Id; }
         }
         return best;
