@@ -53,6 +53,10 @@ public static class BattleList
     private static double Lag(World w, Battle b) => w.Light.On ? Light.DelayHours(w, Side.Player, b.Where) : 0;
     private static bool Heard(World w, Battle b, double hour) => w.Hour - hour >= Lag(w, b) - 1e-9;
 
+    /// <summary>How one of your battles went, as a colour: green won, red lost, amber still going, grey even.</summary>
+    public static Color ResultColor(Battle b) => b.EndHour == null ? Ui.Rival
+        : Choices.Outcome(b.For(Side.Player), b.Foes(Side.Player)) switch { "won" => Won, "lost" => Ui.Danger, _ => new Color("a9b6c9") };
+
     /// <summary>One of your fleets fought in it.</summary>
     public static bool Mine(Battle b) => b.For(Side.Player).Fleets.Count > 0;
 

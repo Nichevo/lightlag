@@ -45,6 +45,9 @@ public partial class MapView : Node2D
     /// <summary>The game hour being drawn (between the last step and the current one).</summary>
     public double DrawHour;
 
+    /// <summary>How fast the clock runs, in game hours a second: at a fast clock shots and trails are drawn for longer in game time, so they can still be seen.</summary>
+    public double ClockRate = 1.0 / 60;
+
     /// <summary>The route the planner is showing, if any.</summary>
     public FlightPlan? Preview;
 
@@ -353,7 +356,7 @@ public partial class MapView : Node2D
         if (fancy) DrawMissileSmoke();
         DrawMinefields();
         DrawMissiles();
-        if (fancy) DrawEffectsFancy();
+        if (fancy) DrawShots();
         else DrawEffects();
         EndFx();
         if (SelectionBox is Rect2 box)
@@ -514,15 +517,14 @@ public partial class MapView : Node2D
 
     private void DrawMissiles()
     {
-        foreach (var m in Sim.World.Missiles)
+        if (Graphics.Fancy) DrawMissileDarts();
+        else foreach (var m in Sim.World.Missiles)
         {
-            var p = m.Position;
-            if (_prevMissile.TryGetValue(m.Id, out var prev)) p = prev + (p - prev) * Blend;
-            p += MissileShift(m);
+            var p = MissilePoint(m);
             var at = Camera.ToScreen(p);
             if (!Camera.OnScreen(at, 20)) continue;
             var color = Ui.SideColor(m.Side);
-            // A short tail pointing back along its path relative to the target, so salvos read as streaks.
+            // A short tail pointing back along its path, so salvos read as streaks.
             var tail = Camera.ToScreen(p - m.Velocity.Normalized() * (12 / Camera.Scale));
             DrawLine(tail, at, new Color(color, 0.5f), 1.2f, true);
             DrawCircle(at, 2f, color.Lightened(0.4f));

@@ -482,10 +482,13 @@ public partial class ControlGraph : Control
     public List<Moment> Points = new();
     public Action<Moment> OnPick = _ => { };
     private readonly List<(Vector2 At, Moment M)> _spots = new();
+    private List<(Vector2 At, Battle Battle)> _battles = new();
+    private Battle? _pointed;
 
     public ControlGraph()
     {
         MouseFilter = MouseFilterEnum.Stop;
+        MouseExited += () => { _pointed = null; QueueRedraw(); };
     }
 
     public override void _GuiInput(InputEvent e)
@@ -499,6 +502,8 @@ public partial class ControlGraph : Control
         {
             var hit = _spots.Where(s => s.At.DistanceTo(motion.Position) < 14).Select(s => s.M).FirstOrDefault();
             TooltipText = hit != null ? $"{GameTime.Format(hit.Hour)}: {hit.Text}" : "";
+            var battle = hit == null ? ChartLook.At(_battles, motion.Position) : null;
+            if (battle != _pointed) { _pointed = battle; QueueRedraw(); }
         }
     }
 
@@ -521,9 +526,9 @@ public partial class ControlGraph : Control
         foreach (var side in sides)
         {
             var pts = w.History.Where(r => r.Side == side).OrderBy(r => r.Day).Select(r => P(r.Day, r.Control)).ToList();
-            ChartLook.Line(this, rect, pts, Ui.SideColor(side), fill: side == Side.Player ? 0.16f : 0.05f);
+            ChartLook.Line(this, rect, pts, Ui.SideColor(side), fill: side == Side.Player ? 0.32f : 0.1f);
         }
-        ChartLook.Battles(this, w, rect, firstDay, lastDay);
+        _battles = ChartLook.Battles(this, w, rect, firstDay, lastDay, _pointed);
         var legend = new Vector2(rect.Position.X + 8, rect.Position.Y - 10);
         foreach (var side in sides)
         {
@@ -550,6 +555,8 @@ public partial class ControlGraph : Control
             DrawString(font, at + new Vector2(-size.X / 2, 4), label, HorizontalAlignment.Left, -1, 11, Ui.Text);
             _spots.Add((at, m));
         }
+        if (_pointed != null)
+            ChartLook.Card(this, rect, _battles.Where(b => b.Battle == _pointed).Select(b => b.At).FirstOrDefault(rect.End), ChartLook.BattleLines(w, _pointed, canOpen: false));
     }
 }
 

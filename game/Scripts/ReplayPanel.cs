@@ -167,6 +167,9 @@ public partial class ReplayView : Control
         DrawString(ThemeDB.FallbackFont, new Vector2(20, 40), why, fontSize: 14, modulate: Ui.Dim);
     }
 
+    /// <summary>A soft round glow.</summary>
+    private void Spot(Vector2 at, float r, Color c) => DrawTextureRect(Graphics.SoftDot, new Rect2(at - Vector2.One * r, Vector2.One * r * 2), false, c);
+
     public override void _Draw()
     {
         if (_panel.Battle is not Battle b || b.Frames.Count == 0)
@@ -226,11 +229,30 @@ public partial class ReplayView : Control
             switch (s.Kind)
             {
                 case EffectKind.Volley:
-                    DrawLine(P(s.X0, s.Y0), P(s.X1, s.Y1), col with { A = 0.55f }, 1.4f, true);
+                {
+                    // A burst of tracers racing down the line, and a flash at the gun as it fires.
+                    var (from, to) = (P(s.X0, s.Y0), P(s.X1, s.Y1));
+                    DrawLine(from, to, col with { A = 0.22f }, 1, true);
+                    for (var t = 0; t < 3; t++)
+                    {
+                        var fly = k * 1.4f - t * 0.16f;
+                        if (fly is <= 0 or >= 1) continue;
+                        var head = from.Lerp(to, fly);
+                        var tail = from.Lerp(to, Mathf.Max(0, fly - Mathf.Min(0.12f, 26 / Mathf.Max(1, from.DistanceTo(to)))));
+                        DrawLine(tail, head, col, 2.6f, true);
+                        DrawLine(tail.Lerp(head, 0.5f), head, col.Lightened(0.7f), 1.6f, true);
+                    }
+                    if (k < 0.3f) Spot(from, 11 * (1 - k / 0.3f), col.Lightened(0.4f) with { A = 0.9f });
                     break;
+                }
                 case EffectKind.MissileHit:
-                    DrawCircle(P(s.X1, s.Y1), 7, new Color(1, 0.6f, 0.2f, 0.7f));
+                {
+                    var at2 = P(s.X1, s.Y1);
+                    Spot(at2, 10 + 14 * k, new Color(1, 0.5f, 0.15f, 0.95f * (1 - k)));
+                    Spot(at2, 9 * (1 - k), new Color(1, 0.95f, 0.8f));
+                    DrawArc(at2, 5 + 20 * k, 0, Mathf.Tau, 28, new Color(1, 0.85f, 0.6f, 0.6f * (1 - k)), 1.3f, true);
                     break;
+                }
                 case EffectKind.PointDefenceKill:
                     DrawCircle(P(s.X1, s.Y1), 3, new Color(1, 1, 1, 0.6f));
                     break;
@@ -265,7 +287,10 @@ public partial class ReplayView : Control
             if (r.Flagship) DrawString(ThemeDB.FallbackFont, pos + new Vector2(size + 2, -size), "⚑", fontSize: 12, modulate: col);
         }
         foreach (var m in a.Missiles)
-            DrawCircle(P(m.X, m.Y), 1.8f, Ui.SideColor(m.Side));
+        {
+            Spot(P(m.X, m.Y), 7, new Color(1, 0.6f, 0.25f, 0.7f));
+            DrawCircle(P(m.X, m.Y), 2f, Ui.SideColor(m.Side).Lightened(0.3f), true, -1, true);
+        }
 
         // Timeline marks along the bottom edge.
         var length = Math.Max(1e-6, (b.EndHour ?? until) - b.StartHour);

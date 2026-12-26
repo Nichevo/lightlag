@@ -5,11 +5,10 @@ using Side = Lightlag.Sim.Core.Side;
 namespace Lightlag.Game;
 
 /// <summary>
-/// Engines and battle effects on Medium and High: engine plumes whose length follows the burn (Gentle,
-/// Cruise, Hard), a red glow on hot ships, running lights close up, glowing railgun tracers with their
-/// slugs, missile smoke trails, point-defence flak bursts, a flash and drifting debris on each hit, and a
-/// shimmer where a shield takes it. Everything here is drawing only, timed by the game clock, so pausing
-/// freezes it.
+/// Engines and hits on Medium and High: engine plumes whose length follows the burn (Gentle, Cruise, Hard),
+/// a red glow on hot ships, running lights close up, debris drifting off a hit, and a shimmer where a shield
+/// takes it. The shots themselves are in MapView.Shots.cs. Everything here is drawing only, timed by the
+/// game clock, so pausing freezes it.
 /// </summary>
 public partial class MapView
 {
@@ -17,16 +16,12 @@ public partial class MapView
 
     /// <summary>Bits of debris thrown off by hits: where and when, how they drift and spin.</summary>
     private readonly List<Debris> _debris = new();
-    private readonly HashSet<CombatEffect> _seenEffects = new();
-    private readonly Dictionary<int, List<(Vec2 At, double Hour)>> _smoke = new();
     private double _lastFxHour = double.NaN;
 
     private sealed record Debris(Vec2 At, Vec2 Drift, Vector2 Fling, double Hour, float Spin, float Size, Color Color);
 
-    private const double EffectLife = 1.0 / 60;     // a game minute
-    private const double DebrisLife = 8.0 / 60;     // eight game minutes
-    private const double SmokeLife = 3.0 / 60;      // three game minutes
-    private const double SmokeEvery = 4.0 / 3600;   // a puff every four game seconds
+    /// <summary>How long debris is drawn, in game hours: eight game minutes, or a couple of seconds on screen at a faster clock.</summary>
+    private double DebrisLife => Math.Clamp(ClockRate * 2.5, 8.0 / 60, 1);
 
     private void EnsurePlumes()
     {
@@ -44,8 +39,7 @@ public partial class MapView
         if (!double.IsNaN(_lastFxHour) && DrawHour < _lastFxHour - 1e-6)
         {
             _debris.Clear();
-            _smoke.Clear();
-            _seenEffects.Clear();
+            ForgetShots();
         }
         _lastFxHour = DrawHour;
     }
@@ -118,162 +112,10 @@ public partial class MapView
         }
     }
 
-    /// <summary>Notice new hits: throw off debris (once per hit).</summary>
-    private void SpawnFromEffects()
-    {
-        _seenEffects.RemoveWhere(e => DrawHour - e.Hour > EffectLife * 4);
-        foreach (var e in Sim.Effects)
-        {
-            if (e.Kind is not (EffectKind.RailHit or EffectKind.MissileHit)) continue;
-            if (DrawHour < e.Hour || DrawHour - e.Hour > EffectLife || !_seenEffects.Add(e)) continue;
-            var drift = NearestShip(e.To) is Ship hit && Sim.World.FleetOf(hit) is Fleet f ? f.Velocity : Vec2.Zero;
-            var key = e.GetHashCode();
-            var pieces = e.Kind == EffectKind.MissileHit ? 10 : 6;
-            for (var i = 0; i < pieces; i++)
-            {
-                var a = (float)(H(key, i) * Math.Tau);
-                var speed = 8f + 26f * (float)H(key, i + 50);
-                var grey = 0.45f + 0.4f * (float)H(key, i + 90);
-                var hot = H(key, i + 70) < 0.3;
-                _debris.Add(new Debris(e.To, drift, new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * speed, e.Hour,
-                    (float)(H(key, i + 20) - 0.5) * 8f, 1.2f + 2.2f * (float)H(key, i + 30),
-                    hot ? new Color(1f, 0.6f, 0.25f) : new Color(grey, grey, grey * 1.05f)));
-            }
-        }
-        _debris.RemoveAll(d => DrawHour - d.Hour > DebrisLife || DrawHour < d.Hour);
-        if (_debris.Count > 1500) _debris.RemoveRange(0, _debris.Count - 1500);
-    }
-
-    /// <summary>The ship nearest a world point (within a few contact ranges), for whose hull or shield took a hit.</summary>
-    private Ship? NearestShip(Vec2 at)
-    {
-        Ship? best = null;
-        var bestD = 50.0; // Mm
-        foreach (var s in Sim.World.Ships)
-        {
-            var p = _drawn.TryGetValue(s.Id, out var dp) ? dp : s.Position;
-            var d = Vec2.Distance(p, at);
-            if (d < bestD) { bestD = d; best = s; }
-        }
-        return best;
-    }
-
-    /// <summary>The fancy battle effects (replaces DrawEffects on Medium and High).</summary>
-    private void DrawEffectsFancy()
-    {
-        SpawnFromEffects();
-        var white = Graphics.Hot(new Color(1f, 0.97f, 0.9f), 2.5f);
-        foreach (var e in Sim.Effects)
-        {
-            var age = DrawHour - e.Hour;
-            if (age < -1e-9 || age > EffectLife) continue;
-            var t = (float)(age / EffectLife);
-            var fade = 1 - t;
-            var mine = Ui.SideColor(e.Side);
-            var from = Camera.ToScreen(e.From);
-            var to = Camera.ToScreen(e.To);
-            if (!Camera.OnScreen(to, 200) && !Camera.OnScreen(from, 200)) continue;
-            var key = e.GetHashCode();
-            switch (e.Kind)
-            {
-                case EffectKind.RailHit:
-                case EffectKind.RailMiss:
-                {
-                    var hit = e.Kind == EffectKind.RailHit;
-                    // The tracer: a wide soft glow, a narrower one and a bright core, all fading.
-                    var k = hit ? 1f : 0.5f;
-                    DrawLine(from, to, new Color(mine, 0.07f * fade * k), 7f, true);
-                    DrawLine(from, to, new Color(mine, 0.22f * fade * k), 3f, true);
-                    DrawLine(from, to, Graphics.Hot(new Color(mine.Lightened(0.5f), 0.85f * fade * k), 1.8f), 1.1f, true);
-                    // The slug itself: a bright streak racing down the line in the first third.
-                    var p = Mathf.Clamp(t / 0.3f, 0, 1);
-                    if (p < 1)
-                    {
-                        var dir = (to - from).Normalized();
-                        var head = from.Lerp(to, p);
-                        DrawLine(head - dir * 16, head, white, 2f, true);
-                    }
-                    else if (hit)
-                    {
-                        // The hit: a flash that blooms and shrinks.
-                        var f2 = Mathf.Clamp((t - 0.3f) / 0.7f, 0, 1);
-                        var r = 4 + 16 * Mathf.Sqrt(f2);
-                        DrawTextureRect(Graphics.SoftDot, new Rect2(to - Vector2.One * r, Vector2.One * r * 2), false,
-                            Graphics.Hot(new Color(1f, 0.85f, 0.55f, 0.95f * (1 - f2)), 2.2f));
-                        DrawCircle(to, 2.5f * (1 - f2) + 0.5f, white);
-                        DrawShieldShimmer(e, (float)(1 - f2), key);
-                    }
-                    break;
-                }
-                case EffectKind.Decoy:
-                {
-                    // A glowing heat sink tumbling away from the ship, the fooled missile's trail bending after it.
-                    var r = 3 + 6 * (1 - fade);
-                    DrawTextureRect(Graphics.SoftDot, new Rect2(from - Vector2.One * r, Vector2.One * r * 2), false, Graphics.Hot(new Color(1f, 0.55f, 0.15f, 0.85f * fade), 2f));
-                    DrawLine(to, from, new Color(1f, 0.7f, 0.3f, 0.35f * fade), 1, true);
-                    break;
-                }
-                case EffectKind.PointDefenceKill:
-                {
-                    // Tracer dashes racing out, then a burst of flak: puffs and sparks round the kill.
-                    var dir = (to - from).Normalized();
-                    var len = from.DistanceTo(to);
-                    for (var i = 0; i < 4; i++)
-                    {
-                        var d = ((t * 2.2f + i * 0.25f) % 1f) * len;
-                        DrawLine(from + dir * d, from + dir * Mathf.Min(len, d + 7), new Color(mine.Lightened(0.4f), 0.75f * fade), 1.2f, true);
-                    }
-                    for (var i = 0; i < 7; i++)
-                    {
-                        var a = (float)(H(key, i) * Math.Tau);
-                        var dist = 3 + 11 * (float)H(key, i + 9);
-                        var at = to + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * dist * (0.4f + 0.6f * t);
-                        var r = 2 + 5 * t;
-                        DrawTextureRect(Graphics.SoftDot, new Rect2(at - Vector2.One * r, Vector2.One * r * 2), false, new Color(0.85f, 0.85f, 0.8f, 0.5f * fade));
-                        if (t < 0.4f) DrawCircle(at, 1.1f, Graphics.Hot(new Color(1f, 0.85f, 0.5f, 1 - t / 0.4f), 2f));
-                    }
-                    DrawArc(to, 3 + 9 * t, 0, Mathf.Tau, 14, new Color(1, 1, 1, 0.7f * fade), 1.2f, true);
-                    break;
-                }
-                case EffectKind.Volley:
-                {
-                    var dir = (to - from).Normalized();
-                    var across = new Vector2(-dir.Y, dir.X);
-                    var half = Mathf.Max((float)(e.Width * Camera.Scale) / 2, e.Width > 1 ? 6f : 1.5f);
-                    var tip = to + dir * half * 0.5f;
-                    var c = e.Side != Side.Player ? new Color(1f, 0.4f, 0.35f) : mine;
-                    this.FillPolygon(new[] { from, tip + across * half, tip - across * half }, new Color(c, 0.1f * fade));
-                    DrawLine(from, tip + across * half, new Color(c, 0.35f * fade), 1, true);
-                    DrawLine(from, tip - across * half, new Color(c, 0.35f * fade), 1, true);
-                    break;
-                }
-                case EffectKind.MissileHit:
-                {
-                    // A fireball, a shock ring racing out, and a shield shimmer if one took the blast.
-                    var r = 6 + 26 * Mathf.Sqrt(t);
-                    DrawTextureRect(Graphics.SoftDot, new Rect2(to - Vector2.One * r, Vector2.One * r * 2), false,
-                        Graphics.Hot(new Color(1f, 0.55f, 0.2f, 0.9f * fade), 2.4f));
-                    var core = 3 + 8 * (1 - t);
-                    DrawTextureRect(Graphics.SoftDot, new Rect2(to - Vector2.One * core, Vector2.One * core * 2), false, Graphics.Hot(new Color(1f, 0.95f, 0.8f, fade), 3f));
-                    DrawArc(to, 4 + 40 * t, 0, Mathf.Tau, 32, new Color(1f, 0.85f, 0.6f, 0.5f * fade), 1.5f, true);
-                    DrawShieldShimmer(e, fade, key);
-                    break;
-                }
-                default:
-                    DrawNewEffect(e, from, to, fade);
-                    break;
-            }
-        }
-        DrawDebris();
-    }
-
     /// <summary>A flicker of cyan arcs on the side of a shielded ship facing the shot.</summary>
-    private void DrawShieldShimmer(CombatEffect e, float strength, int key)
+    private void DrawShieldShimmer(Ship s, Vector2 at, float mid, float strength, int key)
     {
-        if (NearestShip(e.To) is not Ship s || s.Shield <= 0) return;
-        var at = Camera.ToScreen(_drawn.TryGetValue(s.Id, out var p) ? p : s.Position);
-        var facing = (e.From - (_drawn.TryGetValue(s.Id, out var q) ? q : s.Position));
-        var mid = (float)Math.Atan2(facing.Y, facing.X);
+        if (s.Shield <= 0 || strength <= 0.02f) return;
         var r = ShipsApart && GameData.ShipClasses.TryGetValue(s.ClassId, out var cls) ? HullPx(cls) * 0.62f : 13f;
         var ms = Time.GetTicksMsec();
         for (var i = 0; i < 3; i++)
@@ -300,6 +142,7 @@ public partial class MapView
         foreach (var d in _debris)
         {
             var age = DrawHour - d.Hour;
+            if (age < 0) continue; // the shot is still on its way
             var t = (float)(age / DebrisLife);
             // Flung out fast, then coasting; drifts on with the ship it came off.
             var fling = d.Fling * (1 - Mathf.Exp(-t * 6f)) * 1.4f;
@@ -314,39 +157,6 @@ public partial class MapView
             var u = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * d.Size;
             var v = new Vector2(-u.Y, u.X) * 0.5f;
             this.FillPolygon(new[] { at + u, at + v, at - u * 0.7f, at - v * 1.3f }, c);
-        }
-    }
-
-    /// <summary>Smoke behind missiles: puffs left in space every few game seconds, spreading and fading.</summary>
-    private void DrawMissileSmoke()
-    {
-        foreach (var m in Sim.World.Missiles)
-        {
-            if (!_smoke.TryGetValue(m.Id, out var list)) _smoke[m.Id] = list = new();
-            if (list.Count == 0 || DrawHour - list[^1].Hour >= SmokeEvery)
-            {
-                var p = m.Position;
-                if (_prevMissile.TryGetValue(m.Id, out var prev)) p = prev + (p - prev) * Blend;
-                list.Add((p + MissileShift(m), DrawHour));
-            }
-        }
-        foreach (var (id, list) in _smoke.ToList())
-        {
-            list.RemoveAll(x => DrawHour - x.Hour > SmokeLife || x.Hour > DrawHour + 1e-9);
-            if (list.Count == 0) { _smoke.Remove(id); continue; }
-            Vector2? last = null;
-            foreach (var (at, hour) in list)
-            {
-                var s = Camera.ToScreen(at);
-                var t = (float)((DrawHour - hour) / SmokeLife);
-                if (Camera.OnScreen(s, 20))
-                {
-                    var r = 1.5f + 6f * t;
-                    DrawTextureRect(Graphics.SoftDot, new Rect2(s - Vector2.One * r, Vector2.One * r * 2), false, new Color(0.8f, 0.82f, 0.86f, 0.35f * (1 - t)));
-                    if (last is Vector2 l && l.DistanceTo(s) < 80) DrawLine(l, s, new Color(0.85f, 0.85f, 0.9f, 0.25f * (1 - t)), 1, true);
-                }
-                last = s;
-            }
         }
     }
 }

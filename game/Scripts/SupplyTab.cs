@@ -176,7 +176,13 @@ public sealed class SupplyTab
         {
             var name = r.Name + (r.ViaBodyId is int via && w.FindBody(via) is Body v ? $" (by {v.Name})" : "");
             grid.AddChild(Cell(name, Ui.Text, r.RiskWhy));
-            grid.AddChild(Cell(string.Join(", ", r.Goods.Select(GoodName)), Ui.Dim));
+            // What it carries: pictures, with the name too when there is room for it.
+            var carries = new HBoxContainer { CustomMinimumSize = new Vector2(150, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
+            carries.AddThemeConstantOverride("separation", 5);
+            foreach (var good in r.Goods.Where(g => Colonies.Goods.Any(x => x.Id == g)).Take(6)) carries.AddChild(Mark.Good(good));
+            if (r.Goods.Count() <= 1 || r.Goods.All(g => Colonies.Goods.All(x => x.Id != g))) carries.AddChild(Cell(Format.Title(string.Join(", ", r.Goods.Select(GoodName)).Split(" (")[0]), Ui.Dim, string.Join(", ", r.Goods.Select(GoodName)), 125));
+            else if (r.Goods.Count() == 2) carries.AddChild(Cell(string.Join(", ", r.Goods.Select(g => Colonies.Goods.Find(x => x.Id == g)?.Short ?? g)), Ui.Dim, string.Join(", ", r.Goods.Select(GoodName)), 100));
+            grid.AddChild(carries);
             // A run shows where it stands (its freighter, the next load, or why it waits) in place of only the ship names.
             var ships = (r.Status ?? r.Ships) + (r.EscortFleetId is int e && w.FindFleet(e) is Fleet escort ? $" + {escort.Name}" : "");
             grid.AddChild(Cell(ships, r.Status?.StartsWith("WAITING", StringComparison.Ordinal) == true ? Ui.Rival : Ui.Dim, r.Why ?? ""));
@@ -309,8 +315,8 @@ public sealed class SupplyTab
             foreach (var good in part)
             {
                 var id = good;
-                var name = Cell(Colonies.GoodName(id), Ui.Text, Colonies.GoodName(id), 165);
-                grid.AddChild(name);
+                var name = Cell(Colonies.GoodName(id), Ui.Text, Colonies.GoodName(id), 147);
+                grid.AddChild(Mark.Beside(id, name));
                 live.Add((name, w2 =>
                 {
                     name.AddThemeColorOverride("font_color", InUse(w2, id) && Planner.MaterialShort(w2, Side.Player, id) ? Ui.Danger : Ui.Text);
@@ -360,7 +366,7 @@ public sealed class SupplyTab
         grid.AddThemeConstantOverride("v_separation", 3);
         box.AddChild(grid);
         grid.AddChild(Cell("", Ui.Dim, width: 64));
-        foreach (var g in GridGoods) grid.AddChild(Cell(Colonies.Goods.Find(x => x.Id == g)?.Short ?? GoodName(g), Ui.Dim, GoodName(g), 62));
+        foreach (var g in GridGoods) grid.AddChild(Mark.Beside(g, Cell(Colonies.Goods.Find(x => x.Id == g)?.Short ?? GoodName(g), Ui.Dim, GoodName(g), 45), 12, 4));
         grid.AddChild(Cell("", Ui.Dim, width: 50));
         foreach (var b in planets)
         {
@@ -452,13 +458,7 @@ public sealed class SupplyTab
 
     private static string GoodName(string id) => id switch { "all spare" => "all spare", "food" => "food", _ => Colonies.GoodName(id) };
 
-    public static Color GoodColor(string good) => good switch
-    {
-        "iron" => new Color("9aa8bd"), "copper" => new Color("d98b5f"), "rare-earths" => new Color("c08cff"), "water" => new Color("5cc8ff"),
-        "uranium" => new Color("a6e05c"), "helium-3" => new Color("f2e86b"), "alloys" => new Color("c9d4e3"), "electronics" => new Color("7fe0a8"),
-        "ammunition" => new Color("ffb347"), "fuel" => new Color("ff9a3c"), "spares" => new Color("e0c48f"), "food" => new Color("e0c48f"),
-        _ => Ui.Text,
-    };
+    public static Color GoodColor(string good) => Marks.GoodColor(good);
 
     private static Color RiskColor(RouteRisk r) => r switch { RouteRisk.High => new Color("f8b49a"), RouteRisk.Medium => new Color("f0d08a"), _ => new Color("9be3bd") };
 

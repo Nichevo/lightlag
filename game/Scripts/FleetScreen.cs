@@ -411,9 +411,18 @@ public partial class FleetScreen : PanelContainer
         var col = Column(2);
         var id = f.Id;
         var top = Row(6);
-        var title = Ui.Label($"{f.Name}  ·  {f.ShipIds.Count} ship{(f.ShipIds.Count == 1 ? "" : "s")}", 15, picked ? Ui.Player : Ui.Text);
+        var job = Marks.Job(w, f);
+        var mark = new Mark(job.Id, job.Color, 14, job.Word);
+        _live.Add(w2 =>
+        {
+            if (w2.FindFleet(id) is Fleet g && Marks.Job(w2, g) is var now) mark.Set(now.Id, now.Color, now.Word);
+        });
+        top.AddChild(mark);
+        var title = Ui.Label(f.Name, 15, picked ? Ui.Player : Ui.Text);
+        title.ClipText = true;
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         top.AddChild(title);
+        top.AddChild(new ClassStrip(w.ShipsOf(f).Select(s => s.ClassId).ToList(), new Color(Ui.Player, 0.85f)));
         if (f.Locked) top.AddChild(Ui.Label("Locked", 12, Warn));
         col.AddChild(top);
         col.AddChild(Live(w2 => w2.FindFleet(id) is Fleet g ? RoleState(w2, g) : "", 13, RoleColor(f.Role), wrap: true));
